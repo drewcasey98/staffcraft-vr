@@ -52,6 +52,9 @@ export class Hud {
     this.card.visible = true;
   }
 
+  /** Take the card away at once (the power wheel is opening where it would be). */
+  dismiss() { this.card.visible = false; }
+
   /** Your health (0..1) and a line of status under it. Pass null to hide the bar. */
   setHealth(frac: number | null, hpText = '', status = '', shield = false) {
     this.bar.visible = frac !== null;

@@ -8,7 +8,7 @@ Inspired by the idea of browser wizard games like Small Magic, with its own code
 
 ## Game modes
 
-Open the menu with **Y**, or by touching the silver stud on the wrist ring.
+Open the menu with **Y**, from the bottom slot of the power wheel, or by touching the silver stud on the wrist ring.
 
 | Mode | What happens |
 |---|---|
@@ -29,7 +29,15 @@ The real things are of course still there. Where you have destroyed one, a red g
 
 ## Powers
 
-The powers are gems set round a mechanical ring on your left wrist. The gem under the claw on top is the one you cast. To change it, twist the ring: take hold of it with your right hand (pinch, trigger or grip at the wrist) and turn that hand, or squeeze the left grip and roll your left wrist. You can also touch a gem with your right index finger (or the tip of the right controller), or use the face buttons. Whenever the power changes, its name flashes up in the middle of your view in its own style.
+### The power wheel
+
+The quick way to change power, built for bare hands: **close your left hand into a fist** (or hold the left grip on a controller). A wheel of powers opens in the air where your hand is and stays put. Move your fist toward the power you want and **open your hand** (or let go of the grip). The world runs in slow motion while the wheel is open, so you can switch in the middle of a fight. The slot at the bottom opens the menu. Letting go in the middle changes nothing.
+
+With the elements, the middle of the wheel has four element tokens (fire up, water right, earth down, air left). A short flick onto one and letting go switches element and keeps the move you last used with it. Resting on one for a moment turns the outer ring into that element's ten moves, so any move of any element is one gesture away.
+
+### The ring
+
+The powers are also gems set round a mechanical ring on your left wrist, and the gem under the claw on top is the one you cast. You can twist the ring by taking hold of it with your right hand (pinch, trigger or grip at the wrist) and turning that hand, touch a gem with your right index finger (or the tip of the right controller), or use the face buttons. Whenever the power changes, its name flashes up in the middle of your view in its own style.
 
 | Power | What it does |
 |---|---|
@@ -47,7 +55,9 @@ The powers are gems set round a mechanical ring on your left wrist. The gem unde
 
 ### The Elements
 
-With the elements equipped, the ring carries the ten moves of one element and four studs beside it switch element (or press **X**).
+With the elements equipped, the wheel and the ring carry the ten moves of one element, and the wheel's inner tokens or the four studs beside the ring switch element (or press **X**).
+
+The elements are drawn as flowing bodies rather than puffs of particles: fire pours and coils in ribbons of flame, water travels as glassy streams and rings with bright edges, air shows as pale spiralling currents, and earth moves as tumbling rock in trails of sand. Each element also plays round your casting hand while it is equipped.
 
 | Element | Moves |
 |---|---|
@@ -63,10 +73,10 @@ The three shields (Bubble Shield, Stone Guard, Wind Wall) turn away part of ever
 | | Controllers | Hands | Desktop |
 |---|---|---|---|
 | Cast | Right trigger (tap or hold) | Right-hand pinch | Left click |
-| Pick a power | Twist the ring, touch a gem, or **X** next and **B** previous | Pinch the ring and turn, or touch a gem | 1 to 0, F for the flamethrower, or mouse wheel |
-| Pick an element | **X** next element, **B** next move, or touch a stud on the ring | Touch a stud on the ring | G next element |
+| Pick a power | Hold the left grip, move to a power on the wheel, let go. Also **X** next and **B** previous, or the ring | Close the left fist, move to a power on the wheel, open the hand. Also the ring | Hold C and move the mouse, or 1 to 0, F for the flamethrower, mouse wheel |
+| Pick an element | The wheel's inner tokens, **X** next element, **B** next move | The wheel's inner tokens, or a stud on the ring | Hold C, or G next element |
 | Fly | Flamethrower, both triggers, hands pointed down. **A** to drop | Both hands pinched and pointed down | Flamethrower, aim at the ground and hold. Space to drop |
-| Menu and game modes | **Y**, or the ring's silver stud | The ring's silver stud | M or Tab |
+| Menu and game modes | **Y**, or the wheel's bottom slot | The wheel's bottom slot, or the ring's silver stud | M or Tab |
 | Walk | Left stick (click it to sprint) | | WASD, Shift to sprint |
 | Turn | Right stick (smooth, or snap from the menu) | Turn your body | Mouse |
 | Jump | **A** | | Space |
@@ -99,6 +109,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 - Enemies are built from the same pieces, moved as kinematic bodies, so they shove rubble and walk through walls.
 - A physics time budget keeps the frame rate up on the headset: when too much is moving at once, the oldest rubble crumbles to dust.
 - In mixed reality the room's blocks are drawn as holes in the picture, so the camera view shows through them. A broken block leaves an unseen ghost where it stood, and wherever a ghost is in front of the real room (marked in the stencil buffer) the room is painted over with a drawn version. That is what makes a real table look cut in half. This mode has its own page address (`?room`) so that the ordinary VR page keeps its simpler renderer settings.
+- The element effects are ribbons: tubes built on the CPU along a moving path and shaded with scrolling noise (`flow.ts`). A stream is a line of parcels thrown from the hand, so a jet bends when you sweep it; pillars, cyclones, shields and crests are ribbons following a formula. Fire uses a third particle system that covers what is behind it, so thick flame keeps its colour instead of burning out to white.
 - No model or texture files: everything is generated in code, and sound is synthesized with Web Audio.
 
 | File | What it does |
@@ -118,17 +129,19 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/game.ts` | Game modes, health, waves, scoring |
 | `src/ui.ts` | The in-world menu, banners and the damage vignette |
 | `src/hud.ts` | The power card that flashes up in the middle of the view, and the health bar |
-| `src/effects.ts` | Particles, beams and lightning, explosions, domes, debris, sound |
+| `src/effects.ts` | Particles (dots, smoke, flame, glints), beams and lightning, explosions, domes, debris, firelight, sound |
+| `src/flow.ts` | Flowing ribbons for fire, water, air, sand, frost and steam: streams, trails and timed shapes |
+| `src/wheel.ts` | The power wheel |
 | `src/aim.ts` | Aiming laser and reticle |
 | `src/ring.ts` | The mechanical ring on the left wrist |
 | `src/locomotion.ts` | Smooth walking, turning, jumping, gliding, flying |
-| `src/xrInput.ts` | Controllers, hand tracking, staff, teleport arc, palm-push gesture, ring twisting |
+| `src/xrInput.ts` | Controllers, hand tracking, staff, teleport arc, palm-push and fist gestures, ring twisting |
 | `src/boundary.ts` | The play-area outline on the floor |
 | `src/room.ts` | Mixed reality: the real room as breakable blocks |
 
 ## Tuning notes
 
-Values that are guesses until tried on a headset: where the ring sits behind the left controller (`GRIP_TO_GAUNTLET` in `xrInput.ts`), how far a twist of the hand turns the ring (`GAIN` in `ring.ts`) and how close the right hand must be to take hold of it (`xrInput.ts`), the push it takes to lift off and the flying speed (`LIFT_OFF`, `FLY_MAX` in `locomotion.ts`), the palm-push speed threshold (`xrInput.ts`), the physics budget and the cap on moving pieces (`budgetMs` in `pieces.ts`, `QUALITY` in `main.ts`), enemy health and damage (`enemies.ts`, `game.ts`), and everything about how the headset reports a room in mixed reality (`room.ts`).
+Values that are guesses until tried on a headset: how tightly the left hand must close to count as a fist and how far it must open again (`curl` and the 1.0 and 1.3 thresholds in `readWheel`, `xrInput.ts`), the size of the power wheel (`R_ITEMS`, `R_INNER`, `R_DEAD` in `wheel.ts`), how the ribbon effects look and what they cost on the headset (`flow.ts`, and the jet settings in `elements.ts`), where the ring sits behind the left controller (`GRIP_TO_GAUNTLET` in `xrInput.ts`), how far a twist of the hand turns the ring (`GAIN` in `ring.ts`) and how close the right hand must be to take hold of it (`xrInput.ts`), the push it takes to lift off and the flying speed (`LIFT_OFF`, `FLY_MAX` in `locomotion.ts`), the palm-push speed threshold (`xrInput.ts`), the physics budget and the cap on moving pieces (`budgetMs` in `pieces.ts`, `QUALITY` in `main.ts`), enemy health and damage (`enemies.ts`, `game.ts`), and everything about how the headset reports a room in mixed reality (`room.ts`).
 
 ## Ideas for next versions
 

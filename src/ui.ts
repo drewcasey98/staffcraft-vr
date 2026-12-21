@@ -174,8 +174,13 @@ export class UI {
     }
     g.fillStyle = '#8a90a4';
     g.font = '22px system-ui, sans-serif';
-    if (!this.state.room) g.fillText('Battles use the powers shown above. To break your own room, choose Enter Mixed Reality on the start page.', W / 2, 862, W - 60);
-    g.fillText('Point and pull the trigger (or pinch) to choose.  Y or the silver stud opens this menu.', W / 2, H - 42);
+    g.fillText(this.state.room
+      ? 'Point and pinch (or pull the trigger) to choose.'
+      : 'Point and pinch (or pull the trigger) to choose. Your own room: Enter Mixed Reality on the start page.', W / 2, 846, W - 60);
+    g.fillStyle = '#ffe07a';
+    g.font = 'bold 25px system-ui, sans-serif';
+    g.fillText('Power wheel: make a left fist (or hold the left grip),', W / 2, 880);
+    g.fillText('move to a power and let go. The bottom slot opens this menu.', W / 2, 911);
     this.tex.needsUpdate = true;
   }
 

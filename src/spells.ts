@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { Stream } from './flow';
+import { CLOUD } from './effects';
 import type { Piece } from './pieces';
 import type { Stage } from './stage';
 import { Wedge } from './slice';
@@ -23,9 +25,9 @@ const COLOR = Object.fromEntries(SPELLS.map((s) => [s.id, new THREE.Color(s.colo
 /** Where a spell starts and which way it goes. `right` is the hand's sideways axis (it tilts a quick Cleave). */
 export interface Aim { origin: THREE.Vector3; dir: THREE.Vector3; right?: THREE.Vector3 }
 
-interface Orb { mesh: THREE.Mesh; vel: THREE.Vector3; age: number; power: number }
+interface Orb { mesh: THREE.Mesh; vel: THREE.Vector3; age: number; power: number; trail: Stream }
 interface Well { group: THREE.Group; pos: THREE.Vector3; vel: THREE.Vector3; t: number; pulling: boolean; tick: number; dome: { hold: boolean; age: number; dur: number } | null }
-interface Meteor { mesh: THREE.Group; marker: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number }
+interface Meteor { mesh: THREE.Group; marker: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; trail: Stream }
 interface Fan { mesh: THREE.Mesh; age: number }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -165,9 +167,9 @@ export class Spellbook {
     this.held = null;
     this.chargeOrb.visible = false;
     const scene = this.stage.scene;
-    for (const o of this.orbs) scene.remove(o.mesh);
+    for (const o of this.orbs) { scene.remove(o.mesh); o.trail.dispose(); }
     for (const w of this.wells) { scene.remove(w.group); if (w.dome) w.dome.hold = false; }
-    for (const m of this.meteors) { scene.remove(m.mesh, m.marker); (m.marker.material as THREE.Material).dispose(); }
+    for (const m of this.meteors) { scene.remove(m.mesh, m.marker); (m.marker.material as THREE.Material).dispose(); m.trail.dispose(); }
     for (const f of this.fans) { scene.remove(f.mesh); f.mesh.geometry.dispose(); (f.mesh.material as THREE.Material).dispose(); }
     this.orbs.length = this.wells.length = this.meteors.length = this.fans.length = 0;
     this.stopBeam();
@@ -185,7 +187,10 @@ export class Spellbook {
     mesh.position.copy(aim.origin);
     mesh.scale.setScalar(power ? 0.35 + power * 0.75 : 0.11);
     this.stage.scene.add(mesh);
-    this.orbs.push({ mesh, vel: aim.dir.clone().multiplyScalar(power ? 34 : 58), age: 0, power });
+    const rr = power ? 0.3 + power * 0.7 : 0.07;
+    // the fire streams back off it in two winding tails
+    const trail = this.fx.flows.stream({ style: 'fire', life: power ? 0.3 : 0.14, radius: rr * 1.1, grow: 0.3, strands: 2, spread: rr * 1.3, twist: power ? 1.2 : 2.4, gravity: -1.5, fade: 1, points: 18, sides: 5 });
+    this.orbs.push({ mesh, vel: aim.dir.clone().multiplyScalar(power ? 34 : 58), age: 0, power, trail });
     this.fx.sparks(aim.origin, COLOR.blaze, power ? 60 : 14, power ? 5 : 2);
     if (power) { this.fx.bursts.ring(aim.origin, aim.dir, COLOR.blaze, 1.6 + power, 0.3); this.fx.sfx.whoosh(); }
     this.fx.sfx.cast();
@@ -688,7 +693,8 @@ export class Spellbook {
     marker.scale.setScalar(11);
     stage.scene.add(group, marker);
     const dur = 2.9;
-    this.meteors.push({ mesh: group, marker, from, to, t: 0, dur });
+    const trail = this.fx.flows.stream({ style: 'fire', life: 0.7, radius: 4.5, grow: 0.35, strands: 3, spread: 5, twist: 0.12, spin: 2, fade: 1, points: 22, sides: 6 });
+    this.meteors.push({ mesh: group, marker, from, to, t: 0, dur, trail });
     stage.world.setMood('#a8260e', 0.78, 0.8);
     this.fx.sfx.meteorFall(dur);
     this.fx.sfx.rumble(dur, 0.4);
@@ -714,8 +720,10 @@ export class Spellbook {
       for (let n = 0; n < 10; n++) {
         const p = m.mesh.position.clone().addScaledVector(trail, Math.random() * Math.max(1, 14 / Math.max(gap, 0.5))).add(new THREE.Vector3().randomDirection().multiplyScalar(3.5));
         const fire = new THREE.Color().setHSL(0.02 + Math.random() * 0.08, 1, 0.55);
-        this.fx.glow.emit(p, new THREE.Vector3().randomDirection().multiplyScalar(3), fire, 0.6 + Math.random() * 0.7, { size: 4.5, grow: 0.6, alpha: 0.6, drag: 0.5 });
+        if (n < 5) this.fx.flame.emit(p, new THREE.Vector3().randomDirection().multiplyScalar(3), fire, 0.6 + Math.random() * 0.7, { size: 5.5, grow: 0.6, alpha: 0.85, drag: 0.5, shape: CLOUD });
       }
+      m.trail.feed(m.mesh.position);
+      this.fx.glowAt(m.mesh.position, hot, 5);
       if (Math.random() < 0.8) this.fx.smoke.emit(prev, new THREE.Vector3().randomDirection().multiplyScalar(2), new THREE.Color('#2a2420'), 3, { size: 7, grow: 1.4, alpha: 0.4, drag: 0.4 });
       // the air ahead of it flattens the grass
       if (k > 0.75 && Math.random() < dt * 8) stage.terrain.ripple(m.to, 0.8);
@@ -723,6 +731,7 @@ export class Spellbook {
       if (k >= 1) {
         stage.scene.remove(m.mesh, m.marker);
         (m.marker.material as THREE.Material).dispose();
+        m.trail.stop();
         this.meteors.splice(i, 1);
         this.impact(m.to);
       }
@@ -942,17 +951,20 @@ export class Spellbook {
         if (hit) this.blazeHit(hit.point.clone().addScaledVector(dir, -0.1), o.power);
         this.stage.scene.remove(o.mesh);
         (o.mesh.material as THREE.Material).dispose();
+        o.trail.stop();
         this.orbs.splice(i, 1);
         continue;
       }
-      const n = o.power ? 8 : 4;
+      const n = o.power ? 4 : 1;
       for (let k = 0; k < n; k++) {
         const fire = new THREE.Color().setHSL(0.03 + Math.random() * 0.08, 1, 0.55);
         const p = o.mesh.position.clone().addScaledVector(step, k / n).add(new THREE.Vector3().randomDirection().multiplyScalar(r * 0.7));
-        this.fx.glow.emit(p, new THREE.Vector3().randomDirection().multiplyScalar(0.6 + r), fire, 0.35 + r * 0.5, { size: 0.13 + r * 1.3, gravity: 0.8, alpha: 0.7 });
+        this.fx.flame.emit(p, new THREE.Vector3().randomDirection().multiplyScalar(0.6 + r), fire, 0.35 + r * 0.5, { size: 0.16 + r * 1.5, gravity: 0.8, alpha: 0.85 });
       }
       if (o.power && Math.random() < 0.5) this.fx.smoke.emit(o.mesh.position, new THREE.Vector3().randomDirection(), new THREE.Color('#2a2420'), 1.2, { size: r * 1.5, grow: 1.5, alpha: 0.3 });
       o.mesh.position.add(step);
+      o.trail.feed(o.mesh.position);
+      this.fx.glowAt(o.mesh.position, COLOR.blaze, 1 + r * 3);
     }
   }
 }

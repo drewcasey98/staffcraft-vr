@@ -16,6 +16,7 @@ import { UI } from './ui';
 import { Hud } from './hud';
 import { XRInput } from './xrInput';
 import { Ring } from './ring';
+import { Wheel } from './wheel';
 import { Boundary } from './boundary';
 import { Room } from './room';
 import { Locomotion, type MoveInput } from './locomotion';
@@ -161,6 +162,7 @@ async function start() {
   const setLoadout = (l: Loadout, show = true) => {
     if (l === loadout) return;
     loadout = l;
+    wheel.setLoadout(l.groups);
     gi = -1;
     equip(0, remembered.get(l.groups[0]) ?? 0, show ? (l.groups.length > 1 ? 'group' : 'power') : 'quiet');
     if (!show) ring.setItems(l.groups[0].items, l.groups, 0, ii);
@@ -237,6 +239,23 @@ async function start() {
   });
   scene.add(ring.group);
   ring.setItems(loadout.groups[0].items, loadout.groups, 0, 0);
+
+  // --- The power wheel: make a fist with the left hand (or hold the left grip), move to a power, let go
+  const wheel = new Wheel({
+    select: (g, i) => { if (g !== gi || i !== ii) equip(g, i); xr.haptic(0.6, 50, 'left'); },
+    group: (g) => { if (g !== gi) equipGroup(g); xr.haptic(0.6, 50, 'left'); },
+    menu: () => { toggleMenu(); xr.haptic(0.8, 80, 'left'); },
+    tick: () => { fx.sfx.tick(); xr.haptic(0.25, 12, 'left'); },
+  });
+  player.add(wheel.group);
+  wheel.setLoadout(loadout.groups);
+  /** On a flat screen: hold C and move the mouse. */
+  const deskWheel = { x: 0, y: 0 };
+  const openWheel = (worldAt: THREE.Vector3) => {
+    casting.end();
+    hud.dismiss();
+    wheel.open(player.worldToLocal(worldAt.clone()), camera.getWorldPosition(new THREE.Vector3()), gi, ii);
+  };
   const ringCentre = new THREE.Vector3();
 
   // --- Enter VR
@@ -305,6 +324,7 @@ async function start() {
   };
 
   let showMenuIn = -1;
+  let wheelTip = 3;
   let roomNote = 0;
   renderer.xr.addEventListener('sessionstart', () => {
     overlay.classList.add('hidden');
@@ -349,6 +369,7 @@ async function start() {
   });
   document.addEventListener('mousemove', (e) => {
     if (!desktopActive) return;
+    if (wheel.isOpen) { deskWheel.x += e.movementX * 0.0006; deskWheel.y -= e.movementY * 0.0006; return; }
     yaw -= e.movementX * 0.0025;
     pitch = THREE.MathUtils.clamp(pitch - e.movementY * 0.0025, -1.4, 1.4);
   });
@@ -377,10 +398,17 @@ async function start() {
     if (e.code === 'KeyF' && loadout === WIZARD) equip(0, 10); // the flamethrower
     if (e.code === 'KeyG') equipGroup(gi + 1); // next element
     if (e.code === 'KeyR') rebuild();
+    if (e.code === 'KeyC' && !e.repeat && desktopActive && !ui.open && !wheel.isOpen) {
+      deskWheel.x = deskWheel.y = 0;
+      openWheel(camera.getWorldPosition(new THREE.Vector3()).add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(0.55)));
+    }
     if (e.code === 'KeyM' || e.code === 'Tab') { toggleMenu(); e.preventDefault(); }
     if (e.code === 'Space') { jumpQueued = true; e.preventDefault(); }
   });
-  document.addEventListener('keyup', (e) => keys.delete(e.code));
+  document.addEventListener('keyup', (e) => {
+    keys.delete(e.code);
+    if (e.code === 'KeyC' && wheel.isOpen && !renderer.xr.isPresenting) wheel.close(true);
+  });
   const desktopInput = (): MoveInput => {
     const input: MoveInput = {
       x: (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0),
@@ -435,9 +463,19 @@ async function start() {
       ring.place(anchor);
       xr.ringCentre = anchor ? ring.center(ringCentre) : null;
       ring.twist(xr.twist);
-      ring.touch(xr.ringHeld ? null : xr.pokeTip(), xr.rightIsHand ? 0.02 : 0.03);
+      ring.touch(xr.ringHeld || wheel.isOpen ? null : xr.pokeTip(), xr.rightIsHand ? 0.02 : 0.03);
+      // the power wheel follows the left fist (or the squeezed left grip)
+      xr.canWheel = !ui.open;
+      const grip = xr.wheelGrip ? xr.wheelPoint() : null;
+      if (grip && !wheel.isOpen) openWheel(grip);
+      if (wheel.isOpen) {
+        if (grip) wheel.track(player.worldToLocal(grip), realDt);
+        if (!xr.wheelGrip) wheel.close(!xr.wheelLost);
+      }
       hands = xr.handPositions();
       if (showMenuIn > 0) { showMenuIn -= realDt; if (showMenuIn <= 0) { pushMenu(); ui.show(); } }
+      // the first time the menu closes, say how to change powers
+      if (wheelTip > 0 && !ui.open && showMenuIn <= 0) { wheelTip -= realDt; if (wheelTip <= 0 && !wheel.isOpen) ui.say('Power wheel', 'Close your left fist (or hold the left grip), move to a power, let go', '#ffe07a', 6); }
 
       // the real room: its edge on the floor in VR, the whole of it in mixed reality
       const xrFrame = renderer.xr.getFrame() as XRFrame | null;
@@ -456,7 +494,11 @@ async function start() {
       player.updateMatrixWorld(true);
       spells.reach = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
       ring.place(null);
+      if (wheel.isOpen) wheel.point(deskWheel.x, deskWheel.y, realDt);
     }
+    // while the wheel is open the world runs slow, so there is time to choose in a fight
+    if (wheel.isOpen) stage.slowMo(0.25, 0.3);
+    wheel.update(realDt);
     ring.update(realDt);
     hud.update(realDt);
     stage.rigY = player.position.y;
@@ -478,6 +520,7 @@ async function start() {
       // a power that fires from both hands uses the left hand too (on a flat screen the one "hand" counts as both)
       const left = !both ? null : inVR && aimOverride === undefined ? xr.leftAim() : casting.held ? aim : null;
       spells.update(dt, bend ? null : aim);
+      bending.active = bend;
       bending.update(dt, bend ? aim : null, left);
       // the laser hides while a beam or tether is already showing the line
       const holding = bend ? bending.holding : spells.holding;
@@ -523,6 +566,7 @@ async function start() {
     // a cut mountain grinds as it slides
     if (world.rumbling && rumbleCd <= 0) { rumbleCd = 0.7; fx.sfx.rumble(1.6, 0.5); stage.onHaptic(0.35, 250); }
 
+    if (!roomMode && !ui.open) fx.motes(stage.head, realDt);
     fx.update(dt > 0 ? dt : realDt * 0.2);
     terrain.update(elapsed);
     world.update(realDt);
@@ -567,7 +611,7 @@ async function start() {
   if (import.meta.env.DEV) {
     Object.assign(window, {
       __game: {
-        THREE, scene, physics, spells, bending, camera, player, renderer, fx, locomotion, ring, frame, rebuild, SPELLS, MOVES, stage, horde, game, ui, hud, terrain, world, village, boundary, room, Room,
+        THREE, scene, physics, spells, bending, camera, player, renderer, fx, locomotion, ring, wheel, openWheel, deskWheel, xr, frame, rebuild, SPELLS, MOVES, stage, horde, game, ui, hud, terrain, world, village, boundary, room, Room,
         selectSpell: (i: number) => { setLoadout(WIZARD, false); equip(0, i); },
         equip, equipGroup, cycle, casting,
         setLoadout: (id: string) => setLoadout(id === 'elements' ? ELEMENTS : WIZARD),

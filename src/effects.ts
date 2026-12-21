@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { Flows } from './flow';
 
-export interface EmitOpts { drag?: number; gravity?: number; size?: number; grow?: number; alpha?: number }
+export interface EmitOpts { drag?: number; gravity?: number; size?: number; grow?: number; alpha?: number; /** 0 soft dot, 1 cloud, 2 flame, 3 glint */ shape?: number; spin?: number }
+export const DOT = 0, CLOUD = 1, FLAME = 2, GLINT = 3;
 
 /** Pooled point particles with per-particle size. One draw call for all of them. */
 export class Particles {
@@ -16,10 +18,16 @@ export class Particles {
   private grow: Float32Array;
   private drag: Float32Array;
   private grav: Float32Array;
+  private look: Float32Array;
+  private spin: Float32Array;
   private next = 0;
 
-  /** `additive` particles glow (fire, sparks, magic); otherwise they are soft and opaque-ish (smoke, dust). */
-  constructor(scene: THREE.Scene, private readonly n: number, private readonly additive: boolean) {
+  /**
+   * `additive` particles glow (sparks, magic); otherwise they are soft and opaque-ish (smoke, dust).
+   * `flame` particles sit in between: they glow, but also hide a little of what is behind them, and
+   * cool from yellow to red as they age, so a fire reads as a body of flame instead of a white blob.
+   */
+  constructor(scene: THREE.Scene, private readonly n: number, private readonly additive: boolean, private readonly flame = false) {
     const n3 = n * 3;
     this.pos = new Float32Array(n3).fill(-999);
     this.col = new Float32Array(n * 4);
@@ -32,28 +40,46 @@ export class Particles {
     this.grow = new Float32Array(n);
     this.drag = new Float32Array(n);
     this.grav = new Float32Array(n);
+    this.look = new Float32Array(n * 2);
+    this.spin = new Float32Array(n);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('color', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('aSize', new THREE.BufferAttribute(this.sizeAttr, 1).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('aLook', new THREE.BufferAttribute(this.look, 2).setUsage(THREE.DynamicDrawUsage));
     const mat = new THREE.PointsMaterial({
       size: 1,
-      map: softDot(),
+      map: spriteAtlas(),
       vertexColors: true,
       transparent: true,
       depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
       sizeAttenuation: true,
     });
+    if (flame) {
+      mat.blending = THREE.CustomBlending;
+      mat.blendSrc = THREE.OneFactor;
+      mat.blendDst = THREE.OneMinusSrcAlphaFactor;
+    }
     mat.onBeforeCompile = (shader) => {
-      shader.vertexShader = 'attribute float aSize;\n' + shader.vertexShader
-        .replace('gl_PointSize = size;', 'gl_PointSize = size * aSize;')
+      shader.vertexShader = 'attribute float aSize;\nattribute vec2 aLook;\nvarying vec2 vLook;\n' + shader.vertexShader
+        .replace('gl_PointSize = size;', 'gl_PointSize = size * aSize;\n vLook = aLook;')
         // cap the on-screen size so a puff right in your face doesn't eat the GPU
         .replace('gl_PointSize *= ( scale / - mvPosition.z );', 'gl_PointSize = min( gl_PointSize * ( scale / - mvPosition.z ), 260.0 );');
+      // each particle picks one of four pictures from the atlas and turns it by its own angle
+      shader.fragmentShader = 'varying vec2 vLook;\n' + shader.fragmentShader
+        .replace('#include <map_particle_fragment>', `
+          vec2 pc = gl_PointCoord - 0.5;
+          float cs = cos(vLook.y), sn = sin(vLook.y);
+          pc = clamp(vec2(pc.x * cs - pc.y * sn, pc.x * sn + pc.y * cs) + 0.5, 0.01, 0.99);
+          vec2 cell = vec2(mod(vLook.x, 2.0), floor(vLook.x * 0.5));
+          diffuseColor *= texture2D(map, (pc + cell) * 0.5);`);
+      if (flame) shader.fragmentShader = shader.fragmentShader.replace('#include <premultiplied_alpha_fragment>', 'gl_FragColor = vec4(gl_FragColor.rgb * gl_FragColor.a, gl_FragColor.a * 0.7);');
     };
+    mat.customProgramCacheKey = () => 'particles' + (flame ? 'F' : 'P');
     this.points = new THREE.Points(geo, mat);
     this.points.frustumCulled = false;
-    this.points.renderOrder = additive ? 6 : 5;
+    this.points.renderOrder = additive || flame ? 6 : 5;
     scene.add(this.points);
   }
 
@@ -69,6 +95,10 @@ export class Particles {
     this.grav[i] = o.gravity ?? 0;
     this.size0[i] = o.size ?? 0.09;
     this.grow[i] = o.grow ?? 0;
+    const shape = o.shape ?? (this.additive ? DOT : this.flame ? FLAME : CLOUD);
+    this.look[i * 2] = shape;
+    this.look[i * 2 + 1] = shape === DOT ? 0 : shape === FLAME ? (Math.random() - 0.5) * 0.9 : Math.random() * 6.283;
+    this.spin[i] = o.spin ?? (shape === DOT ? 0 : (Math.random() - 0.5) * (shape === FLAME ? 0.8 : 1.6));
   }
 
   burst(center: THREE.Vector3, count: number, speed: number, color: THREE.Color, life: number, o: EmitOpts = {}) {
@@ -102,7 +132,15 @@ export class Particles {
       if (pos[j + 1] < 0.02 && this.grav[i] < 0) { pos[j + 1] = 0.02; vel[j + 1] *= -0.3; }
       const f = this.life[i] / this.maxLife[i]; // 1 → 0
       this.sizeAttr[i] = this.size0[i] * (1 + this.grow[i] * (1 - f));
-      if (this.additive) {
+      this.look[i * 2 + 1] += this.spin[i] * dt;
+      if (this.flame) {
+        // young flame is pale and hot, then it deepens to orange and dies down to a dark red
+        const hot = Math.max(0, (f - 0.55) / 0.45), cool = Math.min(1, f / 0.4);
+        col[c] = base[c] + (1 - base[c]) * hot * 0.5;
+        col[c + 1] = (base[c + 1] + (1 - base[c + 1]) * hot * 0.65) * (0.25 + 0.75 * cool);
+        col[c + 2] = (base[c + 2] + (1 - base[c + 2]) * hot * 0.45) * cool * cool;
+        col[c + 3] = base[c + 3] * Math.min(1, (1 - f) * 10) * Math.min(1, f * 2.2);
+      } else if (this.additive) {
         col[c] = base[c] * f; col[c + 1] = base[c + 1] * f; col[c + 2] = base[c + 2] * f; col[c + 3] = base[c + 3];
       } else {
         col[c] = base[c]; col[c + 1] = base[c + 1]; col[c + 2] = base[c + 2];
@@ -113,7 +151,83 @@ export class Particles {
     g.attributes.position.needsUpdate = true;
     g.attributes.color.needsUpdate = true;
     g.attributes.aSize.needsUpdate = true;
+    g.attributes.aLook.needsUpdate = true;
   }
+}
+
+let atlas: THREE.Texture | null = null;
+
+/** Four particle pictures in one texture: a soft dot, a lumpy cloud, a tongue of flame and a glint. */
+export function spriteAtlas(): THREE.Texture {
+  if (atlas) return atlas;
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = S * 2;
+  const g = c.getContext('2d')!;
+  const cell = (cx: number, cy: number, draw: () => void, mask = true) => {
+    g.save();
+    g.translate(cx * S, cy * S);
+    g.beginPath(); g.rect(0, 0, S, S); g.clip();
+    draw();
+    if (mask) {
+      // nothing may touch the edge of its cell
+      g.globalCompositeOperation = 'destination-in';
+      const m = g.createRadialGradient(S / 2, S / 2, S * 0.2, S / 2, S / 2, S * 0.5);
+      m.addColorStop(0, 'rgba(0,0,0,1)'); m.addColorStop(0.75, 'rgba(0,0,0,0.85)'); m.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = m;
+      g.fillRect(0, 0, S, S);
+    }
+    g.restore();
+  };
+  const blob = (x: number, y: number, r: number, a: number) => {
+    const grad = g.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, `rgba(255,255,255,${a})`); grad.addColorStop(0.5, `rgba(255,255,255,${a * 0.55})`); grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  };
+  // 0: soft dot
+  cell(0, 0, () => {
+    const grad = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.35, 'rgba(255,255,255,0.6)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, S, S);
+  }, false);
+  // 1: cloud
+  cell(1, 0, () => {
+    blob(S / 2, S / 2, S * 0.36, 0.55);
+    for (let i = 0; i < 22; i++) {
+      const a = Math.random() * 6.28, d = Math.random() * S * 0.27;
+      blob(S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d, S * (0.1 + Math.random() * 0.14), 0.34);
+    }
+  });
+  // 2: a tongue of flame, wide at the foot and curling to a point
+  cell(0, 1, () => {
+    for (let i = 0; i < 26; i++) {
+      const t = i / 25;
+      const x = S / 2 + Math.sin(t * 4.2 + 0.6) * S * 0.09 * t, y = S * (0.76 - t * 0.56);
+      blob(x, y, S * (0.2 * (1 - t * 0.86) + 0.02), 0.5);
+    }
+    for (let i = 0; i < 7; i++) blob(S / 2 + (Math.random() - 0.5) * S * 0.3, S * (0.5 + Math.random() * 0.25), S * 0.08, 0.3);
+  });
+  // 3: a glint: a hot core with four thin rays
+  cell(1, 1, () => {
+    blob(S / 2, S / 2, S * 0.16, 1);
+    blob(S / 2, S / 2, S * 0.36, 0.3);
+    g.globalCompositeOperation = 'lighter';
+    for (const [w, h] of [[S * 0.84, S * 0.035], [S * 0.035, S * 0.84]]) {
+      const grad = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S * 0.42);
+      grad.addColorStop(0, 'rgba(255,255,255,0.95)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grad;
+      g.fillRect(S / 2 - w / 2, S / 2 - h / 2, w, h);
+    }
+  });
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.generateMipmaps = false;
+  t.minFilter = THREE.LinearFilter;
+  t.flipY = false;
+  atlas = t;
+  return t;
 }
 
 export function softDot(): THREE.Texture {
@@ -178,8 +292,10 @@ export class Segments {
       const p = a.clone().lerp(b, f);
       // stays tight near the hand and gets wilder toward the target
       if (i < n) p.add(new THREE.Vector3().randomDirection().multiplyScalar(Math.min(0.45, len * 0.05) * Math.min(1, f * 2.5)));
-      this.timedLine(prev, p, width, white, life);
-      this.timedLine(prev, p, width * 3, color, life * 0.8);
+      // thin where it leaves the hand, so it never fills the view of the one casting it
+      const w = width * Math.min(1, 0.25 + f * 1.5);
+      this.timedLine(prev, p, w, white, life);
+      this.timedLine(prev, p, w * 3, color, life * 0.8);
       if (i < n && Math.random() < 0.3) {
         const fork = p.clone().add(new THREE.Vector3().randomDirection().multiplyScalar(0.4 + Math.random() * 0.8));
         this.timedLine(p, fork, width * 0.6, color, life * 0.6);
@@ -399,6 +515,10 @@ export class Sfx {
 export class Fx {
   readonly glow: Particles;
   readonly smoke: Particles;
+  /** Bodies of flame: they glow but also cover, and cool as they age. */
+  readonly flame: Particles;
+  /** Flowing ribbons of fire, water and wind. */
+  readonly flows: Flows;
   readonly segs: Segments;
   readonly bursts: Bursts;
   readonly sfx = new Sfx();
@@ -410,6 +530,12 @@ export class Fx {
   private scars: THREE.Mesh[] = [];
   private nextScar = 0;
   private light: THREE.PointLight;
+  /** A second light that follows whatever is burning brightest, so fire lights up what is near it. */
+  private glowLight: THREE.PointLight;
+  private glowWant = 0;
+  private glowPos = new THREE.Vector3();
+  private glowColor = new THREE.Color();
+  private moteAcc = 0;
   private lightT = 1;
   private lightPeak = 0;
   private scorches: THREE.Mesh[] = [];
@@ -419,12 +545,16 @@ export class Fx {
   constructor(private scene: THREE.Scene) {
     this.smoke = new Particles(scene, 700, false);
     this.glow = new Particles(scene, 3500, true);
+    this.flame = new Particles(scene, 1400, false, true);
+    this.flows = new Flows(scene);
     this.segs = new Segments(scene);
     this.bursts = new Bursts(scene);
     this.chips = new Chips(scene, 420, (x, z) => this.groundY(x, z));
     this.domes = new Domes(scene);
     this.light = new THREE.PointLight('#ffb060', 0, 14, 1.8);
     scene.add(this.light);
+    this.glowLight = new THREE.PointLight('#ff9a40', 0, 26, 1.7);
+    scene.add(this.glowLight);
 
     const tex = scorchTexture();
     const geo = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
@@ -483,6 +613,27 @@ export class Fx {
     this.lightT = 0;
   }
 
+  /** Call every frame something glows: the strongest request wins and lights its surroundings. */
+  glowAt(at: THREE.Vector3, color: THREE.Color, power: number) {
+    if (power <= this.glowWant) return;
+    this.glowWant = power;
+    this.glowPos.copy(at);
+    this.glowColor.copy(color);
+  }
+
+  /** Motes of light drifting in the air around the player. */
+  motes(head: THREE.Vector3, dt: number) {
+    this.moteAcc += dt * 16;
+    while (this.moteAcc >= 1) {
+      this.moteAcc -= 1;
+      const a = Math.random() * 6.283, d = 2 + Math.random() * 14;
+      this.tmp.set(head.x + Math.cos(a) * d, 0, head.z + Math.sin(a) * d);
+      this.tmp.y = Math.max(this.groundY(this.tmp.x, this.tmp.z), head.y - 4) + 0.3 + Math.random() * 4.5;
+      const gold = Math.random() < 0.75;
+      this.glow.emit(this.tmp, new THREE.Vector3((Math.random() - 0.5) * 0.5, 0.05 + Math.random() * 0.2, (Math.random() - 0.5) * 0.5), new THREE.Color(gold ? '#ffe2a0' : '#d8f5c0'), 5 + Math.random() * 3, { size: 0.028 + Math.random() * 0.025, drag: 0.05, alpha: 0.55, shape: Math.random() < 0.2 ? GLINT : DOT });
+    }
+  }
+
   scorch(at: THREE.Vector3, radius: number) {
     const m = this.scorches[this.nextScorch];
     this.nextScorch = (this.nextScorch + 1) % this.scorches.length;
@@ -528,7 +679,7 @@ export class Fx {
     const n = Math.min(18, Math.round(9 * s));
     for (let i = 0; i < n; i++) {
       this.tmp.randomDirection().multiplyScalar(1.6 * s * Math.random()).setY(Math.abs(this.tmp.y) + 0.6);
-      this.glow.emit(at, this.tmp, hot, 0.35 + Math.random() * 0.35, { size: 0.4 * Math.min(s, 2.2), grow: 1.2, drag: 2.5, gravity: 1.5, alpha: 0.3 });
+      this.flame.emit(at, this.tmp, hot, 0.4 + Math.random() * 0.4, { size: 0.6 * Math.min(s, 2.2), grow: 1.3, drag: 2.5, gravity: 1.5, alpha: 0.8, shape: CLOUD });
     }
     if (withSmoke) {
       const k = Math.min(26, Math.round(9 * s));
@@ -561,7 +712,7 @@ export class Fx {
     for (let i = 0; i < 48; i++) {
       v.randomDirection().multiplyScalar(r * (0.4 + Math.random() * 1.1)).setY(Math.abs(v.y) * 0.8 + 2 + Math.random() * r * 1.4);
       const c = new THREE.Color().setHSL(0.02 + Math.random() * 0.09, 1, 0.5 + Math.random() * 0.15);
-      this.glow.emit(at, v, c, 0.9 + Math.random() * 1.1, { size: r * (0.3 + Math.random() * 0.25), grow: 1.4, drag: 1.3, gravity: 2.5, alpha: 0.3 });
+      this.flame.emit(at, v, c, 0.9 + Math.random() * 1.1, { size: r * (0.4 + Math.random() * 0.3), grow: 1.4, drag: 1.3, gravity: 2.5, alpha: 0.85, shape: CLOUD });
     }
     // streaking embers thrown far and high
     this.glow.burst(at, 300, r * 5, hot, 2.2, { gravity: -9, size: 0.14, drag: 0.25 });
@@ -585,6 +736,8 @@ export class Fx {
   update(dt: number) {
     this.glow.update(dt);
     this.smoke.update(dt);
+    this.flame.update(dt);
+    this.flows.update(dt);
     this.segs.update(dt);
     this.bursts.update(dt);
     this.chips.update(dt);
@@ -598,11 +751,22 @@ export class Fx {
       while (f.acc >= 1) {
         f.acc -= 1;
         this.tmp.set((Math.random() - 0.5) * f.size, 0.1, (Math.random() - 0.5) * f.size).add(f.pos);
-        const c = new THREE.Color().setHSL(0.03 + Math.random() * 0.08, 1, 0.5 + Math.random() * 0.1);
-        this.glow.emit(this.tmp, new THREE.Vector3((Math.random() - 0.5) * 0.5, 1.2 + Math.random() * 1.4, (Math.random() - 0.5) * 0.5), c, 0.5 + Math.random() * 0.5, { size: 0.5 * f.size * (0.6 + Math.random() * 0.6), grow: -0.6, drag: 0.6, alpha: 0.55 });
+        const c = new THREE.Color().setHSL(0.04 + Math.random() * 0.06, 1, 0.5 + Math.random() * 0.08);
+        this.flame.emit(this.tmp, new THREE.Vector3((Math.random() - 0.5) * 0.5, 1.3 + Math.random() * 1.5, (Math.random() - 0.5) * 0.5), c, 0.55 + Math.random() * 0.5, { size: 0.85 * f.size * (0.6 + Math.random() * 0.6), grow: -0.5, drag: 0.6, alpha: 0.9 });
+        if (Math.random() < 0.3) this.glow.emit(this.tmp, new THREE.Vector3((Math.random() - 0.5) * 1.2, 2 + Math.random() * 2.5, (Math.random() - 0.5) * 1.2), c, 0.8 + Math.random() * 0.8, { size: 0.035, drag: 0.3, gravity: 0.6 });
         if (Math.random() < 0.12) this.smoke.emit(this.tmp.setY(f.pos.y + f.size), new THREE.Vector3((Math.random() - 0.5) * 0.4, 1.6, (Math.random() - 0.5) * 0.4), new THREE.Color('#1c1814'), 2.4, { size: 0.6 * f.size, grow: 2, alpha: 0.3, drag: 0.4, gravity: 0.3 });
       }
     }
+    // the glow light eases toward whatever asked for it this frame, and dies away when nothing does
+    const gl = this.glowLight;
+    if (this.glowWant > 0) {
+      if (gl.intensity < 0.05) gl.position.copy(this.glowPos); else gl.position.lerp(this.glowPos, Math.min(1, dt * 10));
+      gl.color.lerp(this.glowColor, Math.min(1, dt * 8));
+      gl.distance = 16 + this.glowWant * 5;
+    }
+    const want = this.glowWant * 9 * (0.85 + 0.15 * Math.sin(performance.now() * 0.031) * Math.sin(performance.now() * 0.013));
+    gl.intensity += (want - gl.intensity) * Math.min(1, dt * (want > gl.intensity ? 14 : 5));
+    this.glowWant = 0;
     if (this.lightT < 1) {
       this.lightT = Math.min(1, this.lightT + dt / 0.4);
       this.light.intensity = this.lightPeak * (1 - this.lightT) * (1 - this.lightT);

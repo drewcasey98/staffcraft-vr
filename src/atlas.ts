@@ -198,12 +198,12 @@ const PAINT: Record<number, (g: G, r: () => number) => void> = {
     for (let x = 16; x < S; x += 56) for (let y = 16; y < S; y += 56) { g.fillStyle = '#22242a'; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,0.25)'; g.beginPath(); g.arc(x - 1, y - 1, 2, 0, 7); g.fill(); }
   },
   [TILE.earth]: (g, r) => {
-    // raised bedrock: warm sandstone in broken facets, with darker seams
-    g.fillStyle = '#b08d62'; g.fillRect(0, 0, S, S);
-    for (let i = 0; i < 30; i++) { g.fillStyle = hsl(28 + r() * 10, 30 + r() * 12, 40 + r() * 24, 0.6); g.beginPath(); const x = r() * S, y = r() * S; g.moveTo(x, y); for (let k = 0; k < 5; k++) g.lineTo(x + (r() - 0.5) * 120, y + (r() - 0.5) * 120); g.fill(); }
-    for (let y = 18; y < S; y += 30 + r() * 26) { g.strokeStyle = `rgba(70,45,22,${0.25 + r() * 0.3})`; g.lineWidth = 2 + r() * 3; g.beginPath(); g.moveTo(0, y); for (let x = 0; x <= S; x += 32) g.lineTo(x, y + (r() - 0.5) * 12); g.stroke(); }
-    for (let i = 0; i < 9; i++) { g.strokeStyle = 'rgba(40,24,10,0.6)'; g.lineWidth = 1 + r() * 2; let x = r() * S, y = r() * S; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 5; k++) { x += (r() - 0.5) * 50; y += (r() - 0.5) * 60; g.lineTo(x, y); } g.stroke(); }
-    speckle(g, r, 2200, 0.1, 0.14);
+    // raised bedrock: grey-brown stone in broken facets, split by a few dark cracks
+    g.fillStyle = '#8d8272'; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 44; i++) { g.fillStyle = hsl(26 + r() * 14, 8 + r() * 12, 34 + r() * 28, 0.6); g.beginPath(); const x = r() * S, y = r() * S; g.moveTo(x, y); for (let k = 0; k < 5; k++) g.lineTo(x + (r() - 0.5) * 110, y + (r() - 0.5) * 110); g.fill(); }
+    for (let i = 0; i < 12; i++) { g.strokeStyle = `rgba(34,26,18,${0.4 + r() * 0.3})`; g.lineWidth = 1 + r() * 2.5; let x = r() * S, y = r() * S; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (r() - 0.5) * 70; y += (r() - 0.5) * 70; g.lineTo(x, y); } g.stroke(); }
+    for (let i = 0; i < 10; i++) { g.strokeStyle = 'rgba(255,246,230,0.16)'; g.lineWidth = 1 + r() * 2; let x = r() * S, y = r() * S; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 3; k++) { x += (r() - 0.5) * 60; y += (r() - 0.5) * 60; g.lineTo(x, y); } g.stroke(); }
+    speckle(g, r, 2600, 0.1, 0.16);
   },
   [TILE.lava]: (g, r) => {
     g.fillStyle = '#ffb340'; g.fillRect(0, 0, S, S);

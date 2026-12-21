@@ -8,7 +8,7 @@ import { hillHeight, type Keepout } from './terrain';
 export interface Tree { x: number; z: number; scale: number; rot: number; species: number; alive: boolean; index: number; height: number }
 
 const SUN_DIR = new THREE.Vector3(-0.58, 0.5, 0.62).normalize();
-const FOG = new THREE.Color('#e9d3b4');
+const FOG = new THREE.Color('#f0cfa4');
 
 function rand(seed: number) {
   let a = seed >>> 0;
@@ -113,7 +113,7 @@ export class World {
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: {
-        top: { value: new THREE.Color('#3a74c4') }, mid: { value: new THREE.Color('#86b6e6') }, bottom: { value: FOG.clone() },
+        top: { value: new THREE.Color('#2c5fb6') }, mid: { value: new THREE.Color('#84b4ea') }, bottom: { value: FOG.clone() },
         sunDir: { value: SUN_DIR }, ...this.skyU,
       },
       vertexShader: /* glsl */ `
@@ -128,7 +128,8 @@ export class World {
           vec3 c = mix(mid, top, smoothstep(0.05, 0.75, h));
           c = mix(bottom, c, smoothstep(-0.02, 0.28, h));
           float s = max(dot(d, sunDir), 0.0);
-          c += vec3(1.0, 0.72, 0.4) * (pow(s, 6.0) * 0.28 + pow(s, 60.0) * 0.5);
+          c += vec3(1.0, 0.7, 0.38) * (pow(s, 4.0) * 0.34 + pow(s, 60.0) * 0.55);
+          c += vec3(1.0, 0.62, 0.42) * 0.16 * (1.0 - smoothstep(0.0, 0.3, abs(h)));
           c += vec3(1.0, 0.95, 0.85) * smoothstep(0.9993, 0.9996, s) * 3.0;
           c = mix(c, moodColor * (0.55 + 0.6 * smoothstep(-0.1, 0.6, h)), mood);
           gl_FragColor = vec4(c, 1.0);
@@ -142,9 +143,9 @@ export class World {
     scene.add(sky);
 
     // --- Light: a warm low sun with real shadows, cool fill from the sky
-    this.hemi = new THREE.HemisphereLight('#c4dcff', '#7a6a48', 1.25);
+    this.hemi = new THREE.HemisphereLight('#bcd4ff', '#86704c', 1.2);
     scene.add(this.hemi);
-    this.sun = new THREE.DirectionalLight('#ffe2b8', 3.1);
+    this.sun = new THREE.DirectionalLight('#ffdcaa', 3.3);
     this.sun.position.copy(SUN_DIR).multiplyScalar(120);
     this.sun.castShadow = true;
     const sc = this.sun.shadow.camera;
