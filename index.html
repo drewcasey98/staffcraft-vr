@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+    <meta name="theme-color" content="#87b6e0" />
+    <title>Staffcraft VR</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #87b6e0; font-family: system-ui, sans-serif; }
+      canvas { display: block; }
+      #overlay {
+        position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 14px; color: #fff; text-shadow: 0 2px 8px rgba(0,0,0,.45); pointer-events: none; text-align: center; padding: 20px;
+      }
+      #overlay h1 { margin: 0; font-size: 44px; letter-spacing: 1px; }
+      #overlay p { margin: 0; max-width: 560px; line-height: 1.45; font-size: 16px; }
+      #overlay .keys { font-size: 13px; opacity: .9; }
+      #overlay.hidden { display: none; }
+      #crosshair { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #fff; opacity: .8; display: none; }
+      #spellhud { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); color: #fff; font-size: 15px; text-shadow: 0 1px 4px #000; display: none; }
+    </style>
+  </head>
+  <body>
+    <div id="overlay">
+      <h1>Staffcraft</h1>
+      <p id="status">Loading the meadow…</p>
+      <p class="keys">On a Quest: press <b>Enter VR</b>.<br />On a computer: click to play · WASD move · mouse aim · click cast · 1 2 3 spells · R restore</p>
+    </div>
+    <div id="crosshair"></div>
+    <div id="spellhud"></div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
