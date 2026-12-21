@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
 import { XRHandModelFactory } from 'three/addons/webxr/XRHandModelFactory.js';
-import { PLAY_RADIUS } from './world';
+import { PLAY_RADIUS } from './terrain';
 import type { Aim } from './spells';
 import type { MoveInput } from './locomotion';
 
@@ -24,8 +24,9 @@ export interface XRInputCallbacks {
   castEnd(): void;
   palmPush(aim: Aim): void;
   cycleSpell(step: number): void;
-  restore(): void;
+  menu(): void;
   teleport(target: THREE.Vector3): void;
+  groundY(x: number, z: number): number;
 }
 
 /**
@@ -236,7 +237,7 @@ export class XRInput {
       if (this.edge('LS', !!l.buttons[3]?.pressed)) this.sprintOn = true;
       if (Math.hypot(m.x, m.y) < 0.2) this.sprintOn = false;
       if (this.edge('X', !!l.buttons[4]?.pressed)) this.cb.cycleSpell(1);
-      if (this.edge('Y', !!l.buttons[5]?.pressed)) this.cb.cycleSpell(-1);
+      if (this.edge('Y', !!l.buttons[5]?.pressed)) this.cb.menu();
     } else {
       this.sprintOn = false;
     }
@@ -245,7 +246,7 @@ export class XRInput {
       m.turn = curve(r.axes[2] ?? 0);
       this.reach = -curve(r.axes[3] ?? 0);
       m.jump = this.edge('A', !!r.buttons[4]?.pressed);
-      if (this.edge('B', !!r.buttons[5]?.pressed)) this.cb.restore();
+      if (this.edge('B', !!r.buttons[5]?.pressed)) this.cb.cycleSpell(-1);
     }
   }
 
@@ -267,7 +268,8 @@ export class XRInput {
     let hit: THREE.Vector3 | null = null;
     for (; n < 64; n++) {
       this.arcPts.set([p.x, p.y, p.z], n * 3);
-      if (p.y <= 0) { hit = p.clone().setY(0); n++; break; }
+      const g = this.cb.groundY(p.x, p.z);
+      if (p.y <= g) { hit = p.clone().setY(g); n++; break; }
       p.addScaledVector(v, 0.03);
       v.y -= 9.8 * 0.03;
     }
@@ -279,7 +281,7 @@ export class XRInput {
     (this.arc.material as THREE.LineBasicMaterial).color.set(ok ? '#bfe8ff' : '#ff7070');
     this.teleportTarget = ok ? hit : null;
     this.marker.visible = ok;
-    if (ok) this.marker.position.copy(hit!).setY(0.03);
+    if (ok) this.marker.position.copy(hit!).setY(hit!.y + 0.05);
   }
 
   // --- Open-palm shove: a quick forward push with fingers spread casts Force Push

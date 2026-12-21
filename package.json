@@ -1,9 +1,9 @@
 {
   "name": "staffcraft-vr",
-  "version": "0.2.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "A VR wizard sandbox for Meta Quest, playable in the Quest browser (WebXR).",
+  "description": "A VR wizard game for Meta Quest, playable in the Quest browser (WebXR).",
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",

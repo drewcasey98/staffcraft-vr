@@ -1,0 +1,147 @@
+import * as THREE from 'three';
+import type { Physics } from './pieces';
+import type { Fx } from './effects';
+import type { Terrain } from './terrain';
+import type { World } from './world';
+import type { Wedge } from './slice';
+
+export interface BlastOpts {
+  radius: number;
+  strength: number;
+  breakRadius?: number;
+  maxBreak?: number;
+  /** Damage to enemies at the centre. */
+  damage?: number;
+  /** Size of the fireball effect (1 = a firebolt). 0 for no effect. */
+  fx?: number;
+  color?: THREE.Color;
+  /** Dig a crater this wide. */
+  crater?: number;
+  depth?: number;
+  /** Scorch the ground out to this radius. */
+  burn?: number;
+  /** Knock down trees out to this radius. */
+  trees?: number;
+  /** Damage to the player at the centre (enemy attacks only). */
+  hurtPlayer?: number;
+  lift?: number;
+  smoke?: boolean;
+  /** Everything this close is destroyed outright. */
+  vaporize?: number;
+}
+
+/** An enemy, as spells see it: something to seek, chain to, freeze or strike directly. */
+export interface Target { pos: THREE.Vector3; radius: number; alive: boolean; damage(amount: number, kind: string, from?: THREE.Vector3): void; freeze?(seconds: number): void }
+
+/**
+ * The shared stage every system acts on: the world, its physics and effects,
+ * the flow of time, and the operations that touch all of them at once
+ * (an explosion breaks buildings, fells trees, scorches grass, shakes the hand...).
+ */
+export class Stage {
+  /** Where the player's head and feet are this frame. */
+  readonly head = new THREE.Vector3(0, 1.6, 0);
+  readonly feet = new THREE.Vector3();
+  /** Enemies, for spells that seek or chain. */
+  targets: Target[] = [];
+  /** True while time is stopped: the world holds still, the player does not. */
+  frozen = false;
+  onHaptic: (strength: number, ms: number) => void = () => {};
+  onHurt: (amount: number, from: THREE.Vector3) => void = () => {};
+  /** A Repulse went off: enemy projectiles inside it are thrown back. `dir` is null for the all-round dome. */
+  onRepulse: (center: THREE.Vector3, radius: number, dir: THREE.Vector3 | null) => void = () => {};
+  private stop = 0;
+  private slow = 0;
+  private slowScale = 1;
+  private later: { t: number; fn: () => void }[] = [];
+
+  constructor(
+    readonly scene: THREE.Scene,
+    readonly camera: THREE.Camera,
+    readonly physics: Physics,
+    readonly fx: Fx,
+    readonly terrain: Terrain,
+    readonly world: World,
+  ) {}
+
+  /** Freeze the frame for a moment so a big hit lands. */
+  hitStop(seconds: number) { this.stop = Math.max(this.stop, seconds); }
+  /** Slow everything down for a while. */
+  slowMo(scale: number, seconds: number) { this.slowScale = scale; this.slow = Math.max(this.slow, seconds); }
+
+  /** Run something after a delay in game time. */
+  after(delay: number, fn: () => void) { this.later.push({ t: delay, fn }); }
+  clearTimers() { this.later.length = 0; }
+
+  /** Turns real time into game time for this frame. */
+  tick(realDt: number): number {
+    this.camera.getWorldPosition(this.head);
+    this.feet.set(this.head.x, this.terrain.height(this.head.x, this.head.z), this.head.z);
+    let scale = 1;
+    if (this.stop > 0) { this.stop -= realDt; scale = 0.03; }
+    else if (this.slow > 0) { this.slow -= realDt; scale = this.slow < 0.3 ? this.slowScale + (1 - this.slowScale) * (1 - this.slow / 0.3) : this.slowScale; }
+    const dt = realDt * scale;
+    for (let i = this.later.length - 1; i >= 0; i--) {
+      const l = this.later[i];
+      l.t -= dt;
+      if (l.t <= 0) { this.later.splice(i, 1); l.fn(); }
+    }
+    return dt;
+  }
+
+  ground(x: number, z: number) { return this.terrain.height(x, z); }
+
+  /** Rumble the controller, weaker the further away the event is. */
+  shake(at: THREE.Vector3, power: number) {
+    const d = at.distanceTo(this.head);
+    const s = Math.min(1, (power * 6) / (4 + d));
+    if (s > 0.08) this.onHaptic(s, 60 + s * 200);
+  }
+
+  /** An explosion, with everything that goes with it. */
+  blast(c: THREE.Vector3, o: BlastOpts) {
+    const color = o.color ?? new THREE.Color('#ff7a1a');
+    if (o.crater) {
+      this.terrain.crater(c, o.crater, o.depth ?? o.crater * 0.18);
+      // whatever stood on the ground that just vanished comes loose
+      const r2 = (o.crater * 1.15) ** 2;
+      for (const p of this.physics.live) {
+        if (p.kind === 'fixed' && (p.pos.x - c.x) ** 2 + (p.pos.z - c.z) ** 2 < r2) this.physics.release(p);
+      }
+    }
+    this.physics.throwing = !o.hurtPlayer; // rubble from an enemy's own attack doesn't hurt enemies
+    this.physics.explode(c, o.radius, o.strength, { breakRadius: o.breakRadius, maxBreak: o.maxBreak, damage: o.damage, lift: o.lift, vaporize: o.vaporize });
+    this.physics.throwing = true;
+    if (o.trees) {
+      for (const t of this.world.blast(c, o.trees)) {
+        this.physics.removeTree(t);
+        this.fx.debris(new THREE.Vector3(t.x, 2.5, t.z), 8, 5, t.species ? '#2f6238' : '#5f9440', 0.3, 0.8);
+      }
+    }
+    if (o.burn) this.terrain.burn(c, o.burn, 0.9);
+    this.terrain.ripple(c, Math.min(2.2, o.strength / 6));
+    if (o.fx !== 0) this.fx.explosion(c, o.fx ?? 1, color, o.smoke ?? true);
+    if (o.hurtPlayer) {
+      const d = c.distanceTo(this.feet);
+      if (d < o.radius) this.onHurt(o.hurtPlayer * (1 - 0.7 * (d / o.radius)), c);
+    }
+    this.shake(c, o.strength / 8);
+  }
+
+  /** Cleave through everything: pieces, enemies, trees, clouds, mountains. Returns what was cut. */
+  cleave(wedge: Wedge, range: number, budget: number) {
+    const res = this.physics.cutPlane(wedge, range, budget);
+    const scenery = this.world.cut(wedge);
+    for (const t of this.world.trees) if (!t.alive) this.physics.removeTree(t);
+    return { ...res, ...scenery };
+  }
+
+  /** Hurt whatever target is within reach of a point (for spells that hit non-piece enemies). */
+  strike(at: THREE.Vector3, radius: number, damage: number, kind: string) {
+    let n = 0;
+    for (const t of this.targets) {
+      if (t.alive && t.pos.distanceTo(at) < radius + t.radius) { t.damage(damage, kind, at); n++; }
+    }
+    return n;
+  }
+}

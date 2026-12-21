@@ -5,7 +5,7 @@ import { softDot } from './effects';
 /**
  * A bracer worn on the left forearm with one gem per spell. Touch a gem with
  * your right index finger (or the tip of the right controller) to switch spell.
- * The silver stud at the elbow end rebuilds the village.
+ * The silver stud at the elbow end opens the menu.
  *
  * Local frame: origin at the centre of the wrist, +Z runs up the forearm toward
  * the elbow, +Y points out of the back of the hand.
@@ -19,12 +19,16 @@ export class Gauntlet {
   private labelTex: THREE.CanvasTexture;
   private labelText = '';
   private labelUntil = 0;
+  private hud: THREE.Sprite;
+  private hudCanvas = document.createElement('canvas');
+  private hudTex: THREE.CanvasTexture;
+  private hudText = '';
   private selected = 0;
   private latch = -2; // which target the finger is currently pressing (-1 = stud)
   private time = 0;
   private tmp = new THREE.Vector3();
 
-  constructor(private onSelect: (index: number) => void, private onRestore: () => void) {
+  constructor(private onSelect: (index: number) => void, private onMenu: () => void) {
     const metal = new THREE.MeshLambertMaterial({ color: '#3a2c22', flatShading: true, side: THREE.DoubleSide });
     const gold = new THREE.MeshLambertMaterial({ color: '#d8a640', emissive: '#4a3208', flatShading: true });
     const R = 0.043;
@@ -46,18 +50,18 @@ export class Gauntlet {
     plate.position.set(0, R + 0.004, z0 + 0.07);
     this.group.add(plate);
 
-    // gems: two rows of four running up the forearm
+    // gems: two rows of five running up the forearm
     const haloTex = softDot();
-    const gemGeo = new THREE.OctahedronGeometry(0.0095, 0);
+    const gemGeo = new THREE.OctahedronGeometry(0.0085, 0);
     SPELLS.forEach((spell, i) => {
-      const row = i < 4 ? -1 : 1;
-      const k = i % 4;
-      const pos = new THREE.Vector3(row * 0.015, R + 0.013, z0 + 0.024 + k * 0.031);
+      const row = i < 5 ? -1 : 1;
+      const k = i % 5;
+      const pos = new THREE.Vector3(row * 0.015, R + 0.013, z0 + 0.02 + k * 0.026);
       const color = new THREE.Color(spell.color);
       const mesh = new THREE.Mesh(gemGeo, new THREE.MeshBasicMaterial({ color }));
       mesh.position.copy(pos);
       mesh.scale.set(1, 0.7, 1.15);
-      const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.0105, 0.002, 5, 10), metal);
+      const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.0095, 0.002, 5, 10), metal);
       bezel.rotation.x = Math.PI / 2;
       bezel.position.copy(pos).setY(R + 0.008);
       const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.0 }));
@@ -67,9 +71,9 @@ export class Gauntlet {
       this.gems.push({ mesh, halo, color, pos });
     });
 
-    // restore stud at the elbow end
+    // menu stud at the elbow end
     this.stud = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), new THREE.MeshBasicMaterial({ color: '#dfe9f2' }));
-    this.stud.position.set(0, R + 0.016, z0 + len - 0.004);
+    this.stud.position.set(0, R + 0.016, z0 + len + 0.002);
     this.group.add(this.stud);
 
     // floating name tag
@@ -79,10 +83,21 @@ export class Gauntlet {
     this.labelTex.colorSpace = THREE.SRGBColorSpace;
     this.label = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.labelTex, transparent: true, depthTest: false, depthWrite: false }));
     this.label.scale.set(0.2, 0.0625, 1);
-    this.label.position.set(0, R + 0.085, z0 + 0.07);
+    this.label.position.set(0, R + 0.105, z0 + 0.07);
     this.label.renderOrder = 40;
     this.label.visible = false;
     this.group.add(this.label);
+
+    this.hudCanvas.width = 512;
+    this.hudCanvas.height = 72;
+    this.hudTex = new THREE.CanvasTexture(this.hudCanvas);
+    this.hudTex.colorSpace = THREE.SRGBColorSpace;
+    this.hud = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.hudTex, transparent: true, depthTest: false, depthWrite: false }));
+    this.hud.scale.set(0.17, 0.024, 1);
+    this.hud.position.set(0, R + 0.04, z0 + 0.07);
+    this.hud.renderOrder = 39;
+    this.hud.visible = false;
+    this.group.add(this.hud);
 
     this.group.matrixAutoUpdate = false;
     this.group.visible = false;
@@ -127,6 +142,27 @@ export class Gauntlet {
     this.labelTex.needsUpdate = true;
   }
 
+  /** A line of status text that floats over the gauntlet (health, wave, score). Empty hides it. */
+  setHud(text: string, color = '#ffffff') {
+    if (text === this.hudText) return;
+    this.hudText = text;
+    this.hud.visible = text !== '';
+    if (!text) return;
+    const g = this.hudCanvas.getContext('2d')!;
+    const W = this.hudCanvas.width, H = this.hudCanvas.height;
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = 'rgba(14,16,26,0.8)';
+    g.beginPath();
+    g.roundRect(3, 3, W - 6, H - 6, 22);
+    g.fill();
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = color;
+    g.font = 'bold 40px system-ui, sans-serif';
+    g.fillText(text, W / 2, H / 2 + 2, W - 30);
+    this.hudTex.needsUpdate = true;
+  }
+
   /** Place the gauntlet. Pass null to hide it (hand not tracked). */
   place(anchor: THREE.Matrix4 | null) {
     this.group.visible = !!anchor;
@@ -154,12 +190,12 @@ export class Gauntlet {
     // hovering nearby shows what you are about to pick
     if (bestD < reach * 3 && this.latch === -2) {
       if (best >= 0) this.say(SPELLS[best].name, SPELLS[best].hint, SPELLS[best].color, 0.4);
-      else this.say('Restore', 'Rebuild everything', '#dfe9f2', 0.4);
+      else this.say('Menu', 'Game modes and options', '#dfe9f2', 0.4);
     }
     if (bestD < reach && this.latch === -2) {
       this.latch = best;
       if (best >= 0) this.onSelect(best);
-      else this.onRestore();
+      else this.onMenu();
     } else if (bestD > reach * 1.8) {
       this.latch = -2; // the finger has to lift before the next press
     }

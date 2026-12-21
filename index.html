@@ -3,18 +3,20 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
-    <meta name="theme-color" content="#87b6e0" />
+    <meta name="theme-color" content="#3a74c4" />
     <title>Staffcraft VR</title>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <style>
-      html, body { margin: 0; height: 100%; overflow: hidden; background: #87b6e0; font-family: system-ui, sans-serif; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #2b4a7c; font-family: system-ui, sans-serif; }
       canvas { display: block; }
       #overlay {
         position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-        gap: 14px; color: #fff; text-shadow: 0 2px 8px rgba(0,0,0,.45); pointer-events: none; text-align: center; padding: 20px;
+        gap: 14px; color: #fff; text-shadow: 0 2px 8px rgba(0,0,0,.7); pointer-events: none; text-align: center; padding: 20px;
+        background: radial-gradient(ellipse at center, rgba(8,12,28,.62) 0%, rgba(8,12,28,.28) 55%, rgba(8,12,28,0) 80%);
       }
-      #overlay h1 { margin: 0; font-size: 44px; letter-spacing: 1px; }
+      #overlay h1 { margin: 0; font-size: 56px; letter-spacing: 6px; font-family: Georgia, 'Times New Roman', serif; color: #ffd98a; text-transform: uppercase; }
+      #overlay .tag { font-style: italic; font-family: Georgia, serif; opacity: .9; margin-top: -10px; }
       #overlay p { margin: 0; max-width: 560px; line-height: 1.45; font-size: 16px; }
       #overlay .keys { font-size: 13px; opacity: .9; }
       #overlay.hidden { display: none; }
@@ -25,8 +27,9 @@
   <body>
     <div id="overlay">
       <h1>Staffcraft</h1>
-      <p id="status">Loading the meadow…</p>
-      <p class="keys">On a Quest: press <b>Enter VR</b>.<br />On a computer: click to play · WASD move · Shift sprint · Space jump · mouse aim · click cast · 1 to 8 spells · R restore</p>
+      <p class="tag">The valley of Emberfall</p>
+      <p id="status">Raising the village…</p>
+      <p class="keys">On a Quest: press <b>Enter VR</b>.<br />On a computer: click to play · WASD move · Shift sprint · Space jump · mouse aim · click or hold to cast · 1 to 0 powers · M menu and game modes · R rebuild</p>
     </div>
     <div id="crosshair"></div>
     <div id="spellhud"></div>

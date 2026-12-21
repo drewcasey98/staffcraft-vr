@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { Physics } from './physics';
-import { PLAY_RADIUS } from './world';
+import type { Physics } from './pieces';
+import { PLAY_RADIUS } from './terrain';
 
 /** What the player is asking for this frame, from thumbsticks or keyboard. */
 export interface MoveInput { x: number; y: number; turn: number; sprint: boolean; jump: boolean }
@@ -21,6 +21,9 @@ const DASH_TIME = 0.24;
  */
 export class Locomotion {
   grounded = true;
+  /** Turn in 30° steps instead of smoothly (a comfort option). */
+  snapTurn = false;
+  private snapLatch = false;
   private vel = new THREE.Vector3();
   private vy = 0;
   private yawVel = 0;
@@ -29,7 +32,21 @@ export class Locomotion {
   private head = new THREE.Vector3();
   private fwd = new THREE.Vector3();
 
-  constructor(private player: THREE.Group, private camera: THREE.Camera, private physics: Physics, private onJump: () => void = () => {}) {}
+  constructor(private player: THREE.Group, private camera: THREE.Camera, private physics: Physics, private groundY: (x: number, z: number) => number, private onJump: () => void = () => {}) {}
+
+  /** Put the player somewhere at once (start of a mode, respawn). `yaw` turns them to face that way. */
+  place(x: number, z: number, yaw: number) {
+    this.dash = null;
+    this.vel.set(0, 0, 0);
+    this.vy = 0;
+    this.player.rotation.y = yaw;
+    this.player.position.set(0, 0, 0);
+    this.player.updateMatrixWorld(true);
+    this.camera.getWorldPosition(this.head);
+    this.floorY = this.groundY(x, z);
+    this.player.position.set(x - this.head.x, this.floorY, z - this.head.z);
+    this.player.updateMatrixWorld(true);
+  }
 
   /** Glide to a spot on the ground (used by teleport). */
   dashTo(target: THREE.Vector3) {
@@ -37,7 +54,7 @@ export class Locomotion {
     const to = this.player.position.clone();
     to.x += target.x - this.head.x;
     to.z += target.z - this.head.z;
-    to.y = 0;
+    to.y = this.groundY(target.x, target.z);
     this.dash = { from: this.player.position.clone(), to, t: 0 };
     this.vel.set(0, 0, 0);
     this.vy = 0;
@@ -55,10 +72,17 @@ export class Locomotion {
 
     // --- smooth turning about the player's head, so the world pivots around you
     if (allowTurn) {
-      this.yawVel += (-input.turn * TURN_RATE - this.yawVel) * Math.min(1, TURN_SMOOTH * dt);
-      if (Math.abs(this.yawVel) > 0.002) {
+      let a = 0;
+      if (this.snapTurn) {
+        this.yawVel = 0;
+        if (Math.abs(input.turn) > 0.6 && !this.snapLatch) { this.snapLatch = true; a = -Math.sign(input.turn) * (Math.PI / 6); }
+        else if (Math.abs(input.turn) < 0.3) this.snapLatch = false;
+      } else {
+        this.yawVel += (-input.turn * TURN_RATE - this.yawVel) * Math.min(1, TURN_SMOOTH * dt);
+        if (Math.abs(this.yawVel) > 0.002) a = this.yawVel * dt;
+      }
+      if (a !== 0) {
         this.camera.getWorldPosition(this.head);
-        const a = this.yawVel * dt;
         const off = this.player.position.clone().sub(this.head).applyAxisAngle(THREE.Object3D.DEFAULT_UP, a);
         this.player.position.x = this.head.x + off.x;
         this.player.position.z = this.head.z + off.z;
@@ -89,9 +113,11 @@ export class Locomotion {
     this.grounded = grounded;
     this.player.position.x += move.x;
     this.player.position.z += move.z;
-    this.floorY = Math.max(0, this.floorY + move.y);
+    this.floorY += move.y;
     if (grounded && this.vy < 0) this.vy = 0;
-    if (this.floorY <= 0 && this.vy < 0) { this.vy = 0; this.grounded = true; }
+    // a safety net: never sink below the ground itself
+    const g = this.groundY(this.head.x + move.x, this.head.z + move.z);
+    if (this.floorY < g - 0.05) { this.floorY = g; if (this.vy < 0) { this.vy = 0; this.grounded = true; } }
     // if a wall stopped us, don't keep pushing into it
     if (dt > 0) {
       if (Math.abs(move.x) < Math.abs(want.x) * 0.5) this.vel.x *= 0.5;

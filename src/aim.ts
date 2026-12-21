@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Physics } from './physics';
+import type { Physics } from './pieces';
 import type { Segments } from './effects';
 import type { Aim } from './spells';
 
@@ -45,12 +45,12 @@ export class AimGuide {
 
   hide() { this.reticle.visible = false; this.ground.visible = false; }
 
-  /** `area` > 0 also draws a ground ring of that radius (Meteor). `laser` false hides the beam line. */
+  /** `area` > 0 also draws a ground ring of that radius (Meteor, Stormcall). `laser` false hides the beam line. */
   update(dt: number, aim: Aim | null, color: THREE.Color, camera: THREE.Camera, area: number, laser: boolean) {
     this.time += dt;
     if (!aim) { this.hide(); return; }
-    const hit = this.physics.raycast(aim.origin, aim.dir, 70);
-    const dist = hit ? hit.distance : 45;
+    const hit = this.physics.raycast(aim.origin, aim.dir, 160);
+    const dist = hit ? hit.distance : 60;
     const point = hit ? hit.point : aim.origin.clone().addScaledVector(aim.dir, dist);
     this.color.copy(color);
     this.mat.color.copy(color).lerp(new THREE.Color('#ffffff'), 0.35);
@@ -69,12 +69,12 @@ export class AimGuide {
     this.reticle.position.copy(point);
     this.reticle.lookAt(eye);
     const pulse = 1 + Math.sin(this.time * 6) * 0.06;
-    this.reticle.scale.setScalar(THREE.MathUtils.clamp(eyeDist * 0.014, 0.012, 1) * pulse);
+    this.reticle.scale.setScalar(THREE.MathUtils.clamp(eyeDist * 0.014, 0.012, 2.4) * pulse);
     this.reticle.rotateZ(this.time * 0.6);
 
     this.ground.visible = area > 0 && !!hit;
     if (this.ground.visible) {
-      this.ground.position.set(point.x, Math.max(0.04, Math.min(point.y, 0.3)), point.z);
+      this.ground.position.set(point.x, point.y + 0.12, point.z);
       this.ground.scale.setScalar(area);
       (this.ground.material as THREE.MeshBasicMaterial).color.copy(color);
     }

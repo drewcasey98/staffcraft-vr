@@ -1,214 +1,370 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Sliceable, Wedge } from './slice';
+import { hillHeight, type Keepout } from './terrain';
 
-/** Everything in the meadow that doesn't move by physics: sky, light, ground, grass, trees, clouds. */
+/** Sky, light, mountains, clouds and trees: everything in the scene that isn't the ground or the village. */
 
-export const PLAY_RADIUS = 30; // flat, walkable area; hills rise beyond it
+export interface Tree { x: number; z: number; scale: number; rot: number; species: number; alive: boolean; index: number; height: number }
 
-/** Ground height of the visual terrain. Flat inside PLAY_RADIUS, rolling hills outside. */
-export function terrainHeight(x: number, z: number): number {
-  const r = Math.hypot(x, z);
-  if (r < PLAY_RADIUS) return 0;
-  const t = Math.min(1, (r - PLAY_RADIUS) / 40);
-  const hills = Math.sin(x * 0.09) * Math.cos(z * 0.07) * 3 + Math.sin(x * 0.031 + z * 0.043) * 5 + 4;
-  return t * t * hills * 2.2;
+const SUN_DIR = new THREE.Vector3(-0.58, 0.5, 0.62).normalize();
+const FOG = new THREE.Color('#e9d3b4');
+
+function rand(seed: number) {
+  let a = seed >>> 0;
+  return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; };
 }
 
-export interface WorldTreeSpot { x: number; z: number; trunkRadius: number; height: number }
-
-export interface World {
-  update(time: number): void;
-  trees: WorldTreeSpot[];
+function paint(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation, jitter = 0) {
+  const c = new THREE.Color(color);
+  const n = geo.attributes.position.count;
+  const arr = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const k = 1 + (Math.random() - 0.5) * jitter;
+    arr.set([c.r * k, c.g * k, c.b * k], i * 3);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  return geo.index ? geo.toNonIndexed() : geo;
 }
 
-/** Rectangles (in world XZ) where grass and trees should not grow, e.g. cottage floors. */
-export interface Keepout { x: number; z: number; radius: number }
+function oakGeometry() {
+  const parts = [paint(new THREE.CylinderGeometry(0.16, 0.26, 2.2, 7).translate(0, 1.1, 0), '#6a4a30', 0.15)];
+  const blobs: [number, number, number, number][] = [[0, 3.0, 0, 1.5], [0.9, 2.6, 0.3, 1.05], [-0.8, 2.7, -0.4, 1.1], [0.1, 3.9, -0.2, 1.0], [-0.2, 2.6, 0.9, 0.9]];
+  for (const [x, y, z, r] of blobs) parts.push(paint(new THREE.IcosahedronGeometry(r, 1).translate(x, y, z), Math.random() < 0.5 ? '#4f8236' : '#5f9440', 0.25));
+  return mergeGeometries(parts)!;
+}
 
-export function buildWorld(scene: THREE.Scene, keepouts: Keepout[]): World {
-  const horizon = new THREE.Color('#cfe3ee');
-  scene.background = horizon;
-  scene.fog = new THREE.Fog(horizon, 35, 170);
+function pineGeometry() {
+  const parts = [paint(new THREE.CylinderGeometry(0.12, 0.2, 1.6, 6).translate(0, 0.8, 0), '#5a3d28', 0.15)];
+  for (let i = 0; i < 4; i++) parts.push(paint(new THREE.ConeGeometry(1.5 - i * 0.3, 1.9, 8).translate(0, 1.9 + i * 1.15, 0), i % 2 ? '#2f6238' : '#3a7040', 0.2));
+  return mergeGeometries(parts)!;
+}
 
-  // --- Sky dome with a soft gradient and a sun disc
-  const sunDir = new THREE.Vector3(-0.45, 0.55, -0.7).normalize();
-  const skyMat = new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    depthWrite: false,
-    fog: false,
-    uniforms: {
-      top: { value: new THREE.Color('#4f8fd6') },
-      mid: { value: new THREE.Color('#9cc7ea') },
-      bottom: { value: horizon },
-      sunDir: { value: sunDir },
-    },
-    vertexShader: /* glsl */ `
-      varying vec3 vDir;
-      void main() {
-        vDir = normalize(position);
-        vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        gl_Position = p.xyww;
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform vec3 top; uniform vec3 mid; uniform vec3 bottom; uniform vec3 sunDir;
-      varying vec3 vDir;
-      void main() {
-        float h = vDir.y;
-        vec3 c = h > 0.0 ? mix(mid, top, smoothstep(0.0, 0.6, h)) : bottom;
-        c = mix(bottom, c, smoothstep(-0.02, 0.12, h));
-        float s = max(dot(normalize(vDir), sunDir), 0.0);
-        c += vec3(1.0, 0.85, 0.6) * (pow(s, 900.0) * 2.0 + pow(s, 12.0) * 0.25);
-        gl_FragColor = vec4(c, 1.0);
-      }`,
-  });
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), skyMat);
-  sky.frustumCulled = false;
-  sky.renderOrder = -1;
-  scene.add(sky);
-
-  // --- Lights (no real-time shadows: they are expensive on a standalone headset)
-  scene.add(new THREE.HemisphereLight('#dcefff', '#5d7a3a', 1.6));
-  const sun = new THREE.DirectionalLight('#fff1d6', 2.2);
-  sun.position.copy(sunDir).multiplyScalar(50);
-  scene.add(sun);
-
-  // --- Ground with vertex colours
-  const groundGeo = new THREE.PlaneGeometry(260, 260, 130, 130);
-  groundGeo.rotateX(-Math.PI / 2);
-  const pos = groundGeo.attributes.position as THREE.BufferAttribute;
-  const colors = new Float32Array(pos.count * 3);
+function mountainGeometry(seed: number, baseR: number, height: number) {
+  const r = rand(seed);
+  const seg = 14, rows = 9;
+  const pos: number[] = [], col: number[] = [], idx: number[] = [];
+  const forest = new THREE.Color('#3f5f3a'), rock = new THREE.Color('#857a70'), dark = new THREE.Color('#5d554e'), snow = new THREE.Color('#f6f8fc');
   const c = new THREE.Color();
-  const grassA = new THREE.Color('#5f8f3a');
-  const grassB = new THREE.Color('#7fa84a');
-  const dirt = new THREE.Color('#9a8456');
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const z = pos.getZ(i);
-    pos.setY(i, terrainHeight(x, z));
-    const n = Math.sin(x * 0.35) * Math.cos(z * 0.29) * 0.5 + 0.5;
-    c.copy(grassA).lerp(grassB, n);
-    // a worn dirt path from the start point toward the cottages
-    const pathD = Math.abs(x - Math.sin(z * 0.25) * 0.8);
-    if (z < 1 && z > -10 && pathD < 0.7) c.lerp(dirt, 0.75 - pathD * 0.6);
-    colors.set([c.r, c.g, c.b], i * 3);
-  }
-  groundGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  groundGeo.computeVertexNormals();
-  const ground = new THREE.Mesh(groundGeo, new THREE.MeshLambertMaterial({ vertexColors: true }));
-  ground.name = 'ground';
-  scene.add(ground);
-
-  const blocked = (x: number, z: number, pad: number) =>
-    keepouts.some((k) => Math.hypot(x - k.x, z - k.z) < k.radius + pad);
-
-  // --- Grass: instanced blades that sway in the wind
-  const bladeGeo = new THREE.BufferGeometry();
-  bladeGeo.setAttribute(
-    'position',
-    new THREE.Float32BufferAttribute([-0.03, 0, 0, 0.03, 0, 0, -0.018, 0.17, 0, 0.018, 0.17, 0, 0, 0.32, 0], 3),
-  );
-  bladeGeo.setAttribute(
-    'color',
-    new THREE.Float32BufferAttribute([0.22, 0.4, 0.12, 0.22, 0.4, 0.12, 0.42, 0.62, 0.22, 0.42, 0.62, 0.22, 0.62, 0.8, 0.35], 3),
-  );
-  bladeGeo.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]);
-  bladeGeo.computeVertexNormals();
-  const windTime = { value: 0 };
-  const grassMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  grassMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = windTime;
-    shader.vertexShader = 'uniform float uTime;\n' + shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-       vec3 ip = instanceMatrix[3].xyz;
-       float w = sin(uTime * 1.7 + ip.x * 0.45 + ip.z * 0.3) + 0.4 * sin(uTime * 3.1 + ip.z * 1.3);
-       transformed.x += w * 0.06 * position.y * 3.0;
-       transformed.z += w * 0.03 * position.y * 3.0;`,
-    );
-  };
-  // fewer blades means steadier frame rate on the Quest 3S; tune here if needed
-  const BLADES = 14000;
-  const grass = new THREE.InstancedMesh(bladeGeo, grassMat, BLADES);
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const s = new THREE.Vector3();
-  const p = new THREE.Vector3();
-  const up = new THREE.Vector3(0, 1, 0);
-  let placed = 0;
-  for (let tries = 0; placed < BLADES && tries < BLADES * 4; tries++) {
-    const r = 1.5 + Math.sqrt(Math.random()) * 34;
-    const a = Math.random() * Math.PI * 2;
-    const x = Math.cos(a) * r;
-    const z = Math.sin(a) * r;
-    if (blocked(x, z, 0.3)) continue;
-    p.set(x, terrainHeight(x, z), z);
-    q.setFromAxisAngle(up, Math.random() * Math.PI);
-    const k = 0.6 + Math.random() * 0.9;
-    s.set(k, k * (0.7 + Math.random() * 0.8), k);
-    m.compose(p, q, s);
-    grass.setMatrixAt(placed, m);
-    grass.setColorAt(placed, c.setHSL(0.24 + Math.random() * 0.05, 0.5, 0.75 + Math.random() * 0.35));
-    placed++;
-  }
-  grass.count = placed;
-  grass.frustumCulled = false;
-  scene.add(grass);
-
-  // --- Trees: simple low-poly trunk + layered foliage
-  const trees: WorldTreeSpot[] = [];
-  const trunkMat = new THREE.MeshLambertMaterial({ color: '#6b4a2f' });
-  const leafMat = new THREE.MeshLambertMaterial({ color: '#4e7a32', flatShading: true });
-  const leafMat2 = new THREE.MeshLambertMaterial({ color: '#628f3c', flatShading: true });
-  for (let tries = 0; trees.length < 26 && tries < 400; tries++) {
-    const r = 11 + Math.random() * 45;
-    const a = Math.random() * Math.PI * 2;
-    const x = Math.cos(a) * r;
-    const z = Math.sin(a) * r;
-    if (blocked(x, z, 2.5)) continue;
-    if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 4)) continue;
-    if (Math.abs(x) < 2 && z < 2 && z > -12) continue; // keep the path clear
-    const h = 3 + Math.random() * 2.5;
-    const y = terrainHeight(x, z);
-    const tree = new THREE.Group();
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, h * 0.55, 7), trunkMat);
-    trunk.position.y = h * 0.275;
-    tree.add(trunk);
-    for (let i = 0; i < 3; i++) {
-      const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(h * (0.36 - i * 0.07), 0), i % 2 ? leafMat2 : leafMat);
-      blob.position.set((Math.random() - 0.5) * 0.4, h * (0.6 + i * 0.17), (Math.random() - 0.5) * 0.4);
-      blob.rotation.set(Math.random(), Math.random(), Math.random());
-      tree.add(blob);
+  const lean = [(r() - 0.5) * baseR * 0.5, (r() - 0.5) * baseR * 0.5];
+  for (let j = 0; j <= rows; j++) {
+    const t = j / rows;
+    for (let i = 0; i < seg; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      const rad = j === rows ? 0 : baseR * Math.pow(1 - t, 0.85) * (0.72 + r() * 0.5);
+      const y = height * Math.pow(t, 1.1) * (j === rows ? 1 : 0.9 + r() * 0.2) - 6;
+      pos.push(Math.cos(a) * rad + lean[0] * t, y, Math.sin(a) * rad + lean[1] * t);
+      const snowLine = 0.56 + (r() - 0.5) * 0.16;
+      if (t > snowLine) c.copy(snow).lerp(rock, r() * 0.12);
+      else if (t < 0.22 + r() * 0.1) c.copy(forest).lerp(dark, r() * 0.3);
+      else c.copy(rock).lerp(dark, r() * 0.6);
+      col.push(c.r, c.g, c.b);
     }
-    tree.position.set(x, y, z);
-    scene.add(tree);
-    trees.push({ x, z, trunkRadius: 0.2, height: h });
   }
+  for (let j = 0; j < rows; j++) for (let i = 0; i < seg; i++) {
+    const a = j * seg + i, b = j * seg + ((i + 1) % seg), d = a + seg, e = b + seg;
+    idx.push(a, d, b, b, d, e);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
 
-  // --- Clouds drifting overhead
-  const cloudMat = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#c8d8e8', flatShading: true, fog: false });
-  const clouds: THREE.Group[] = [];
-  for (let i = 0; i < 9; i++) {
-    const cloud = new THREE.Group();
-    const n = 3 + Math.floor(Math.random() * 3);
-    for (let j = 0; j < n; j++) {
-      const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(3 + Math.random() * 3, 1), cloudMat);
-      puff.position.set(j * 4 - n * 2, Math.random() * 1.5, (Math.random() - 0.5) * 3);
-      puff.scale.y = 0.55;
-      cloud.add(puff);
+function cloudGeometry() {
+  const parts: THREE.BufferGeometry[] = [];
+  const n = 5 + Math.floor(Math.random() * 3);
+  for (let j = 0; j < n; j++) {
+    const s = 9 + Math.random() * 9;
+    parts.push(new THREE.IcosahedronGeometry(s, 1).scale(1, 0.5, 0.8).translate(j * 11 - n * 5.5, Math.random() * 4, (Math.random() - 0.5) * 9));
+  }
+  return mergeGeometries(parts)!;
+}
+
+export class World {
+  readonly sun: THREE.DirectionalLight;
+  readonly trees: Tree[] = [];
+  private hemi: THREE.HemisphereLight;
+  private skyU: { mood: { value: number }; moodColor: { value: THREE.Color } };
+  private mountains: Sliceable[] = [];
+  private clouds: { s: Sliceable; speed: number }[] = [];
+  private treeMeshes: THREE.InstancedMesh[] = [];
+  private treeGeos: THREE.BufferGeometry[];
+  private treeMat: THREE.MeshLambertMaterial;
+  private cutTrees: { tree: Tree; s: Sliceable }[] = [];
+  private falling: { mesh: THREE.Mesh; axis: THREE.Vector3; t: number; base: THREE.Quaternion }[] = [];
+  private bushes!: THREE.InstancedMesh;
+  private bushPos: THREE.Vector3[] = [];
+  private bushM!: Float32Array;
+  private moodTarget = 0;
+  private mood = 0;
+  private moodColor = new THREE.Color('#000');
+  private moodLight = 1;
+  private m = new THREE.Matrix4();
+
+  constructor(private scene: THREE.Scene, keepouts: Keepout[], isPaved: (x: number, z: number) => boolean) {
+    scene.background = FOG.clone();
+    scene.fog = new THREE.Fog(FOG.clone(), 70, 950);
+
+    // --- Sky: a late-afternoon gradient with a warm horizon and a soft sun
+    this.skyU = { mood: { value: 0 }, moodColor: { value: new THREE.Color('#000') } };
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: {
+        top: { value: new THREE.Color('#3a74c4') }, mid: { value: new THREE.Color('#86b6e6') }, bottom: { value: FOG.clone() },
+        sunDir: { value: SUN_DIR }, ...this.skyU,
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vDir;
+        void main() { vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 top; uniform vec3 mid; uniform vec3 bottom; uniform vec3 sunDir; uniform vec3 moodColor; uniform float mood;
+        varying vec3 vDir;
+        void main() {
+          vec3 d = normalize(vDir);
+          float h = d.y;
+          vec3 c = mix(mid, top, smoothstep(0.05, 0.75, h));
+          c = mix(bottom, c, smoothstep(-0.02, 0.28, h));
+          float s = max(dot(d, sunDir), 0.0);
+          c += vec3(1.0, 0.72, 0.4) * (pow(s, 6.0) * 0.28 + pow(s, 60.0) * 0.5);
+          c += vec3(1.0, 0.95, 0.85) * smoothstep(0.9993, 0.9996, s) * 3.0;
+          c = mix(c, moodColor * (0.55 + 0.6 * smoothstep(-0.1, 0.6, h)), mood);
+          gl_FragColor = vec4(c, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(1200, 32, 16), skyMat);
+    sky.frustumCulled = false;
+    sky.renderOrder = -1;
+    scene.add(sky);
+
+    // --- Light: a warm low sun with real shadows, cool fill from the sky
+    this.hemi = new THREE.HemisphereLight('#c4dcff', '#7a6a48', 1.25);
+    scene.add(this.hemi);
+    this.sun = new THREE.DirectionalLight('#ffe2b8', 3.1);
+    this.sun.position.copy(SUN_DIR).multiplyScalar(120);
+    this.sun.castShadow = true;
+    const sc = this.sun.shadow.camera;
+    sc.left = -46; sc.right = 46; sc.top = 46; sc.bottom = -46; sc.near = 20; sc.far = 260;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.06;
+    scene.add(this.sun, this.sun.target);
+
+    // --- Mountains ring the valley. Each one can be cut in two.
+    const mountainMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    const r = rand(42);
+    const count = 10;
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + (r() - 0.5) * 0.3;
+      const dist = 330 + r() * 130;
+      const baseR = 120 + r() * 90;
+      // the tallest peaks sit straight ahead of where the player starts
+      const front = Math.max(0, -Math.sin(ang));
+      const height = 120 + r() * 80 + front * 110;
+      const x = Math.cos(ang) * dist, z = Math.sin(ang) * dist;
+      this.m.makeTranslation(x, hillHeight(x, z) * 0.4, z);
+      this.mountains.push(new Sliceable(scene, mountainGeometry(100 + i, baseR, height), mountainMat, this.m.clone(), '#4a433d', 'slide', { glow: true }));
     }
-    const a = Math.random() * Math.PI * 2;
-    const r = 50 + Math.random() * 90;
-    cloud.position.set(Math.cos(a) * r, 45 + Math.random() * 20, Math.sin(a) * r);
-    scene.add(cloud);
-    clouds.push(cloud);
+
+    // --- Clouds
+    const cloudMat = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#c9b4a8', flatShading: true, fog: false });
+    for (let i = 0; i < 11; i++) {
+      const a = Math.random() * Math.PI * 2, d = 120 + Math.random() * 500;
+      this.m.makeTranslation(Math.cos(a) * d, 130 + Math.random() * 90, Math.sin(a) * d);
+      this.clouds.push({ s: new Sliceable(scene, cloudGeometry(), cloudMat, this.m.clone(), '#fff4e8', 'drift', { fog: false }), speed: 1 + Math.random() * 1.5 });
+    }
+
+    // --- Trees: instanced while they stand, swapped for a real mesh when cut or knocked over
+    this.treeGeos = [oakGeometry(), pineGeometry()];
+    this.treeMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    const spots: Tree[] = [];
+    for (let tries = 0; spots.length < 110 && tries < 4000; tries++) {
+      // sparse inside the village, a thick ring of forest around it
+      const inner = Math.random() < 0.3;
+      const rad = inner ? 10 + Math.random() * 40 : 50 + Math.pow(Math.random(), 0.7) * 75;
+      const a = Math.random() * Math.PI * 2;
+      const x = Math.cos(a) * rad, z = Math.sin(a) * rad;
+      if (isPaved(x, z) || keepouts.some((k) => Math.hypot(x - k.x, z - k.z) < k.radius + 2.2)) continue;
+      if (spots.some((t) => Math.hypot(t.x - x, t.z - z) < 3.4)) continue;
+      const species = rad > 58 && Math.random() < 0.65 ? 1 : 0;
+      const scale = 1 + Math.random() * 0.8 + (species ? 0.3 : 0);
+      spots.push({ x, z, scale, rot: Math.random() * 6.28, species, alive: true, index: 0, height: (species ? 6.6 : 4.9) * scale });
+    }
+    for (let sp = 0; sp < 2; sp++) {
+      const list = spots.filter((t) => t.species === sp);
+      const mesh = new THREE.InstancedMesh(this.treeGeos[sp], this.treeMat, list.length);
+      list.forEach((t, i) => { t.index = i; mesh.setMatrixAt(i, this.treeMatrix(t)); });
+      mesh.castShadow = true;
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      this.treeMeshes.push(mesh);
+    }
+    this.trees.push(...spots);
+
+    // --- Bushes and boulders for ground clutter
+    const bushGeo = paint(new THREE.IcosahedronGeometry(0.55, 1).scale(1, 0.75, 1), '#ffffff', 0.25);
+    this.bushes = new THREE.InstancedMesh(bushGeo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 150);
+    const c = new THREE.Color();
+    for (let i = 0, tries = 0; i < 150 && tries < 3000; tries++) {
+      const rad = 6 + Math.random() * 70, a = Math.random() * 6.28;
+      const x = Math.cos(a) * rad, z = Math.sin(a) * rad;
+      if (isPaved(x, z) || keepouts.some((k) => Math.hypot(x - k.x, z - k.z) < k.radius + 0.6)) continue;
+      const rock = Math.random() < 0.3;
+      const s = 0.6 + Math.random() * 1.1;
+      this.m.compose(new THREE.Vector3(x, s * 0.25, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random(), Math.random() * 6, Math.random())), new THREE.Vector3(s, s * (rock ? 0.8 : 1), s));
+      this.bushes.setMatrixAt(i, this.m);
+      this.bushes.setColorAt(i, rock ? c.setHSL(0.09, 0.06, 0.45 + Math.random() * 0.15) : c.setHSL(0.27 + Math.random() * 0.07, 0.55, 0.2 + Math.random() * 0.1));
+      this.bushPos.push(new THREE.Vector3(x, 0, z));
+      i++;
+    }
+    this.bushes.count = this.bushPos.length;
+    this.bushes.castShadow = true;
+    this.bushes.frustumCulled = false;
+    this.bushM = (this.bushes.instanceMatrix.array as Float32Array).slice();
+    scene.add(this.bushes);
   }
 
-  return {
-    trees,
-    update(time: number) {
-      windTime.value = time;
-      for (const cl of clouds) {
-        cl.position.x += 0.01;
-        if (cl.position.x > 160) cl.position.x = -160;
-      }
-    },
-  };
+  private treeMatrix(t: Tree) {
+    return this.m.compose(new THREE.Vector3(t.x, 0, t.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.rot), new THREE.Vector3(t.scale, t.scale, t.scale)).clone();
+  }
+
+  private hideTree(t: Tree) {
+    t.alive = false;
+    const mesh = this.treeMeshes[t.species];
+    mesh.setMatrixAt(t.index, this.m.makeScale(0, 0, 0));
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Tint the whole sky and dim the sun (a meteor coming in, time stopping...). Pass 0 to clear. */
+  setMood(color: THREE.ColorRepresentation, amount: number, light = 1) {
+    if (amount > 0) this.moodColor.set(color);
+    this.moodTarget = amount;
+    this.moodLight = amount > 0 ? light : 1;
+  }
+
+  /** Cleave through the scenery. Returns what was hit, for effects. */
+  cut(wedge: Wedge): { mountains: number; trees: THREE.Vector3[]; clouds: number } {
+    const out = { mountains: 0, trees: [] as THREE.Vector3[], clouds: 0 };
+    const slide = wedge.slideDir();
+    const hits = (s: Sliceable) => Math.abs(wedge.plane.distanceToPoint(s.center)) < s.radius * 0.8 && wedge.contains(s.center, s.radius * 0.5);
+    for (const mtn of this.mountains) {
+      if (!hits(mtn)) continue;
+      // a steep cut slides further; a level one just shears a little
+      if (mtn.cut(wedge.plane, slide, mtn.radius * (0.2 + 0.25 * Math.abs(slide.y)))) out.mountains++;
+    }
+    for (const cl of this.clouds) {
+      if (hits(cl.s) && cl.s.cut(wedge.plane, new THREE.Vector3(slide.x, 0, slide.z).addScaledVector(wedge.normal, 0.6).normalize(), 1e6)) out.clouds++;
+    }
+    const p = new THREE.Vector3();
+    for (const t of this.trees) {
+      if (!t.alive) continue;
+      p.set(t.x, 0, t.z);
+      const d = wedge.plane.distanceToPoint(p); // plane height relative to the tree's base
+      if (d > -0.2 || d < -t.height * 0.9) continue; // the cut passes above the roots and below the top
+      if (!wedge.contains(p.setY(-d), 1)) continue;
+      this.hideTree(t);
+      const s = new Sliceable(this.scene, this.treeGeos[t.species], this.treeMat, this.treeMatrix(t), '#d8b27a', 'fall', { shadow: true });
+      s.cut(wedge.plane, slide.y < -0.15 ? slide : new THREE.Vector3(slide.x, -0.2, slide.z).normalize(), 0.7 * t.scale);
+      this.cutTrees.push({ tree: t, s });
+      out.trees.push(new THREE.Vector3(t.x, -d, t.z));
+    }
+    return out;
+  }
+
+  /** An explosion: trees inside the radius are thrown down, bushes vanish. Returns the trees hit. */
+  blast(center: THREE.Vector3, radius: number): Tree[] {
+    const hit: Tree[] = [];
+    for (const t of this.trees) {
+      if (!t.alive) continue;
+      const dx = t.x - center.x, dz = t.z - center.z;
+      const d = Math.hypot(dx, dz);
+      if (d > radius) continue;
+      this.hideTree(t);
+      const mesh = new THREE.Mesh(this.treeGeos[t.species], this.treeMat);
+      this.treeMatrix(t).decompose(mesh.position, mesh.quaternion, mesh.scale);
+      mesh.castShadow = true;
+      this.scene.add(mesh);
+      // fall away from the blast
+      const axis = new THREE.Vector3(dz, 0, -dx).normalize();
+      if (d < 0.01) axis.set(1, 0, 0);
+      this.falling.push({ mesh, axis, t: 0, base: mesh.quaternion.clone() });
+      hit.push(t);
+    }
+    const arr = this.bushes.instanceMatrix.array as Float32Array;
+    let dirty = false;
+    this.bushPos.forEach((b, i) => {
+      if (arr[i * 16] !== 0 && b.distanceTo(center) < radius * 0.8) { arr.fill(0, i * 16, i * 16 + 15); dirty = true; }
+    });
+    if (dirty) this.bushes.instanceMatrix.needsUpdate = true;
+    return hit;
+  }
+
+  restore() {
+    for (const m of this.mountains) if (m.isCut) m.reset();
+    for (const c of this.clouds) if (c.s.isCut) c.s.reset();
+    for (const ct of this.cutTrees) ct.s.dispose();
+    for (const f of this.falling) this.scene.remove(f.mesh);
+    this.cutTrees.length = this.falling.length = 0;
+    for (const t of this.trees) {
+      if (t.alive) continue;
+      t.alive = true;
+      this.treeMeshes[t.species].setMatrixAt(t.index, this.treeMatrix(t));
+      this.treeMeshes[t.species].instanceMatrix.needsUpdate = true;
+    }
+    (this.bushes.instanceMatrix.array as Float32Array).set(this.bushM);
+    this.bushes.instanceMatrix.needsUpdate = true;
+  }
+
+  /**
+   * Keeps the shadows centred on the player (in coarse steps, so they don't shimmer).
+   * Returns true when the shadow map needs redrawing.
+   */
+  follow(x: number, z: number): boolean {
+    const tx = Math.round(x / 6) * 6, tz = Math.round(z / 6) * 6;
+    const t = this.sun.target.position;
+    if (t.x === tx && t.z === tz) return false;
+    t.set(tx, 0, tz);
+    this.sun.position.copy(SUN_DIR).multiplyScalar(120).add(t);
+    this.sun.target.updateMatrixWorld();
+    return true;
+  }
+
+  /** True while trees are toppling or scenery is sliding (the shadows need to keep up). */
+  get animating() { return this.falling.length > 0 || this.cutTrees.some((c) => c.s.moving) || this.rumbling; }
+
+  /** True while something big is sliding (for a rumble). */
+  get rumbling() { return this.mountains.some((m) => m.moving); }
+
+  update(dt: number) {
+    // mood eases in and out
+    this.mood += (this.moodTarget - this.mood) * Math.min(1, dt * 3.5);
+    this.skyU.mood.value = this.mood;
+    this.skyU.moodColor.value.copy(this.moodColor);
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.copy(FOG).lerp(this.moodColor, this.mood * 0.85);
+    const dim = 1 + (this.moodLight - 1) * this.mood;
+    this.sun.intensity = 3.1 * dim;
+    this.hemi.intensity = 1.25 * (0.4 + 0.6 * dim);
+
+    for (const m of this.mountains) m.update(dt);
+    for (const c of this.clouds) {
+      c.s.translate(c.speed * dt, 0, 0);
+      if (c.s.center.x > 650) c.s.translate(-1300, 0, 0);
+      c.s.update(dt);
+    }
+    for (const ct of this.cutTrees) ct.s.update(dt);
+    for (let i = this.falling.length - 1; i >= 0; i--) {
+      const f = this.falling[i];
+      f.t += dt;
+      // topple over (accelerating), lie there, then sink away
+      const ang = Math.min(1.5, 1.6 * f.t * f.t + 0.3 * f.t);
+      f.mesh.quaternion.copy(f.base).premultiply(new THREE.Quaternion().setFromAxisAngle(f.axis, ang));
+      if (f.t > 5) f.mesh.position.y -= dt * 0.6;
+      if (f.t > 8) { this.scene.remove(f.mesh); this.falling.splice(i, 1); }
+    }
+  }
 }
