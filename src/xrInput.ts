@@ -3,6 +3,7 @@ import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFa
 import { XRHandModelFactory } from 'three/addons/webxr/XRHandModelFactory.js';
 import { PLAY_RADIUS } from './world';
 import type { Aim } from './spells';
+import type { MoveInput } from './locomotion';
 
 type Side = 'left' | 'right';
 
@@ -22,39 +23,47 @@ export interface XRInputCallbacks {
   castBegin(aim: Aim): void;
   castEnd(): void;
   palmPush(aim: Aim): void;
-  nextSpell(): void;
+  cycleSpell(step: number): void;
   restore(): void;
+  teleport(target: THREE.Vector3): void;
 }
 
-const SNAP_DEG = 30;
-const MOVE_SPEED = 2.6;
+/**
+ * Where the gauntlet sits relative to the left controller's grip. With a Touch
+ * controller in the fist, the forearm runs back and down from the palm and the
+ * back of the left hand faces -X. This is a best guess: adjust if it floats.
+ */
+const FOREARM = new THREE.Vector3(0, 0.756, 0.655).normalize();
+const GRIP_TO_GAUNTLET = new THREE.Matrix4()
+  .makeBasis(new THREE.Vector3(0, FOREARM.z, -FOREARM.y), new THREE.Vector3(-1, 0, 0), FOREARM)
+  .setPosition(FOREARM.clone().multiplyScalar(0.075));
 
 /**
  * Controllers and tracked hands. The right hand casts; the left hand wears the
- * wrist menu and teleports. Works the same with Touch controllers or bare hands
+ * gauntlet and teleports. Works the same with Touch controllers or bare hands
  * because the Quest maps a pinch to the same "select" event as the trigger.
  */
 export class XRInput {
   readonly staff = new THREE.Group();
   readonly crystal: THREE.Mesh;
   readonly handOrb: THREE.Mesh;
+  /** This frame's movement request from the thumbsticks. */
+  readonly move: MoveInput = { x: 0, y: 0, turn: 0, sprint: false, jump: false };
+  /** Right thumbstick forward/back, used to push or pull a levitated stone. */
+  reach = 0;
   private slots: HandState[] = [];
   private bySide: Partial<Record<Side, HandState>> = {};
   private arc: THREE.Line;
   private arcPts = new Float32Array(64 * 3);
   private marker: THREE.Mesh;
   private teleportTarget: THREE.Vector3 | null = null;
-  private snapLatch = false;
   private buttonLatch = new Map<string, boolean>();
-  private tmp = new THREE.Vector3();
+  private sprintOn = false;
+  private smoothAim: Aim | null = null;
   private tmpQ = new THREE.Quaternion();
+  private anchor = new THREE.Matrix4();
 
-  constructor(
-    private renderer: THREE.WebGLRenderer,
-    private player: THREE.Group,
-    private camera: THREE.Camera,
-    private cb: XRInputCallbacks,
-  ) {
+  constructor(private renderer: THREE.WebGLRenderer, player: THREE.Group, scene: THREE.Scene, private camera: THREE.Camera, private cb: XRInputCallbacks) {
     const controllerModels = new XRControllerModelFactory();
     const handModels = new XRHandModelFactory();
 
@@ -73,9 +82,11 @@ export class XRInput {
         state.source = src;
         state.isHand = !!src.hand;
         if (src.handedness === 'left' || src.handedness === 'right') this.bySide[src.handedness] = state;
+        this.smoothAim = null;
         this.refreshAttachments();
       });
       ray.addEventListener('disconnected', () => {
+        if (state.selecting && state === this.right) this.cb.castEnd();
         if (this.bySide.left === state) delete this.bySide.left;
         if (this.bySide.right === state) delete this.bySide.right;
         state.source = null;
@@ -98,9 +109,9 @@ export class XRInput {
     this.staff.add(shaft, head, this.crystal);
     this.staff.rotation.x = -0.25; // tilt the tip up a little, like holding a wand
 
-    // --- A glowing orb floating in front of the right palm when using bare hands
-    this.handOrb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.022, 1), new THREE.MeshBasicMaterial({ color: '#ff8a2a' }));
-    this.handOrb.position.set(0, 0, -0.06);
+    // --- A glowing orb floating in front of the right hand when using bare hands
+    this.handOrb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.02, 1), new THREE.MeshBasicMaterial({ color: '#ff8a2a' }));
+    this.handOrb.position.set(0, 0, -0.07);
 
     // --- Teleport arc and landing marker
     const arcGeo = new THREE.BufferGeometry();
@@ -113,13 +124,13 @@ export class XRInput {
       new THREE.MeshBasicMaterial({ color: '#bfe8ff', transparent: true, opacity: 0.85 }),
     );
     this.marker.visible = false;
+    scene.add(this.arc, this.marker);
   }
-
-  /** Adds scene-level helpers once the player is in the scene. */
-  attachToScene(scene: THREE.Scene) { scene.add(this.arc, this.marker); }
 
   get right() { return this.bySide.right ?? null; }
   get left() { return this.bySide.left ?? null; }
+  /** True when the casting hand is a bare hand rather than a controller. */
+  get rightIsHand() { return !!this.right?.isHand; }
 
   setSpellColor(c: THREE.Color) {
     (this.crystal.material as THREE.MeshBasicMaterial).color.copy(c);
@@ -134,79 +145,106 @@ export class XRInput {
     if (r && r.isHand) r.ray.add(this.handOrb);
   }
 
-  /** Where the right hand is pointing, and from where spells leave. */
-  aim(): Aim | null {
+  /** Where the right hand is pointing right now, straight from tracking. */
+  private rawAim(): Aim | null {
     const r = this.right;
     if (!r || !r.source) return null;
-    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(r.ray.getWorldQuaternion(this.tmpQ)).normalize();
+    if (r.isHand && !r.hand.joints['wrist']?.visible) return null; // hand out of view
+    r.ray.getWorldQuaternion(this.tmpQ);
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.tmpQ).normalize();
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.tmpQ).normalize();
     const origin = new THREE.Vector3();
     if (!r.isHand) this.crystal.getWorldPosition(origin);
     else this.handOrb.getWorldPosition(origin);
-    return { origin, dir };
+    return { origin, dir, right };
   }
 
-  /** Where the wrist menu should be read from: left wrist (hand) or left controller grip. */
-  menuAnchor(): THREE.Object3D | null {
+  /** Where spells leave from and which way they go. Hand tracking is smoothed to steady the aim. */
+  aim(): Aim | null {
+    const a = this.smoothAim;
+    return a ? { origin: a.origin.clone(), dir: a.dir.clone(), right: a.right!.clone() } : null;
+  }
+
+  /** World matrix for the gauntlet: the left wrist (hands) or behind the left controller's grip. */
+  gauntletAnchor(): THREE.Matrix4 | null {
     const l = this.left;
-    if (!l) return null;
-    if (l.isHand) return l.hand.joints['wrist'] ?? null;
-    return l.grip;
+    if (!l || !l.source) return null;
+    if (l.isHand) {
+      const wrist = l.hand.joints['wrist'];
+      if (!wrist || !wrist.visible) return null;
+      wrist.updateWorldMatrix(true, false);
+      return this.anchor.copy(wrist.matrixWorld);
+    }
+    l.grip.updateWorldMatrix(true, false);
+    return this.anchor.multiplyMatrices(l.grip.matrixWorld, GRIP_TO_GAUNTLET);
   }
 
-  /** World position of the finger (or controller nose) used to press wrist buttons. */
+  /** World position of the fingertip (or the nose of the right controller) used to press gems. */
   pokeTip(): THREE.Vector3 | null {
     const r = this.right;
-    if (!r) return null;
+    if (!r || !r.source) return null;
     if (r.isHand) {
       const tip = r.hand.joints['index-finger-tip'];
-      return tip ? tip.getWorldPosition(new THREE.Vector3()) : null;
+      return tip && tip.visible ? tip.getWorldPosition(new THREE.Vector3()) : null;
     }
-    return r.grip.localToWorld(new THREE.Vector3(0, -0.02, -0.07));
+    return r.ray.getWorldPosition(new THREE.Vector3());
   }
 
   haptic(strength: number, ms: number) {
-    const r = this.right;
-    const act = r?.source?.gamepad?.hapticActuators?.[0] as unknown as { pulse?: (s: number, d: number) => void } | undefined;
+    const act = this.right?.source?.gamepad?.hapticActuators?.[0] as unknown as { pulse?: (s: number, d: number) => void } | undefined;
     act?.pulse?.(strength, ms);
   }
 
   private onSelect(state: HandState, down: boolean) {
     state.selecting = down;
     if (state === this.right) {
-      if (down) { const a = this.aim(); if (a) this.cb.castBegin(a); }
+      if (down) { const a = this.aim() ?? this.rawAim(); if (a) this.cb.castBegin(a); }
       else this.cb.castEnd();
     } else if (state === this.left) {
-      if (!down) this.finishTeleport();
+      if (!down && this.teleportTarget) this.cb.teleport(this.teleportTarget);
+      this.teleportTarget = null;
     }
   }
 
   update(dt: number) {
-    this.gamepads(dt);
+    this.gamepads();
     this.updateTeleportArc();
     for (const side of ['left', 'right'] as Side[]) this.palmGesture(this.bySide[side], dt);
+
+    // steady the aim: light smoothing for controllers, heavier for tracked hands
+    const raw = this.rawAim();
+    if (!raw) { this.smoothAim = null; return; }
+    if (!this.smoothAim) { this.smoothAim = raw; return; }
+    const k = 1 - Math.exp(-dt * (this.rightIsHand ? 16 : 45));
+    this.smoothAim.origin.lerp(raw.origin, Math.min(1, k * 1.5));
+    this.smoothAim.dir.lerp(raw.dir, k).normalize();
+    this.smoothAim.right!.lerp(raw.right!, k).normalize();
   }
 
   // --- Thumbsticks and face buttons
-  private gamepads(dt: number) {
-    const l = this.left?.source?.gamepad;
-    const r = this.right?.source?.gamepad;
-    if (l && !this.left!.isHand) {
-      const x = dz(l.axes[2] ?? 0);
-      const y = dz(l.axes[3] ?? 0);
-      if (x || y) {
-        const fwd = this.camera.getWorldDirection(this.tmp).setY(0).normalize();
-        const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
-        this.player.position.addScaledVector(fwd, -y * MOVE_SPEED * dt).addScaledVector(right, x * MOVE_SPEED * dt);
-        this.clampToPlayArea();
-      }
-      if (this.edge('X', !!l.buttons[4]?.pressed)) this.cb.nextSpell();
-      if (this.edge('Y', !!l.buttons[5]?.pressed)) this.cb.restore();
+  private gamepads() {
+    const m = this.move;
+    m.x = m.y = m.turn = 0;
+    m.jump = false;
+    this.reach = 0;
+    const l = this.left?.isHand ? null : this.left?.source?.gamepad;
+    const r = this.right?.isHand ? null : this.right?.source?.gamepad;
+    if (l) {
+      m.x = curve(l.axes[2] ?? 0);
+      m.y = curve(l.axes[3] ?? 0);
+      // click the stick to sprint; it stays on until you stop moving
+      if (this.edge('LS', !!l.buttons[3]?.pressed)) this.sprintOn = true;
+      if (Math.hypot(m.x, m.y) < 0.2) this.sprintOn = false;
+      if (this.edge('X', !!l.buttons[4]?.pressed)) this.cb.cycleSpell(1);
+      if (this.edge('Y', !!l.buttons[5]?.pressed)) this.cb.cycleSpell(-1);
+    } else {
+      this.sprintOn = false;
     }
-    if (r && !this.right!.isHand) {
-      const x = r.axes[2] ?? 0;
-      if (Math.abs(x) > 0.7 && !this.snapLatch) { this.snapLatch = true; this.snapTurn(x > 0 ? -SNAP_DEG : SNAP_DEG); }
-      else if (Math.abs(x) < 0.3) this.snapLatch = false;
-      if (this.edge('A', !!r.buttons[4]?.pressed)) this.cb.nextSpell();
+    m.sprint = this.sprintOn;
+    if (r) {
+      m.turn = curve(r.axes[2] ?? 0);
+      this.reach = -curve(r.axes[3] ?? 0);
+      m.jump = this.edge('A', !!r.buttons[4]?.pressed);
       if (this.edge('B', !!r.buttons[5]?.pressed)) this.cb.restore();
     }
   }
@@ -217,29 +255,13 @@ export class XRInput {
     return pressed && !was;
   }
 
-  private snapTurn(deg: number) {
-    const head = this.camera.getWorldPosition(new THREE.Vector3());
-    const a = THREE.MathUtils.degToRad(deg);
-    const off = this.player.position.clone().sub(head).applyAxisAngle(new THREE.Vector3(0, 1, 0), a);
-    this.player.position.copy(head).add(off);
-    this.player.position.y = 0;
-    this.player.rotation.y += a;
-  }
-
-  private clampToPlayArea() {
-    const p = this.player.position;
-    const r = Math.hypot(p.x, p.z);
-    const max = PLAY_RADIUS - 1;
-    if (r > max) { p.x *= max / r; p.z *= max / r; }
-  }
-
-  // --- Teleport: hold left trigger (or pinch with the left hand), release to jump
+  // --- Teleport: hold left trigger (or pinch with the left hand), aim, release to glide there
   private updateTeleportArc() {
     const l = this.left;
     if (!l || !l.selecting) { this.arc.visible = false; this.marker.visible = false; this.teleportTarget = null; return; }
     const origin = l.ray.getWorldPosition(new THREE.Vector3());
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(l.ray.getWorldQuaternion(this.tmpQ));
-    const v = dir.multiplyScalar(8);
+    const v = dir.multiplyScalar(8.5);
     const p = origin.clone();
     let n = 0;
     let hit: THREE.Vector3 | null = null;
@@ -257,21 +279,10 @@ export class XRInput {
     (this.arc.material as THREE.LineBasicMaterial).color.set(ok ? '#bfe8ff' : '#ff7070');
     this.teleportTarget = ok ? hit : null;
     this.marker.visible = ok;
-    if (ok) this.marker.position.copy(hit!).setY(0.02);
+    if (ok) this.marker.position.copy(hit!).setY(0.03);
   }
 
-  private finishTeleport() {
-    if (this.teleportTarget) {
-      const head = this.camera.getWorldPosition(new THREE.Vector3());
-      this.player.position.x += this.teleportTarget.x - head.x;
-      this.player.position.z += this.teleportTarget.z - head.z;
-    }
-    this.teleportTarget = null;
-    this.arc.visible = false;
-    this.marker.visible = false;
-  }
-
-  // --- Open-palm shove: a quick forward push with fingers spread casts Force push
+  // --- Open-palm shove: a quick forward push with fingers spread casts Force Push
   private palmGesture(state: HandState | undefined, dt: number) {
     if (!state || !state.isHand) return;
     const wrist = state.hand.joints['wrist'];
@@ -284,13 +295,13 @@ export class XRInput {
     }
     state.prevWrist = w;
     const speed = state.vel.length();
-    if (speed < 1.8) return;
+    if (speed < 1.6 || state.selecting) return;
     const t = tip.getWorldPosition(new THREE.Vector3());
     const extended = t.distanceTo(w) > 0.14;
-    // palm normal is the wrist joint's -Y axis in WebXR
+    // the palm faces along the wrist joint's -Y axis
     const palm = new THREE.Vector3(0, -1, 0).applyQuaternion(wrist.getWorldQuaternion(this.tmpQ));
     const moveDir = state.vel.clone().normalize();
-    const facing = palm.dot(moveDir) > 0.5;
+    const facing = palm.dot(moveDir) > 0.45;
     const headFwd = this.camera.getWorldDirection(new THREE.Vector3());
     const awayFromHead = moveDir.dot(headFwd) > 0.3;
     if (extended && facing && awayFromHead) {
@@ -300,4 +311,10 @@ export class XRInput {
   }
 }
 
-function dz(v: number) { return Math.abs(v) < 0.15 ? 0 : v; }
+/** Dead zone plus a gentle curve, so small stick movements give fine control. */
+function curve(v: number) {
+  const a = Math.abs(v);
+  if (a < 0.14) return 0;
+  const n = (a - 0.14) / 0.86;
+  return Math.sign(v) * n * (0.5 + 0.5 * n);
+}
