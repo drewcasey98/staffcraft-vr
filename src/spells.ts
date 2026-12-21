@@ -71,8 +71,8 @@ export class Spellbook {
       stage.scene.add(m);
       return m;
     };
-    this.beamOuter = add(SPELLS[5].color, 0.55);
-    this.beamInner = add('#ffffff', 0.95);
+    this.beamOuter = add(SPELLS[5].color, 0.24);
+    this.beamInner = add('#ffffff', 0.16);
     this.chargeOrb = new THREE.Mesh(this.orbGeo, new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
     this.chargeOrb.visible = false;
     this.chargeOrb.renderOrder = 7;
@@ -560,7 +560,7 @@ export class Spellbook {
       this.fx.glow.emit(p.copy(aim.origin).addScaledVector(aim.dir, d).add(off), off.multiplyScalar(1.5).addScaledVector(aim.dir, 25), i % 2 ? c : WHITE, 0.35, { size: 0.1, drag: 0.4 });
     }
     if (len < 170) {
-      this.fx.glow.emit(end, new THREE.Vector3(), WHITE, 0.08, { size: 1.5 * b.radius + 0.8 });
+      this.fx.glow.emit(end, new THREE.Vector3(), WHITE, 0.08, { size: 0.5 * b.radius + 0.4, alpha: 0.5 });
       this.fx.glow.burst(end, 8, 12, c, 0.6, { gravity: -6, size: 0.08, drag: 0.5 });
     }
     b.tick -= dt;

@@ -7,9 +7,9 @@ import * as THREE from 'three';
  */
 export const TILE = {
   stone: 0, cobble: 1, timber: 2, plaster: 3, planks: 4, beam: 5, roof: 6, thatch: 7, door: 8, window: 9,
-  hay: 10, golem: 11, ice: 12, crate: 13, brick: 14, cloth: 15, glow: 16, marble: 17, metal: 18, lava: 19,
+  hay: 10, golem: 11, ice: 12, crate: 13, brick: 14, cloth: 15, glow: 16, marble: 17, metal: 18, lava: 19, earth: 20,
 } as const;
-const LAYERS = 20;
+const LAYERS = 21;
 const S = 256;
 /** How many metres of wall one tile covers before it repeats. */
 export const TILE_M = 1.8;
@@ -197,6 +197,14 @@ const PAINT: Record<number, (g: G, r: () => number) => void> = {
     g.fillStyle = '#3c3f46'; g.fillRect(0, 0, S, S); grain(g, r, false, 80, 0.15);
     for (let x = 16; x < S; x += 56) for (let y = 16; y < S; y += 56) { g.fillStyle = '#22242a'; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,0.25)'; g.beginPath(); g.arc(x - 1, y - 1, 2, 0, 7); g.fill(); }
   },
+  [TILE.earth]: (g, r) => {
+    // raised bedrock: warm sandstone in broken facets, with darker seams
+    g.fillStyle = '#b08d62'; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 30; i++) { g.fillStyle = hsl(28 + r() * 10, 30 + r() * 12, 40 + r() * 24, 0.6); g.beginPath(); const x = r() * S, y = r() * S; g.moveTo(x, y); for (let k = 0; k < 5; k++) g.lineTo(x + (r() - 0.5) * 120, y + (r() - 0.5) * 120); g.fill(); }
+    for (let y = 18; y < S; y += 30 + r() * 26) { g.strokeStyle = `rgba(70,45,22,${0.25 + r() * 0.3})`; g.lineWidth = 2 + r() * 3; g.beginPath(); g.moveTo(0, y); for (let x = 0; x <= S; x += 32) g.lineTo(x, y + (r() - 0.5) * 12); g.stroke(); }
+    for (let i = 0; i < 9; i++) { g.strokeStyle = 'rgba(40,24,10,0.6)'; g.lineWidth = 1 + r() * 2; let x = r() * S, y = r() * S; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 5; k++) { x += (r() - 0.5) * 50; y += (r() - 0.5) * 60; g.lineTo(x, y); } g.stroke(); }
+    speckle(g, r, 2200, 0.1, 0.14);
+  },
   [TILE.lava]: (g, r) => {
     g.fillStyle = '#ffb340'; g.fillRect(0, 0, S, S);
     for (let i = 0; i < 46; i++) {
@@ -239,8 +247,10 @@ export function buildAtlas(): THREE.DataArrayTexture {
  * and the texture is laid out in real-world metres so neighbouring wall panels
  * (and the fragments they break into) line up seamlessly.
  */
-export function pieceMaterial(atlas: THREE.DataArrayTexture): THREE.MeshLambertMaterial {
+export function pieceMaterial(atlas: THREE.DataArrayTexture, solid = false): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+  // `solid` is the version that draws "window" pieces as ordinary textured boxes (mixed reality paints with it)
+  mat.customProgramCacheKey = () => (solid ? 'piece-solid' : 'piece');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uAtlas = { value: atlas };
     shader.vertexShader = `
@@ -263,7 +273,9 @@ export function pieceMaterial(atlas: THREE.DataArrayTexture): THREE.MeshLambertM
       varying float vGlow;
     ` + shader.fragmentShader
       .replace('#include <map_fragment>', 'vec4 texel = texture(uAtlas, vTileUv); diffuseColor *= texel;')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vGlow * diffuseColor.rgb * smoothstep(0.35, 0.8, texel.r) * 1.6;');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += max(vGlow, 0.0) * diffuseColor.rgb * smoothstep(0.35, 0.8, texel.r) * 1.6;')
+      // a negative glow marks a "window": nothing is drawn, so the camera feed of the real room shows there
+      .replace('#include <dithering_fragment>', solid ? '#include <dithering_fragment>' : '#include <dithering_fragment>\n      if (vGlow < -0.5) gl_FragColor = vec4(0.0);');
   };
   return mat;
 }

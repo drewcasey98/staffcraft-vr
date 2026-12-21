@@ -17,6 +17,9 @@ interface HandState {
   // palm-push gesture tracking
   prevWrist: THREE.Vector3 | null;
   vel: THREE.Vector3;
+  /** This hand's pinch or trigger is holding the wrist ring instead of casting. */
+  ringGrab: boolean;
+  squeeze: boolean;
 }
 
 export interface XRInputCallbacks {
@@ -63,6 +66,17 @@ export class XRInput {
   private smoothAim: Aim | null = null;
   private tmpQ = new THREE.Quaternion();
   private anchor = new THREE.Matrix4();
+  /** The equipped power also fires from the left hand, so the left trigger casts instead of teleporting. */
+  dualCast = false;
+  /** Off in mixed reality: no teleport. */
+  canTeleport = true;
+  /** How far the wrist ring was twisted this frame (radians), by either hand. */
+  twist = 0;
+  /** Where the wrist ring is, when it is showing (set by the game each frame). */
+  ringCentre: THREE.Vector3 | null = null;
+  private ringQ = new THREE.Quaternion();
+  private prevRingQ: THREE.Quaternion | null = null;
+  private prevRel: THREE.Quaternion | null = null;
 
   constructor(private renderer: THREE.WebGLRenderer, player: THREE.Group, scene: THREE.Scene, private camera: THREE.Camera, private cb: XRInputCallbacks) {
     const controllerModels = new XRControllerModelFactory();
@@ -75,7 +89,7 @@ export class XRInput {
       grip.add(controllerModels.createControllerModel(grip));
       hand.add(handModels.createHandModel(hand, 'mesh'));
       player.add(ray, grip, hand);
-      const state: HandState = { ray, grip, hand, source: null, isHand: false, selecting: false, prevWrist: null, vel: new THREE.Vector3() };
+      const state: HandState = { ray, grip, hand, source: null, isHand: false, selecting: false, prevWrist: null, vel: new THREE.Vector3(), ringGrab: false, squeeze: false };
       this.slots.push(state);
 
       ray.addEventListener('connected', (e) => {
@@ -87,7 +101,9 @@ export class XRInput {
         this.refreshAttachments();
       });
       ray.addEventListener('disconnected', () => {
-        if (state.selecting && state === this.right) this.cb.castEnd();
+        if (state.selecting && state === this.right && !state.ringGrab) this.cb.castEnd();
+        state.ringGrab = false;
+        state.squeeze = false;
         if (this.bySide.left === state) delete this.bySide.left;
         if (this.bySide.right === state) delete this.bySide.right;
         state.source = null;
@@ -191,15 +207,51 @@ export class XRInput {
     return r.ray.getWorldPosition(new THREE.Vector3());
   }
 
-  haptic(strength: number, ms: number) {
-    const act = this.right?.source?.gamepad?.hapticActuators?.[0] as unknown as { pulse?: (s: number, d: number) => void } | undefined;
+  /** Where the left hand points, for powers that fire from both hands. Null unless its trigger (or pinch) is held. */
+  leftAim(): Aim | null {
+    const l = this.left;
+    if (!l || !l.source || !l.selecting || !this.dualCast) return null;
+    if (l.isHand && !l.hand.joints['wrist']?.visible) return null;
+    l.ray.getWorldQuaternion(this.tmpQ);
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.tmpQ).normalize();
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.tmpQ).normalize();
+    const origin = l.ray.getWorldPosition(new THREE.Vector3()).addScaledVector(dir, 0.08);
+    return { origin, dir, right };
+  }
+
+  haptic(strength: number, ms: number, side: Side = 'right') {
+    const act = this.bySide[side]?.source?.gamepad?.hapticActuators?.[0] as unknown as { pulse?: (s: number, d: number) => void } | undefined;
     act?.pulse?.(strength, ms);
   }
+
+  /** Where the right hand's fingers are, for taking hold of the ring. */
+  private rightHold(): THREE.Vector3 | null {
+    const r = this.right;
+    if (!r || !r.source) return null;
+    if (r.isHand) {
+      const tip = r.hand.joints['thumb-tip'];
+      return tip && tip.visible ? tip.getWorldPosition(new THREE.Vector3()) : null;
+    }
+    return r.grip.getWorldPosition(new THREE.Vector3());
+  }
+
+  private nearRing(reach: number) {
+    const hold = this.rightHold();
+    return !!hold && !!this.ringCentre && hold.distanceTo(this.ringCentre) < reach;
+  }
+  /** The right grip is squeezed with that hand at the left wrist: it is holding the ring. */
+  private get gripOnRing() { const r = this.right; return !!r && r.squeeze && this.nearRing(0.24); }
 
   private onSelect(state: HandState, down: boolean) {
     state.selecting = down;
     if (state === this.right) {
-      if (down) { const a = this.aim() ?? this.rawAim(); if (a) this.cb.castBegin(a); }
+      if (down) {
+        // a pinch or trigger pull right at the wrist takes hold of the ring instead of casting
+        // (not while a two-handed power is equipped: then hands held close together should both fire)
+        if (!this.dualCast && this.nearRing(this.rightIsHand ? 0.11 : 0.14)) { state.ringGrab = true; return; }
+        const a = this.aim() ?? this.rawAim();
+        if (a) this.cb.castBegin(a);
+      } else if (state.ringGrab) state.ringGrab = false;
       else this.cb.castEnd();
     } else if (state === this.left) {
       if (!down && this.teleportTarget) this.cb.teleport(this.teleportTarget);
@@ -207,8 +259,46 @@ export class XRInput {
     }
   }
 
+  /** The turn about the Z axis contained in a small rotation. */
+  private static twistZ(q: THREE.Quaternion) {
+    const a = 2 * Math.atan2(q.z, q.w);
+    return a > Math.PI ? a - Math.PI * 2 : a < -Math.PI ? a + Math.PI * 2 : a;
+  }
+
+  /**
+   * Works out how far the ring was twisted this frame. Two ways to turn it:
+   * hold it with the right hand (pinch, trigger or grip at the wrist) and turn
+   * that hand, or squeeze the left grip and roll the left wrist.
+   */
+  private readTwist() {
+    this.twist = 0;
+    const l = this.left, r = this.right;
+    if (!this.ringCentre || !l) { this.prevRingQ = null; this.prevRel = null; return; }
+    this.anchor.decompose(new THREE.Vector3(), this.ringQ, new THREE.Vector3());
+    // rolling the left wrist while squeezing its grip
+    if (l.squeeze && this.prevRingQ) this.twist += XRInput.twistZ(this.prevRingQ.clone().invert().multiply(this.ringQ));
+    this.prevRingQ = (this.prevRingQ ?? new THREE.Quaternion()).copy(this.ringQ);
+    // turning the right hand while it holds the ring
+    const holding = !!r && (r.ringGrab || this.gripOnRing);
+    if (holding) {
+      const rel = this.ringQ.clone().invert().multiply((r!.isHand ? r!.hand.joints['wrist'] ?? r!.ray : r!.grip).getWorldQuaternion(new THREE.Quaternion()));
+      if (this.prevRel) this.twist += XRInput.twistZ(rel.clone().multiply(this.prevRel.clone().invert()));
+      this.prevRel = rel;
+    } else this.prevRel = null;
+    if (Math.abs(this.twist) > 0.6) this.twist = 0; // a tracking jump, not a turn
+  }
+
+  /** World positions of the left and right hands (null when one isn't tracked). */
+  handPositions(): (THREE.Vector3 | null)[] {
+    return [this.left, this.right].map((h) => (h && h.source ? (h.isHand ? h.hand.joints['wrist'] ?? h.ray : h.grip).getWorldPosition(new THREE.Vector3()) : null));
+  }
+
+  /** True while the right hand is busy with the ring (so it shouldn't also press gems). */
+  get ringHeld() { return !!this.right?.ringGrab || this.gripOnRing || !!this.left?.squeeze; }
+
   update(dt: number) {
     this.gamepads();
+    this.readTwist();
     this.updateTeleportArc();
     for (const side of ['left', 'right'] as Side[]) this.palmGesture(this.bySide[side], dt);
 
@@ -238,7 +328,9 @@ export class XRInput {
       if (Math.hypot(m.x, m.y) < 0.2) this.sprintOn = false;
       if (this.edge('X', !!l.buttons[4]?.pressed)) this.cb.cycleSpell(1);
       if (this.edge('Y', !!l.buttons[5]?.pressed)) this.cb.menu();
+      this.left!.squeeze = !!l.buttons[1]?.pressed;
     } else {
+      if (this.left) this.left.squeeze = false;
       this.sprintOn = false;
     }
     m.sprint = this.sprintOn;
@@ -247,7 +339,8 @@ export class XRInput {
       this.reach = -curve(r.axes[3] ?? 0);
       m.jump = this.edge('A', !!r.buttons[4]?.pressed);
       if (this.edge('B', !!r.buttons[5]?.pressed)) this.cb.cycleSpell(-1);
-    }
+      this.right!.squeeze = !!r.buttons[1]?.pressed;
+    } else if (this.right) this.right.squeeze = false;
   }
 
   private edge(key: string, pressed: boolean) {
@@ -259,7 +352,7 @@ export class XRInput {
   // --- Teleport: hold left trigger (or pinch with the left hand), aim, release to glide there
   private updateTeleportArc() {
     const l = this.left;
-    if (!l || !l.selecting) { this.arc.visible = false; this.marker.visible = false; this.teleportTarget = null; return; }
+    if (!l || !l.selecting || this.dualCast || !this.canTeleport) { this.arc.visible = false; this.marker.visible = false; this.teleportTarget = null; return; }
     const origin = l.ray.getWorldPosition(new THREE.Vector3());
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(l.ray.getWorldQuaternion(this.tmpQ));
     const v = dir.multiplyScalar(8.5);

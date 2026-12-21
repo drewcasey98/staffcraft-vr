@@ -1,6 +1,6 @@
 # Staffcraft VR
 
-A wizard game for the Meta Quest (built for the Quest 3S) that runs in the Quest browser with WebXR. You arrive at the gate of Emberfall, a walled village under snow-capped mountains, with ten powers on your gauntlet. Every building, wall, tree and mountain can be destroyed, and three game modes send golems, a rival mage and a colossus against you.
+A wizard game for the Meta Quest (built for the Quest 3S) that runs in the Quest browser with WebXR. You arrive at the gate of Emberfall, a walled village under snow-capped mountains, with eleven powers on the ring at your wrist, or the four elements with ten moves each. Every building, wall, tree and mountain can be destroyed, three battle modes send golems, a rival mage and a colossus against you, and a mixed-reality mode lets you break your own room.
 
 Inspired by the idea of browser wizard games like Small Magic, with its own code, art and name.
 
@@ -8,7 +8,7 @@ Inspired by the idea of browser wizard games like Small Magic, with its own code
 
 ## Game modes
 
-Open the menu with **Y**, or by touching the silver stud on the gauntlet.
+Open the menu with **Y**, or by touching the silver stud on the wrist ring.
 
 | Mode | What happens |
 |---|---|
@@ -16,10 +16,20 @@ Open the menu with **Y**, or by touching the silver stud on the gauntlet.
 | Golem Siege | Waves of stone golems dig out of the ground and march on you. A brute joins every third wave and a colossus every fifth. Your best score is kept. |
 | Rival Duel | Three rounds against another mage who blinks, fires hex bolts, calls down fire and summons golems. |
 | Colossus | One stone giant, taller than the chapel. It walks through buildings, slams the ground and throws boulders. |
+| The Elements | Free play with fire, water, earth and air instead of spells: ten moves per element. |
+| Your Room | Mixed reality. Your real room becomes breakable. See below. |
+
+Each battle mode has its own difficulty switch on its row of the menu (Easy, Normal, Hard, Brutal). It changes enemy health, how hard they hit and how fast they move, and it scales the score. **Powers** on the menu chooses whether battles are fought with spells or with the elements. In a battle your health bar sits low in your view.
+
+## Your Room (mixed reality)
+
+From the start page, choose **Break your own room**, then **Enter Mixed Reality**. The headset shows your real room through its cameras, and everything it knows about the room from Space Setup (walls, ceiling, tables, sofas and so on) can be cut, blasted and pulled apart. Behind a broken wall is the valley.
+
+The real things are of course still there. Where you have destroyed one, a red grid appears as you get close to it, so you do not walk into it. If the headset has no scan of the room it offers to make one; if that brings nothing, you get a plain room around you. You move by really walking: sticks, teleport and flight are off in this mode.
 
 ## Powers
 
-Each power is a gem on the gauntlet on your left forearm. Touch a gem with your right index finger (or the tip of the right controller) to select it.
+The powers are gems set round a mechanical ring on your left wrist. The gem under the claw on top is the one you cast. To change it, twist the ring: take hold of it with your right hand (pinch, trigger or grip at the wrist) and turn that hand, or squeeze the left grip and roll your left wrist. You can also touch a gem with your right index finger (or the tip of the right controller), or use the face buttons. Whenever the power changes, its name flashes up in the middle of your view in its own style.
 
 | Power | What it does |
 |---|---|
@@ -33,20 +43,38 @@ Each power is a gem on the gauntlet on your left forearm. Touch a gem with your 
 | Meteor | The sky turns red and a burning mountain comes down on the spot you point at. |
 | Glacier | A line of ice spikes erupts toward your target and freezes enemies. |
 | Stasis | Time stops for everything except you. Set things up, then let it go. |
+| Flamethrower | Hold to pour fire. It fires from both hands (both triggers, or both pinches). Point both hands at the ground and the flames lift you off: steer by tilting your hands. Let go and you hang in the air, where you can switch to any other power and cast from up high. **A** drops you. |
+
+### The Elements
+
+With the elements equipped, the ring carries the ten moves of one element and four studs beside it switch element (or press **X**).
+
+| Element | Moves |
+|---|---|
+| Fire | Ember Shot, Flamethrower, Fire Whip, Blazing Trail, Ring of Fire, Fire Pillar, Lightning Lance, Comet Fist, Firestorm, Wildfire Cyclone |
+| Water | Water Bullet, Torrent, Water Whip, Ice Spikes, Ice Wall, Geyser, Frost Breath, Bubble Shield, Hailstorm, Tidal Wave |
+| Earth | Stone Shot, Boulder Hurl, Rock Wall, Earth Spikes, Stone Pillar, Quake Stomp, Stone Guard, Sand Blast, Rockfall, Faultline |
+| Air | Air Bullet, Gale, Wind Blade, Skyrider, Updraft, Air Burst, Vacuum, Twister, Wind Wall, Hurricane |
+
+The three shields (Bubble Shield, Stone Guard, Wind Wall) turn away part of every hit while they are up. Skyrider carries you through the air where you point.
 
 ## Controls
 
 | | Controllers | Hands | Desktop |
 |---|---|---|---|
 | Cast | Right trigger (tap or hold) | Right-hand pinch | Left click |
-| Pick a power | Touch a gauntlet gem, or **X** next and **B** previous | Touch a gauntlet gem | 1 to 0, or mouse wheel |
-| Menu and game modes | **Y**, or the gauntlet stud | The gauntlet stud | M or Tab |
+| Pick a power | Twist the ring, touch a gem, or **X** next and **B** previous | Pinch the ring and turn, or touch a gem | 1 to 0, F for the flamethrower, or mouse wheel |
+| Pick an element | **X** next element, **B** next move, or touch a stud on the ring | Touch a stud on the ring | G next element |
+| Fly | Flamethrower, both triggers, hands pointed down. **A** to drop | Both hands pinched and pointed down | Flamethrower, aim at the ground and hold. Space to drop |
+| Menu and game modes | **Y**, or the ring's silver stud | The ring's silver stud | M or Tab |
 | Walk | Left stick (click it to sprint) | | WASD, Shift to sprint |
 | Turn | Right stick (smooth, or snap from the menu) | Turn your body | Mouse |
 | Jump | **A** | | Space |
 | Glide to a spot | Hold left trigger, aim, release | Hold a left-hand pinch, aim, release | |
 | Push or pull what Grasp holds | Right stick forward or back | | E / Q |
 | Rebuild the village | From the menu | From the menu | R |
+
+In VR, the edge of your play area is drawn as a glowing line on the floor, and a grid rises when your head or hands get close to it. The headset supplies the outline (on a Quest, a rectangle fitted inside the boundary you drew), and only for a room-scale boundary: with a stationary boundary there is nothing to draw.
 
 ## Develop
 
@@ -70,6 +98,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 - The ground is a height field, so big blasts dig real craters.
 - Enemies are built from the same pieces, moved as kinematic bodies, so they shove rubble and walk through walls.
 - A physics time budget keeps the frame rate up on the headset: when too much is moving at once, the oldest rubble crumbles to dust.
+- In mixed reality the room's blocks are drawn as holes in the picture, so the camera view shows through them. A broken block leaves an unseen ghost where it stood, and wherever a ghost is in front of the real room (marked in the stencil buffer) the room is painted over with a drawn version. That is what makes a real table look cut in half. This mode has its own page address (`?room`) so that the ordinary VR page keeps its simpler renderer settings.
 - No model or texture files: everything is generated in code, and sound is synthesized with Web Audio.
 
 | File | What it does |
@@ -82,19 +111,24 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/world.ts` | Sky, lighting, mountains, clouds, trees |
 | `src/slice.ts` | Cutting scenery with clipping planes, and the Cleave wedge |
 | `src/stage.ts` | Shared services: time (hit-stop, slow motion), blasts, cleaves, targets |
-| `src/spells.ts` | The ten powers |
+| `src/spells.ts` | The ten spells |
+| `src/elements.ts` | The four elements: forty moves built from a dozen shapes (bolt, stream, wave, wall...) |
+| `src/abilities.ts` | The two loadouts (spells and elements) the ring can carry |
 | `src/enemies.ts` | Golems, the Colossus, the Rival, their projectiles |
 | `src/game.ts` | Game modes, health, waves, scoring |
 | `src/ui.ts` | The in-world menu, banners and the damage vignette |
+| `src/hud.ts` | The power card that flashes up in the middle of the view, and the health bar |
 | `src/effects.ts` | Particles, beams and lightning, explosions, domes, debris, sound |
 | `src/aim.ts` | Aiming laser and reticle |
-| `src/gauntlet.ts` | The gauntlet on the left forearm |
-| `src/locomotion.ts` | Smooth walking, turning, jumping, gliding |
-| `src/xrInput.ts` | Controllers, hand tracking, staff, teleport arc, palm-push gesture |
+| `src/ring.ts` | The mechanical ring on the left wrist |
+| `src/locomotion.ts` | Smooth walking, turning, jumping, gliding, flying |
+| `src/xrInput.ts` | Controllers, hand tracking, staff, teleport arc, palm-push gesture, ring twisting |
+| `src/boundary.ts` | The play-area outline on the floor |
+| `src/room.ts` | Mixed reality: the real room as breakable blocks |
 
 ## Tuning notes
 
-Values that are guesses until tried on a headset: where the gauntlet sits behind the left controller (`GRIP_TO_GAUNTLET` in `xrInput.ts`), the palm-push speed threshold (`xrInput.ts`), the physics budget and the cap on moving pieces (`budgetMs` in `pieces.ts`, `QUALITY` in `main.ts`), and enemy health and damage (`enemies.ts`, `game.ts`).
+Values that are guesses until tried on a headset: where the ring sits behind the left controller (`GRIP_TO_GAUNTLET` in `xrInput.ts`), how far a twist of the hand turns the ring (`GAIN` in `ring.ts`) and how close the right hand must be to take hold of it (`xrInput.ts`), the push it takes to lift off and the flying speed (`LIFT_OFF`, `FLY_MAX` in `locomotion.ts`), the palm-push speed threshold (`xrInput.ts`), the physics budget and the cap on moving pieces (`budgetMs` in `pieces.ts`, `QUALITY` in `main.ts`), enemy health and damage (`enemies.ts`, `game.ts`), and everything about how the headset reports a room in mixed reality (`room.ts`).
 
 ## Ideas for next versions
 

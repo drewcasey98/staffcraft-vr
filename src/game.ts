@@ -20,9 +20,19 @@ export interface GameHooks {
   place(x: number, z: number, yaw: number): void;
   /** The round is over and the player is back in free play: show the menu. */
   finished(): void;
+  /** 0..1: how much of a hit the player's own shield turns away right now. */
+  guard(): number;
 }
 
-const MAX_HP = 100;
+export const MAX_HP = 100;
+
+/** How hard each kind of fight is. Every battle mode keeps its own setting. */
+export const DIFFICULTY = [
+  { name: 'Easy', color: '#9fe39a', hp: 0.7, damage: 0.55, pace: 0.85, score: 0.7 },
+  { name: 'Normal', color: '#ffe07a', hp: 1, damage: 1, pace: 1, score: 1 },
+  { name: 'Hard', color: '#ff9a4a', hp: 1.45, damage: 1.45, pace: 1.15, score: 1.5 },
+  { name: 'Brutal', color: '#ff4a4a', hp: 2, damage: 2.1, pace: 1.3, score: 2.2 },
+];
 
 /** Rules: health, score, waves, rounds, winning and losing. */
 export class Game {
@@ -34,6 +44,8 @@ export class Game {
   /** 0..1, how hard the screen edge should flash red right now. */
   pain = 0;
   best: Record<string, number> = {};
+  /** Difficulty level (an index into DIFFICULTY) for each battle mode. */
+  difficulty: Record<string, number> = { siege: 1, duel: 1, colossus: 1 };
   private state: 'idle' | 'fight' | 'pause' | 'over' = 'idle';
   private timer = 0;
   private sinceHurt = 99;
@@ -44,12 +56,34 @@ export class Game {
 
   constructor(private stage: Stage, private horde: Horde, private hooks: GameHooks) {
     try { this.best = JSON.parse(localStorage.getItem('staffcraft.best') ?? '{}'); } catch { this.best = {}; }
+    try {
+      const saved = JSON.parse(localStorage.getItem('staffcraft.difficulty') ?? '{}');
+      for (const k of Object.keys(this.difficulty)) if (Number.isInteger(saved[k]) && DIFFICULTY[saved[k]]) this.difficulty[k] = saved[k];
+    } catch { /* keep the defaults */ }
     horde.onKill = (e) => this.killed(e);
     horde.announce = (text, color) => hooks.banner(text, '', color, 2.2);
     stage.onHurt = (amount, from) => this.hurt(amount, from);
   }
 
   get playing() { return this.mode !== 'free'; }
+  get maxHp() { return MAX_HP; }
+  /** The difficulty of the fight going on now. */
+  get level() { return DIFFICULTY[this.difficulty[this.mode] ?? 1]; }
+
+  /** Steps a mode's difficulty to the next level (wrapping round) and remembers it. */
+  cycleDifficulty(mode: Mode) {
+    if (!(mode in this.difficulty)) return;
+    this.difficulty[mode] = (this.difficulty[mode] + 1) % DIFFICULTY.length;
+    try { localStorage.setItem('staffcraft.difficulty', JSON.stringify(this.difficulty)); } catch { /* private browsing */ }
+  }
+
+  /** One line of status for the display under the health bar. */
+  get status(): string {
+    if (this.mode === 'siege') return `Wave ${this.wave}   ·   ${this.score} points`;
+    if (this.mode === 'duel') return `Round ${this.round} of 3`;
+    if (this.mode === 'colossus') return `${Math.floor(this.clock / 60)}:${String(Math.floor(this.clock % 60)).padStart(2, '0')}`;
+    return '';
+  }
 
   /** One line for the wrist display. */
   get hud(): string {
@@ -65,6 +99,8 @@ export class Game {
     this.stage.clearTimers();
     this.hooks.rebuild();
     this.mode = mode;
+    this.horde.toughness = this.level.hp;
+    this.horde.pace = this.level.pace;
     this.hp = MAX_HP;
     this.score = 0;
     this.wave = 0;
@@ -87,6 +123,7 @@ export class Game {
   private finish() {
     this.horde.clear();
     this.mode = 'free';
+    this.horde.toughness = this.horde.pace = 1;
     this.state = 'idle';
     this.hp = MAX_HP;
     this.pain = 0;
@@ -106,6 +143,7 @@ export class Game {
     if (!this.playing || this.state === 'over' || amount <= 0) return;
     // a moment of grace after each hit, so a crowd can't land everything at once
     if (this.sinceHurt < 0.45) return;
+    amount *= this.level.damage * (1 - Math.min(0.95, this.hooks.guard()));
     this.hp -= amount;
     this.sinceHurt = 0;
     this.pain = Math.min(1, this.pain + 0.35 + amount / 60);
@@ -126,7 +164,7 @@ export class Game {
 
   private killed(e: Enemy) {
     if (!this.playing || this.state === 'over') return;
-    this.score += e.points;
+    this.score += Math.round(e.points * this.level.score);
     if (e === this.boss) this.boss = null;
   }
 
@@ -198,7 +236,7 @@ export class Game {
 
     if (this.mode === 'siege') {
       if (this.toSpawn.length === 0 && this.horde.alive === 0) {
-        this.score += this.wave * 50;
+        this.score += Math.round(this.wave * 50 * this.level.score);
         this.hp = Math.min(MAX_HP, this.hp + 30);
         this.record();
         this.state = 'pause';
@@ -228,7 +266,7 @@ export class Game {
   }
 
   private win(title: string, sub: string, bonus: number) {
-    this.score += bonus;
+    this.score += Math.round(bonus * this.level.score);
     const best = this.record();
     this.state = 'over';
     this.timer = 5.5;

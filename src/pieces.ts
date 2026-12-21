@@ -51,6 +51,9 @@ export interface Piece {
   born: number;
   /** When a power last threw this piece (only thrown rubble hurts enemies). */
   thrown: number;
+  window: boolean;
+  windowHome: boolean;
+  locked: boolean;
   pending: boolean;
   lower: boolean; // the still-standing half of a cut piece
 }
@@ -70,6 +73,10 @@ export interface PieceSpec {
   structure?: number;
   owner?: PieceOwner | null;
   frag?: boolean;
+  /** Drawn as a hole onto the real room (mixed reality) until it breaks loose. */
+  window?: boolean;
+  /** Can't be knocked loose, broken or cut (the real floor). */
+  locked?: boolean;
 }
 
 export interface Impact { point: THREE.Vector3; strength: number }
@@ -201,6 +208,46 @@ export class Physics {
 
   newStructure() { return this.nextStructure++; }
 
+  /** Ground level used when deciding which pieces stand on the ground (the room in mixed reality sits on a slope). */
+  floorY = 0;
+
+  /** Turns the "hole onto the real room" look of a piece on or off. */
+  private setWindow(p: Piece, on: boolean) {
+    if (p.window === on) return;
+    p.window = on;
+    if (!on) this.ghost(p);
+    this.aTile.setZ(p.index, on ? -1 : p.glow);
+    this.attrDirty = true;
+  }
+
+  /**
+   * Places where a piece of the real room has been knocked away since the game
+   * loop last emptied this list. The room draws over them, so the real thing
+   * (which is of course still standing there) no longer shows.
+   */
+  readonly ghosts: { pos: THREE.Vector3; quat: THREE.Quaternion; size: THREE.Vector3 }[] = [];
+  private ghost(p: Piece) { this.ghosts.push({ pos: p.pos.clone(), quat: p.quat.clone(), size: p.size.clone() }); }
+
+  /** Takes permanent pieces out of the world for good (leaving the mixed-reality room). */
+  discard(list: Piece[]) {
+    const set = new Set(list);
+    for (const p of list) {
+      if (!p.gone) {
+        p.gone = true;
+        this.live.delete(p);
+        this.loose.delete(p);
+        (this.mesh.instanceMatrix.array as Float32Array).fill(0, p.index * 16, p.index * 16 + 16);
+        this.touch(p.index);
+      }
+      for (let c = 0; c < p.body.numColliders(); c++) this.byCollider.delete(p.body.collider(c).handle);
+      this.world.removeRigidBody(p.body);
+      this.free.push(p.index);
+      this.byStructure.delete(p.structure);
+    }
+    for (let i = this.pieces.length - 1; i >= 0; i--) if (set.has(this.pieces[i])) this.pieces.splice(i, 1);
+    this.flush();
+  }
+
   add(s: PieceSpec): Piece {
     const kind = s.kind ?? 'fixed';
     const temp = s.temp ?? false;
@@ -228,7 +275,7 @@ export class Physics {
       tile: s.tile, fit: !!s.fit, glow: s.glow ?? 0, tint: s.tint ?? WHITE, uvOff: s.uvOff ?? new THREE.Vector3(),
       home: { p: s.p.clone(), q: q.clone() }, kind, frag: s.frag ?? Math.max(size.x, size.y, size.z) < 0.5, temp, gone: false,
       supports: [], dependents: [], nSupports: 0, grounded: false, structure: s.structure ?? -1, owner: s.owner ?? null,
-      born: this.time, thrown: -99, pending: false, lower: false,
+      born: this.time, thrown: -99, pending: false, lower: false, window: !!s.window, windowHome: !!s.window && !temp, locked: !!s.locked,
     };
     this.byCollider.set(collider.handle, piece);
     this.live.add(piece);
@@ -241,7 +288,7 @@ export class Physics {
         list.push(piece);
       }
     } else if (kind === 'dynamic' && !piece.owner) this.enqueue(piece);
-    this.aTile.setXYZ(index, piece.tile, piece.fit ? 1 : 0, piece.glow);
+    this.aTile.setXYZ(index, piece.tile, piece.fit ? 1 : 0, piece.window ? -1 : piece.glow);
     this.aUvOff.setXYZ(index, piece.uvOff.x, piece.uvOff.y, piece.uvOff.z);
     this.mesh.setColorAt(index, piece.tint);
     this.attrDirty = true;
@@ -271,6 +318,7 @@ export class Physics {
   remove(p: Piece) {
     if (p.gone) return;
     p.gone = true;
+    if (p.window && p.kind === 'fixed') this.ghost(p);
     this.live.delete(p);
     this.loose.delete(p);
     (this.mesh.instanceMatrix.array as Float32Array).fill(0, p.index * 16, p.index * 16 + 16);
@@ -305,10 +353,11 @@ export class Physics {
   }
 
   /** Works out which pieces hold which others up. Call once after the village is built. */
-  buildSupports() {
+  buildSupports(only?: Set<number>) {
     const h = new THREE.Vector3();
     const m3 = new THREE.Matrix3();
-    for (const list of this.byStructure.values()) {
+    for (const [id, list] of this.byStructure) {
+      if (only && !only.has(id)) continue;
       const bb = list.map((p) => {
         m3.setFromMatrix4(this.tmpM.makeRotationFromQuaternion(p.quat));
         const e = m3.elements;
@@ -321,7 +370,7 @@ export class Physics {
       for (let i = 0; i < list.length; i++) {
         const A = list[i], a = bb[i];
         if (A.kind !== 'fixed') continue;
-        A.grounded = a.y0 < 0.12;
+        A.grounded = a.y0 < this.floorY + 0.12;
         if (A.grounded) continue;
         for (let j = 0; j < list.length; j++) {
           if (i === j) continue;
@@ -351,7 +400,8 @@ export class Physics {
 
   /** Turns a frozen piece into a real falling body. */
   release(p: Piece): boolean {
-    if (p.gone || p.kind !== 'fixed') return false;
+    if (p.gone || p.kind !== 'fixed' || p.locked) return false;
+    this.setWindow(p, false);
     p.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
     p.kind = 'dynamic';
     p.born = this.time;
@@ -401,7 +451,7 @@ export class Physics {
    * Returns the new fragments.
    */
   fracture(p: Piece): Piece[] {
-    if (p.gone || p.owner) return [];
+    if (p.gone || p.owner || p.locked) return [];
     const dims = [p.size.x, p.size.y, p.size.z];
     if (Math.max(...dims) < 0.3) return [];
     const order = [0, 1, 2].sort((a, b) => dims[b] - dims[a]);
@@ -581,6 +631,7 @@ export class Physics {
     for (const p of this.pieces) {
       if (p.gone) { p.gone = false; p.body.setEnabled(true); this.live.add(p); }
       p.pending = false;
+      if (p.windowHome) this.setWindow(p, true);
       if (p.kind === 'kinematic') continue; // owned and animated by something else
       if (p.kind !== 'fixed') {
         p.body.setLinvel(ZERO, false);
@@ -595,6 +646,7 @@ export class Physics {
       p.quat.copy(p.home.q);
       this.write(p);
     }
+    this.ghosts.length = 0;
     this.flush();
   }
 
@@ -644,6 +696,7 @@ export class Physics {
   cost = 0;
 
   private crumble(p: Piece) {
+    if (p.locked) return;
     if (this.crumbled.length < 28) this.crumbled.push({ pos: p.pos.clone(), size: Math.cbrt(p.size.x * p.size.y * p.size.z), tint: p.tint });
     this.remove(p);
   }
@@ -835,6 +888,7 @@ export class Physics {
       if (dist > range) continue;
       if (Math.abs(plane.distanceToPoint(p.pos)) > this.reach(p, n) + (p.owner ? 0.1 : -0.01)) continue;
       if (!wedge.contains(p.pos, p.radius)) continue;
+      if (p.locked) continue;
       if (p.owner) { owners.set(p.owner, p); continue; }
       cands.push({ p, d: dist });
     }
@@ -892,7 +946,8 @@ export class Physics {
     const wasFixed = p.kind === 'fixed';
     const lv = wasFixed ? ZERO : p.body.linvel();
     const { tile, fit } = plainTile(p);
-    const base = { q: p.quat.clone(), tint: p.tint, density: p.density, structure: p.structure, supports: p.supports, uv: p.uvOff, origin: p.pos.clone() };
+    const base = { q: p.quat.clone(), tint: p.tint, density: p.density, structure: p.structure, supports: p.supports, uv: p.uvOff, origin: p.pos.clone(), window: p.window };
+    p.window = false; // only the half that falls leaves a hole in the real room (see below)
     this.remove(p);
     const hk = dims[k] / 2;
     const w = dims[ci] / cols;
@@ -915,9 +970,10 @@ export class Physics {
         const upper = plane.distanceToPoint(world) > 0;
         const stays = wasFixed && level && !upper;
         const f = this.add({
-          p: world, q: base.q, size, tile, fit: false, tint: base.tint, density: base.density, kind: stays ? 'fixed' : 'dynamic', temp: true,
+          p: world, q: base.q, size, tile, fit: false, tint: base.tint, density: base.density, kind: stays ? 'fixed' : 'dynamic', temp: true, window: stays && base.window,
           uvOff: fit ? new THREE.Vector3(Math.random(), Math.random(), Math.random()) : base.uv.clone().addScaledVector(local, 1 / TILE_M),
         });
+        if (base.window && !stays) this.ghost(f);
         if (stays) {
           // the stump keeps standing on whatever held the original up
           f.lower = true;

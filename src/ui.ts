@@ -1,23 +1,35 @@
 import * as THREE from 'three';
 import type { Aim } from './spells';
-import { MODES, type Mode } from './game';
+import { MODES, DIFFICULTY, type Mode } from './game';
 
 /**
- * Everything the player reads: the menu that floats in the world, the big
- * banners (wave start, victory...), and the red flash at the edge of vision
- * when hurt. All drawn on canvases, so it works the same in VR and on a screen.
+ * Everything the player reads in the world: the menu that floats in front of
+ * you, the big banners (wave start, victory...), and the red flash at the edge
+ * of vision when hurt. All drawn on canvases, so it works the same in VR and
+ * on a screen.
  */
+export type MenuChoice = Mode | 'elements';
 export interface MenuActions {
-  start(mode: Mode): void;
+  start(choice: MenuChoice): void;
   rebuild(): void;
   toggleTurn(): boolean; // returns true when snap turning is now on
+  /** Step a battle mode's difficulty to the next level. */
+  difficulty(mode: Mode): void;
+  /** Switch the powers used in battles between spells and elements. */
+  powers(): void;
   close(): void;
 }
+/** What the menu shows that the game decides. */
+export interface MenuState { best: Record<string, number>; difficulty: Record<string, number>; powers: string; room: boolean }
 
 interface Button { id: string; x: number; y: number; w: number; h: number; title: string; sub: string; color: string }
 
-const W = 1024, H = 860;
+const W = 1024, H = 940;
 const PANEL_W = 1.7, PANEL_H = PANEL_W * (H / W);
+const ROWS: { id: MenuChoice; name: string; blurb: string; color: string }[] = [
+  ...MODES.map((m, i) => ({ ...m, color: ['#9fe39a', '#ffb040', '#c060ff', '#ff5a3a'][i] })),
+  { id: 'elements', name: 'The Elements', blurb: 'Bend fire, water, earth and air. Ten moves each.', color: '#5fd0ff' },
+];
 
 export class UI {
   open = false;
@@ -28,7 +40,7 @@ export class UI {
   private buttons: Button[] = [];
   private hover = '';
   private snap = false;
-  private best: Record<string, number> = {};
+  private state: MenuState = { best: {}, difficulty: {}, powers: 'Spells', room: false };
   private banner: THREE.Mesh;
   private bannerCanvas = document.createElement('canvas');
   private bannerTex: THREE.CanvasTexture;
@@ -68,15 +80,39 @@ export class UI {
     this.vignette.visible = false;
     camera.add(this.vignette);
 
-    const ys = [200, 322, 444, 566];
-    MODES.forEach((m, i) => this.buttons.push({ id: m.id, x: 62, y: ys[i], w: 900, h: 108, title: m.name, sub: m.blurb, color: ['#9fe39a', '#ffb040', '#c060ff', '#ff5a3a'][i] }));
-    this.buttons.push({ id: 'rebuild', x: 62, y: 700, w: 290, h: 84, title: 'Rebuild village', sub: '', color: '#bfe8ff' });
-    this.buttons.push({ id: 'turn', x: 367, y: 700, w: 290, h: 84, title: 'Turning: smooth', sub: '', color: '#bfe8ff' });
-    this.buttons.push({ id: 'close', x: 672, y: 700, w: 290, h: 84, title: 'Close', sub: '', color: '#ffffff' });
+    this.layout();
     this.paint();
   }
 
-  setBest(best: Record<string, number>) { this.best = best; if (this.open) this.paint(); }
+  /** The game tells the menu what to show: best scores, difficulty levels, which powers, and whether this is the real-room mode. */
+  setState(state: MenuState) {
+    const relayout = state.room !== this.state.room;
+    this.state = state;
+    if (relayout) this.layout();
+    if (this.open || relayout) this.paint();
+  }
+
+  private layout() {
+    this.buttons = [];
+    const b = (id: string, x: number, y: number, w: number, h: number, title: string, sub = '', color = '#bfe8ff') => this.buttons.push({ id, x, y, w, h, title, sub, color });
+    if (this.state.room) {
+      // in mixed reality the only place to play is the room you are standing in
+      b('rebuild', 62, 470, 290, 84, 'Restore my room');
+      b('powers', 367, 470, 290, 84, '');
+      b('close', 672, 470, 290, 84, 'Close', '', '#ffffff');
+      return;
+    }
+    ROWS.forEach((m, i) => {
+      const y = 186 + i * 106;
+      b(m.id, 62, y, 900, 94, m.name, m.blurb, m.color);
+      // battle modes carry their own difficulty switch at the right-hand end
+      if (m.id === 'siege' || m.id === 'duel' || m.id === 'colossus') b(`diff:${m.id}`, 62 + 900 - 196, y + 46, 180, 40, '');
+    });
+    b('powers', 62, 740, 215, 84, '');
+    b('rebuild', 290, 740, 215, 84, 'Rebuild village');
+    b('turn', 518, 740, 215, 84, '');
+    b('close', 746, 740, 216, 84, 'Close', '', '#ffffff');
+  }
 
   private paint() {
     const g = this.canvas.getContext('2d')!;
@@ -89,33 +125,57 @@ export class UI {
     grad.addColorStop(0, '#fff3c4'); grad.addColorStop(1, '#e09a2a');
     g.fillStyle = grad;
     g.font = 'bold 92px Georgia, serif';
-    g.fillText('STAFFCRAFT', W / 2, 92);
+    g.fillText('STAFFCRAFT', W / 2, 90);
     g.fillStyle = '#b8bccc';
     g.font = 'italic 28px Georgia, serif';
-    g.fillText('The valley of Emberfall', W / 2, 156);
+    g.fillText(this.state.room ? 'Your own room' : 'The valley of Emberfall', W / 2, 152);
+    if (this.state.room) {
+      g.fillStyle = '#e4e6f0';
+      g.font = '30px system-ui, sans-serif';
+      const lines = [
+        'Everything the headset knows about your room can be broken:',
+        'walls, ceiling, tables, sofas. Cut it, blast it, pull it apart.',
+        'The real things are still there. Where you have destroyed one,',
+        'a red grid appears as you get close, so you do not walk into it.',
+      ];
+      lines.forEach((t, i) => g.fillText(t, W / 2, 232 + i * 46));
+      g.fillStyle = '#8a90a4';
+      g.font = '24px system-ui, sans-serif';
+      g.fillText('To play the village and the battles, leave and choose Enter VR instead.', W / 2, 610);
+    }
     for (const b of this.buttons) {
       const on = b.id === this.hover;
+      if (b.id.startsWith('diff:')) {
+        const lvl = DIFFICULTY[this.state.difficulty[b.id.slice(5)] ?? 1];
+        g.fillStyle = on ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.35)';
+        g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 14); g.fill();
+        g.strokeStyle = lvl.color; g.lineWidth = on ? 4 : 2; g.stroke();
+        g.fillStyle = lvl.color; g.font = 'bold 25px system-ui, sans-serif';
+        g.fillText(`${lvl.name}  ›`, b.x + b.w / 2, b.y + b.h / 2 + 1);
+        continue;
+      }
       g.fillStyle = on ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.05)';
       g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 20); g.fill();
       g.strokeStyle = b.color; g.lineWidth = on ? 6 : 2.5; g.stroke();
-      const title = b.id === 'turn' ? `Turning: ${this.snap ? 'snap' : 'smooth'}` : b.title;
+      const title = b.id === 'turn' ? `Turning: ${this.snap ? 'snap' : 'smooth'}` : b.id === 'powers' ? `Powers: ${this.state.powers}` : b.title;
       if (b.sub) {
         g.textAlign = 'left';
-        g.fillStyle = b.color; g.font = 'bold 44px system-ui, sans-serif';
-        g.fillText(title, b.x + 30, b.y + 38);
-        g.fillStyle = '#d0d4e0'; g.font = '25px system-ui, sans-serif';
-        g.fillText(b.sub, b.x + 30, b.y + 80);
-        const best = this.best[b.id];
-        if (best) { g.textAlign = 'right'; g.fillStyle = '#ffe07a'; g.font = 'bold 28px system-ui, sans-serif'; g.fillText(`Best ${best}`, b.x + b.w - 28, b.y + 38); }
+        g.fillStyle = b.color; g.font = 'bold 42px system-ui, sans-serif';
+        g.fillText(title, b.x + 28, b.y + 33);
+        g.fillStyle = '#d0d4e0'; g.font = '24px system-ui, sans-serif';
+        g.fillText(b.sub, b.x + 28, b.y + 71, 660);
+        const best = this.state.best[b.id];
+        if (best) { g.textAlign = 'right'; g.fillStyle = '#ffe07a'; g.font = 'bold 26px system-ui, sans-serif'; g.fillText(`Best ${best}`, b.x + b.w - 24, b.y + 26); }
         g.textAlign = 'center';
       } else {
-        g.fillStyle = b.color; g.font = 'bold 31px system-ui, sans-serif';
-        g.fillText(title, b.x + b.w / 2, b.y + b.h / 2 + 1);
+        g.fillStyle = b.color; g.font = `bold ${b.w < 250 ? 26 : 30}px system-ui, sans-serif`;
+        g.fillText(title, b.x + b.w / 2, b.y + b.h / 2 + 1, b.w - 16);
       }
     }
     g.fillStyle = '#8a90a4';
     g.font = '22px system-ui, sans-serif';
-    g.fillText('Point and pull the trigger (or pinch) to choose.  Y or the silver stud opens this menu.', W / 2, 820);
+    if (!this.state.room) g.fillText('Battles use the powers shown above. To break your own room, choose Enter Mixed Reality on the start page.', W / 2, 862, W - 60);
+    g.fillText('Point and pull the trigger (or pinch) to choose.  Y or the silver stud opens this menu.', W / 2, H - 42);
     this.tex.needsUpdate = true;
   }
 
@@ -154,6 +214,7 @@ export class UI {
             this.cursor.visible = true;
             this.cursor.position.set(x, y, 0.002);
             const px = (x / PANEL_W + 0.5) * W, py = (0.5 - y / PANEL_H) * H;
+            // later buttons sit on top of earlier ones (the difficulty switch inside a mode's row)
             for (const b of this.buttons) if (px > b.x && px < b.x + b.w && py > b.y && py < b.y + b.h) id = b.id;
           }
         }
@@ -167,9 +228,11 @@ export class UI {
     if (!this.open || !this.hover) return false;
     const id = this.hover;
     if (id === 'rebuild') this.actions.rebuild();
-    else if (id === 'turn') { this.snap = this.actions.toggleTurn(); this.paint(); return true; }
+    else if (id === 'turn') { this.snap = this.actions.toggleTurn(); this.paint(); }
+    else if (id === 'powers') this.actions.powers();
+    else if (id.startsWith('diff:')) this.actions.difficulty(id.slice(5) as Mode);
     else if (id === 'close') this.actions.close();
-    else this.actions.start(id as Mode);
+    else this.actions.start(id as MenuChoice);
     return true;
   }
 

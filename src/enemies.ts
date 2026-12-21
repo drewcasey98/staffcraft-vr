@@ -80,7 +80,7 @@ export abstract class Enemy implements PieceOwner, Target {
   private pp = new THREE.Vector3();
   private off = new THREE.Vector3();
 
-  constructor(protected horde: Horde, readonly kind: EnemyKind, readonly scale: number, readonly maxHp: number, defs: PartDef[], x: number, z: number, readonly points: number, protected cutDamage: number) {
+  constructor(protected horde: Horde, readonly kind: EnemyKind, readonly scale: number, public maxHp: number, defs: PartDef[], x: number, z: number, readonly points: number, protected cutDamage: number) {
     this.hp = maxHp;
     this.radius = 0.9 * scale;
     this.root.set(x, horde.stage.ground(x, z), z);
@@ -737,8 +737,14 @@ export class Horde {
 
   get alive() { return this.list.length; }
 
+  /** Difficulty: how much health enemies get, and how fast they think and move. */
+  toughness = 1;
+  pace = 1;
+
   spawn(kind: EnemyKind, x: number, z: number, hp?: number, pace = 1): Enemy {
     const e = kind === 'colossus' ? new Colossus(this, x, z, hp) : kind === 'rival' ? new Rival(this, x, z, hp ?? 260, pace) : new Golem(this, x, z, kind === 'brute');
+    e.maxHp = Math.round(e.maxHp * this.toughness);
+    e.hp = e.maxHp;
     this.list.push(e);
     return e;
   }
@@ -791,7 +797,7 @@ export class Horde {
 
   update(dt: number) {
     if (dt <= 0) return;
-    for (const e of [...this.list]) e.update(dt);
+    for (const e of [...this.list]) e.update(dt * this.pace);
     this.shots.update(dt);
     for (let i = this.marks.length - 1; i >= 0; i--) {
       const m = this.marks[i];

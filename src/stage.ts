@@ -50,6 +50,10 @@ export class Stage {
   onHurt: (amount: number, from: THREE.Vector3) => void = () => {};
   /** A Repulse went off: enemy projectiles inside it are thrown back. `dir` is null for the all-round dome. */
   onRepulse: (center: THREE.Vector3, radius: number, dir: THREE.Vector3 | null) => void = () => {};
+  /** Height of the player rig (their real floor): above the ground while flying. */
+  rigY = -Infinity;
+  /** A raised floor (the real room in mixed reality): inside the circle, the ground is at `y`. */
+  platform: { x: number; z: number; r: number; y: number } | null = null;
   private stop = 0;
   private slow = 0;
   private slowScale = 1;
@@ -76,7 +80,7 @@ export class Stage {
   /** Turns real time into game time for this frame. */
   tick(realDt: number): number {
     this.camera.getWorldPosition(this.head);
-    this.feet.set(this.head.x, this.terrain.height(this.head.x, this.head.z), this.head.z);
+    this.feet.set(this.head.x, Math.max(this.ground(this.head.x, this.head.z), this.rigY), this.head.z);
     let scale = 1;
     if (this.stop > 0) { this.stop -= realDt; scale = 0.03; }
     else if (this.slow > 0) { this.slow -= realDt; scale = this.slow < 0.3 ? this.slowScale + (1 - this.slowScale) * (1 - this.slow / 0.3) : this.slowScale; }
@@ -89,7 +93,11 @@ export class Stage {
     return dt;
   }
 
-  ground(x: number, z: number) { return this.terrain.height(x, z); }
+  ground(x: number, z: number) {
+    const p = this.platform;
+    if (p && (x - p.x) ** 2 + (z - p.z) ** 2 < p.r * p.r) return p.y;
+    return this.terrain.height(x, z);
+  }
 
   /** Rumble the controller, weaker the further away the event is. */
   shake(at: THREE.Vector3, power: number) {

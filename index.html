@@ -21,6 +21,13 @@
       #overlay .keys { font-size: 13px; opacity: .9; }
       #overlay.hidden { display: none; }
       #crosshair { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #fff; opacity: .8; display: none; }
+      #links { position: fixed; left: 0; right: 0; bottom: 74px; text-align: center; display: none; z-index: 999; }
+      #links a, #back a { color: #ffd98a; font-size: 15px; text-decoration: none; border: 1px solid rgba(255,217,138,.6); border-radius: 4px; padding: 8px 14px; background: rgba(0,0,0,.3); }
+      #back { position: fixed; left: 0; right: 0; bottom: 74px; text-align: center; display: none; z-index: 999; }
+      body.room #back { display: block; }
+      body.room .vr-only { display: none; }
+      .room-only { display: none; }
+      body.room .room-only { display: block; }
       #spellhud { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); color: #fff; font-size: 15px; text-shadow: 0 1px 4px #000; display: none; }
     </style>
   </head>
@@ -29,8 +36,11 @@
       <h1>Staffcraft</h1>
       <p class="tag">The valley of Emberfall</p>
       <p id="status">Raising the village…</p>
-      <p class="keys">On a Quest: press <b>Enter VR</b>.<br />On a computer: click to play · WASD move · Shift sprint · Space jump · mouse aim · click or hold to cast · 1 to 0 powers · M menu and game modes · R rebuild</p>
+      <p class="keys vr-only">On a Quest: press <b>Enter VR</b>.<br />On a computer: click to play · WASD move · Shift sprint · Space jump · mouse aim · click or hold to cast · 1 to 0 powers, F flamethrower (aim down to fly) · G next element · M menu and game modes · R rebuild</p>
+      <p class="keys room-only">Your own room, breakable. Press <b>Enter Mixed Reality</b>.<br />The headset uses the room you set up in Settings (Environment setup). If it has none, it will ask to scan the room.</p>
     </div>
+    <div id="links"><a href="./?room">Break your own room (mixed reality)</a></div>
+    <div id="back"><a href="./">Back to the village</a></div>
     <div id="crosshair"></div>
     <div id="spellhud"></div>
     <script type="module" src="./src/main.ts"></script>

@@ -13,6 +13,11 @@ const TURN_SMOOTH = 10;
 const JUMP = 5.2;
 const GRAVITY = 14;
 const DASH_TIME = 0.24;
+const LIFT_OFF = 12; // upward push (m/s²) it takes to leave the ground: more than one hand of flame gives
+const FLY_GRAVITY = 5; // while thrusting you still feel some weight
+const FLY_MAX = 20; // m/s
+const FLY_DRIFT = 5; // stick speed while hovering
+const CEILING = 150;
 
 /**
  * Moves the player rig. Walking eases in and out, turning is continuous,
@@ -23,6 +28,12 @@ export class Locomotion {
   grounded = true;
   /** Turn in 30° steps instead of smoothly (a comfort option). */
   snapTurn = false;
+  /** In the air under your own power. You hang there until you drop (jump button) or land. */
+  flying = false;
+  /** Off in mixed reality, where you move by really walking. */
+  enabled = true;
+  private push = new THREE.Vector3(); // thrust asked for since the last update
+  private forceLift = false;
   private snapLatch = false;
   private vel = new THREE.Vector3();
   private vy = 0;
@@ -34,9 +45,23 @@ export class Locomotion {
 
   constructor(private player: THREE.Group, private camera: THREE.Camera, private physics: Physics, private groundY: (x: number, z: number) => number, private onJump: () => void = () => {}) {}
 
+  /**
+   * Push the player (m/s²) for this frame: flame from the hands, a carrying wind.
+   * Enough upward push lifts you off; `lift` takes off whatever the amount.
+   */
+  thrust(accel: THREE.Vector3, lift = false) {
+    this.push.add(accel);
+    if (lift) this.forceLift = true;
+  }
+
+  /** How far the feet are above the ground. */
+  get altitude() { return this.floorY - this.groundY(this.head.x, this.head.z); }
+
   /** Put the player somewhere at once (start of a mode, respawn). `yaw` turns them to face that way. */
   place(x: number, z: number, yaw: number) {
     this.dash = null;
+    this.flying = false;
+    this.push.set(0, 0, 0);
     this.vel.set(0, 0, 0);
     this.vy = 0;
     this.player.rotation.y = yaw;
@@ -50,6 +75,8 @@ export class Locomotion {
 
   /** Glide to a spot on the ground (used by teleport). */
   dashTo(target: THREE.Vector3) {
+    if (!this.enabled) return;
+    this.flying = false;
     this.camera.getWorldPosition(this.head);
     const to = this.player.position.clone();
     to.x += target.x - this.head.x;
@@ -61,7 +88,9 @@ export class Locomotion {
   }
 
   update(dt: number, input: MoveInput, allowTurn: boolean) {
+    if (!this.enabled) { this.push.set(0, 0, 0); this.forceLift = false; this.camera.getWorldPosition(this.head); return; }
     if (this.dash) {
+      this.push.set(0, 0, 0);
       this.dash.t += dt / DASH_TIME;
       const k = Math.min(1, this.dash.t);
       const e = k * k * (3 - 2 * k);
@@ -95,22 +124,50 @@ export class Locomotion {
     this.camera.getWorldDirection(this.fwd).setY(0);
     if (this.fwd.lengthSq() < 1e-4) this.fwd.set(0, 0, -1);
     this.fwd.normalize();
-    const speed = input.sprint ? SPRINT : WALK;
+    const thrusting = this.push.lengthSq() > 0.01;
+    if (thrusting && !this.flying && (this.forceLift ? this.push.y > 0 : this.push.y > (this.grounded ? LIFT_OFF : 3))) {
+      this.flying = true;
+      this.grounded = false;
+      if (this.vy < 1.5) this.vy = 1.5;
+    }
+    const speed = this.flying ? (input.sprint ? FLY_DRIFT * 1.8 : FLY_DRIFT) : input.sprint ? SPRINT : WALK;
     const mag = Math.min(1, Math.hypot(input.x, input.y));
     const wishX = (this.fwd.x * -input.y + -this.fwd.z * input.x) * speed;
     const wishZ = (this.fwd.z * -input.y + this.fwd.x * input.x) * speed;
-    const ease = 1 - Math.exp(-(mag > 0.01 ? ACCEL : ACCEL * 1.3) * dt);
-    this.vel.x += (wishX - this.vel.x) * ease;
-    this.vel.z += (wishZ - this.vel.z) * ease;
-
-    if (input.jump && this.grounded) { this.vy = JUMP; this.grounded = false; this.onJump(); }
-    this.vy -= GRAVITY * dt;
+    if (this.flying) {
+      if (thrusting) {
+        // under power: the push carries you, with a little drag so speed tops out
+        const drag = Math.exp(-0.9 * dt);
+        this.vel.x = this.vel.x * drag + (this.push.x + wishX * 1.5) * dt;
+        this.vel.z = this.vel.z * drag + (this.push.z + wishZ * 1.5) * dt;
+        this.vy = this.vy * drag + (this.push.y - FLY_GRAVITY) * dt;
+      } else {
+        // hovering: you settle to a stop and hang there, and the stick drifts you around
+        const ease = 1 - Math.exp(-2.6 * dt);
+        this.vel.x += (wishX - this.vel.x) * ease;
+        this.vel.z += (wishZ - this.vel.z) * ease;
+        this.vy *= Math.exp(-3.5 * dt);
+      }
+      const sp = Math.hypot(this.vel.x, this.vy, this.vel.z);
+      if (sp > FLY_MAX) { const k = FLY_MAX / sp; this.vel.x *= k; this.vel.z *= k; this.vy *= k; }
+      if (this.floorY > CEILING && this.vy > 0) this.vy = 0;
+      if (input.jump) this.flying = false; // let go and fall
+    } else {
+      const ease = 1 - Math.exp(-(mag > 0.01 ? ACCEL : ACCEL * 1.3) * dt);
+      this.vel.x += (wishX - this.vel.x) * ease;
+      this.vel.z += (wishZ - this.vel.z) * ease;
+      if (input.jump && this.grounded) { this.vy = JUMP; this.grounded = false; this.onJump(); }
+      this.vy -= GRAVITY * dt;
+    }
+    this.push.set(0, 0, 0);
+    this.forceLift = false;
 
     this.camera.getWorldPosition(this.head);
     const feet = new THREE.Vector3(this.head.x, this.floorY, this.head.z);
     const want = new THREE.Vector3(this.vel.x * dt, this.vy * dt, this.vel.z * dt);
     const { move, grounded } = this.physics.movePlayer(feet, want);
     this.grounded = grounded;
+    if (this.flying && grounded && this.vy <= 0.2 && !thrusting) this.flying = false; // touched down
     this.player.position.x += move.x;
     this.player.position.z += move.z;
     this.floorY += move.y;

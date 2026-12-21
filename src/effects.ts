@@ -479,7 +479,7 @@ export class Fx {
     this.light.position.copy(at).setY(Math.max(at.y, 0.4) + Math.min(power, 6) * 0.3);
     this.light.color.copy(color);
     this.light.distance = 14 + Math.min(power, 8) * 6;
-    this.lightPeak = Math.min(power, 5) * 26;
+    this.lightPeak = Math.min(power, 5) * 11;
     this.lightT = 0;
   }
 
@@ -517,17 +517,18 @@ export class Fx {
   explosion(at: THREE.Vector3, s: number, hot: THREE.Color, withSmoke = true) {
     const white = hot.clone().lerp(new THREE.Color('#ffffff'), 0.6);
     const S = Math.pow(s, 0.7); // big blasts grow less than linearly so they don't swallow the view
-    this.bursts.sphere(at, white, 0.25 * S, 1.1 * S, 0.16, 1);
-    this.bursts.sphere(at, hot, 0.3 * S, 1.7 * S, 0.34, 0.7);
+    // the flash is kept thin and brief so you can watch what the blast does
+    this.bursts.sphere(at, white, 0.25 * S, 0.9 * S, 0.1, 0.34);
+    this.bursts.sphere(at, hot, 0.3 * S, 1.5 * S, 0.26, 0.2);
     this.bursts.ring(at, new THREE.Vector3(0, 1, 0), hot, 2.8 * S, 0.4);
     // sparks that arc and bounce
     this.glow.burst(at, Math.min(260, Math.round(110 * s)), 8 * Math.sqrt(s), hot, 1.0, { gravity: -8, size: 0.06, drag: 0.6 });
-    this.glow.burst(at, Math.min(120, Math.round(45 * s)), 4 * Math.sqrt(s), white, 0.5, { size: 0.09 });
+    this.glow.burst(at, Math.min(60, Math.round(24 * s)), 4 * Math.sqrt(s), white, 0.4, { size: 0.07 });
     // rolling fire
-    const n = Math.min(40, Math.round(16 * s));
+    const n = Math.min(18, Math.round(9 * s));
     for (let i = 0; i < n; i++) {
       this.tmp.randomDirection().multiplyScalar(1.6 * s * Math.random()).setY(Math.abs(this.tmp.y) + 0.6);
-      this.glow.emit(at, this.tmp, hot, 0.35 + Math.random() * 0.35, { size: 0.5 * Math.min(s, 2.2), grow: 1.2, drag: 2.5, gravity: 1.5, alpha: 0.55 });
+      this.glow.emit(at, this.tmp, hot, 0.35 + Math.random() * 0.35, { size: 0.4 * Math.min(s, 2.2), grow: 1.2, drag: 2.5, gravity: 1.5, alpha: 0.3 });
     }
     if (withSmoke) {
       const k = Math.min(26, Math.round(9 * s));
@@ -537,7 +538,7 @@ export class Fx {
         this.smoke.emit(at, this.tmp, grey, 1.8 + Math.random() * 1.6, { size: 0.5 * Math.min(s, 2.5), grow: 2.2, alpha: 0.42, drag: 1.3, gravity: 0.5 });
       }
     }
-    this.domes.add(at, hot, 0.3 * S, 2.4 * S, 0.3 + 0.05 * S, 0.7);
+    this.domes.add(at, hot, 0.3 * S, 2.4 * S, 0.3 + 0.05 * S, 0.55, 0.02);
     if (s >= 0.8) this.chips.burst(at, Math.min(34, Math.round(10 * s)), 5 + 2.5 * Math.sqrt(s), new THREE.Color('#8a7f72'), 0.1 + 0.03 * Math.min(s, 4), 0.9);
     this.flash(at, hot, s);
     if (at.y - this.groundY(at.x, at.z) < 1.2 && s < 4) this.scorch(at, 1.1 * s);
@@ -551,20 +552,20 @@ export class Fx {
   cataclysm(at: THREE.Vector3, r: number, hot: THREE.Color) {
     const white = new THREE.Color('#fff4e0');
     const v = this.tmp;
-    this.domes.add(at, white, r * 0.2, r * 1.1, 0.5, 1);
-    this.domes.add(at, hot, r * 0.3, r * 2.6, 1.1, 0.8);
+    this.domes.add(at, white, r * 0.2, r * 1.1, 0.4, 0.5, 0.02);
+    this.domes.add(at, hot, r * 0.3, r * 2.6, 1.1, 0.6, 0.02);
     this.domes.add(at, hot.clone().lerp(white, 0.5), r * 0.5, r * 4.5, 1.6, 0.35);
     this.bursts.ring(at.clone().setY(at.y + 0.3), new THREE.Vector3(0, 1, 0), hot, r * 3.2, 1.0);
     this.bursts.ring(at.clone().setY(at.y + 0.5), new THREE.Vector3(0, 1, 0), white, r * 5, 1.5);
     // the fireball: big rolling flames rising in a column
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < 48; i++) {
       v.randomDirection().multiplyScalar(r * (0.4 + Math.random() * 1.1)).setY(Math.abs(v.y) * 0.8 + 2 + Math.random() * r * 1.4);
       const c = new THREE.Color().setHSL(0.02 + Math.random() * 0.09, 1, 0.5 + Math.random() * 0.15);
-      this.glow.emit(at, v, c, 0.9 + Math.random() * 1.1, { size: r * (0.35 + Math.random() * 0.3), grow: 1.4, drag: 1.3, gravity: 2.5, alpha: 0.6 });
+      this.glow.emit(at, v, c, 0.9 + Math.random() * 1.1, { size: r * (0.3 + Math.random() * 0.25), grow: 1.4, drag: 1.3, gravity: 2.5, alpha: 0.3 });
     }
     // streaking embers thrown far and high
     this.glow.burst(at, 300, r * 5, hot, 2.2, { gravity: -9, size: 0.14, drag: 0.25 });
-    this.glow.burst(at, 120, r * 2.5, white, 0.8, { size: 0.3 });
+    this.glow.burst(at, 50, r * 2.5, white, 0.6, { size: 0.18 });
     // smoke: a ground ring rolling outward and a column that climbs
     for (let i = 0; i < 46; i++) {
       const a = Math.random() * Math.PI * 2;

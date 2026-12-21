@@ -133,6 +133,9 @@ export class Terrain {
           float k = exp(-pow((dist - front) / 2.5, 2.0)) * uRipples[i].w * clamp(1.5 - front / 60.0, 0.0, 1.0);
           bend += d / dist * k * 0.33;
         }
+        // however hard the blast, a blade only lies down flat; it never stretches
+        float bl = length(bend);
+        if (bl > 0.3) bend *= 0.3 / bl;
         transformed.xz += bend * position.y * 3.0;
         transformed.y -= length(bend) * position.y * 1.2;`);
     };

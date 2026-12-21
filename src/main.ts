@@ -8,11 +8,16 @@ import { World } from './world';
 import { Fx } from './effects';
 import { Stage } from './stage';
 import { Spellbook, SPELLS, type Aim } from './spells';
+import { Bending, MOVES } from './elements';
+import { WIZARD, ELEMENTS, type Loadout, type Group } from './abilities';
 import { Horde } from './enemies';
-import { Game } from './game';
+import { Game, MAX_HP } from './game';
 import { UI } from './ui';
+import { Hud } from './hud';
 import { XRInput } from './xrInput';
-import { Gauntlet } from './gauntlet';
+import { Ring } from './ring';
+import { Boundary } from './boundary';
+import { Room } from './room';
 import { Locomotion, type MoveInput } from './locomotion';
 import { AimGuide } from './aim';
 
@@ -20,6 +25,14 @@ const statusEl = document.getElementById('status')!;
 const overlay = document.getElementById('overlay')!;
 const crosshair = document.getElementById('crosshair')!;
 const spellHud = document.getElementById('spellhud')!;
+const links = document.getElementById('links')!;
+
+/**
+ * The mixed-reality mode lives on its own page address (?room). It needs the
+ * picture to be see-through and an extra drawing buffer, and keeping that off
+ * the ordinary VR page means the VR game renders exactly as it always has.
+ */
+const ROOM_PAGE = new URLSearchParams(location.search).has('room');
 
 /** Detail levels. The game starts at one that suits the device and steps down by itself if frames run slow. */
 const QUALITY = [
@@ -32,7 +45,7 @@ async function start() {
   const standalone = /OculusBrowser|Quest|Android/i.test(navigator.userAgent);
 
   // --- Renderer tuned for a standalone headset
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', alpha: ROOM_PAGE, stencil: ROOM_PAGE });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -65,12 +78,17 @@ async function start() {
   for (const t of world.trees) physics.addTree(t);
 
   const fx = new Fx(scene);
-  fx.groundY = (x, z) => terrain.height(x, z);
   const stage = new Stage(scene, camera, physics, fx, terrain, world);
+  fx.groundY = (x, z) => stage.ground(x, z);
   const spells = new Spellbook(stage);
   const horde = new Horde(stage);
   const guide = new AimGuide(scene, physics, fx.segs);
   const locomotion = new Locomotion(player, camera, physics, (x, z) => terrain.height(x, z), () => fx.sfx.jump());
+  const bending = new Bending(stage, locomotion);
+  const hud = new Hud(camera);
+  const boundary = new Boundary();
+  player.add(boundary.group);
+  const room = new Room(stage, player, atlas);
 
   // --- Detail level
   let quality = standalone ? 1 : 2;
@@ -92,7 +110,9 @@ async function start() {
 
   const rebuild = () => {
     spells.reset();
+    bending.reset();
     physics.restore();
+    room.restore();
     village.restore();
     terrain.restore();
     world.restore();
@@ -102,54 +122,190 @@ async function start() {
     renderer.shadowMap.needsUpdate = true;
   };
 
+  // --- Which powers are equipped. A loadout is either the wizard's spells or the four elements.
+  let loadout: Loadout = WIZARD;
+  let gi = 0; // which group (element)
+  let ii = 0; // which power in it
+  let battlePowers: 'spells' | 'elements' = 'spells';
+  try { if (localStorage.getItem('staffcraft.powers') === 'elements') battlePowers = 'elements'; } catch { /* private browsing */ }
+  const remembered = new Map<Group, number>();
+  const power = () => loadout.groups[gi].items[ii];
+  const powerColor = new THREE.Color();
+
+  /** Equip a power. `how` says what to show: nothing, the power's card, or the element's card. */
+  const equip = (g: number, i: number, how: 'quiet' | 'power' | 'group' = 'power', dir = 0) => {
+    const groups = loadout.groups;
+    g = ((g % groups.length) + groups.length) % groups.length;
+    const changedGroup = g !== gi;
+    gi = g;
+    const group = groups[gi];
+    ii = ((i % group.items.length) + group.items.length) % group.items.length;
+    remembered.set(group, ii);
+    spells.end();
+    bending.end();
+    const p = power();
+    if (p.spell !== undefined) spells.select(p.spell); else bending.select(p.move!);
+    powerColor.set(p.color);
+    xr.setSpellColor(powerColor);
+    if (changedGroup || how === 'group') ring.setItems(group.items, groups, gi, ii);
+    ring.setGroup(gi);
+    ring.setSelected(ii, how !== 'quiet', dir);
+    if (how === 'power') hud.announce(p.name, p.hint, p.color, p.glyph, groups.length > 1 ? group.name : '');
+    if (how === 'group') hud.announce(group.name, p.name, group.color, group.glyph);
+  };
+  const equipGroup = (g: number) => {
+    const n = loadout.groups.length;
+    const group = loadout.groups[((g % n) + n) % n];
+    equip(g, remembered.get(group) ?? 0, 'group');
+  };
+  const setLoadout = (l: Loadout, show = true) => {
+    if (l === loadout) return;
+    loadout = l;
+    gi = -1;
+    equip(0, remembered.get(l.groups[0]) ?? 0, show ? (l.groups.length > 1 ? 'group' : 'power') : 'quiet');
+    if (!show) ring.setItems(l.groups[0].items, l.groups, 0, ii);
+  };
+  /** The face buttons: with spells, next and previous power; with elements, next element and next move. */
+  const cycle = (step: number) => {
+    if (loadout.groups.length > 1) { if (step > 0) equipGroup(gi + 1); else equip(gi, ii + 1, 'power', 1); }
+    else equip(gi, ii + step, 'power', step);
+  };
+
+  const casting = {
+    held: false,
+    begin(aim: Aim) { this.held = true; if (power().move) bending.begin(aim); else spells.begin(aim); },
+    end() { this.held = false; spells.end(); bending.end(); },
+  };
+
+  const pushMenu = () => ui.setState({ best: game.best, difficulty: game.difficulty, powers: battlePowers === 'elements' ? 'Elements' : 'Spells', room: roomMode });
+  let roomMode = false;
+
   const ui = new UI(scene, camera, {
-    start: (mode) => { ui.hide(); game.start(mode); },
+    start: (choice) => {
+      ui.hide();
+      if (choice === 'elements') {
+        setLoadout(ELEMENTS, false);
+        game.start('free');
+        ui.say('The Elements', 'Fire, water, earth and air', '#5fd0ff', 2.6);
+        equipGroup(gi);
+      } else {
+        setLoadout(choice === 'free' ? WIZARD : battlePowers === 'elements' ? ELEMENTS : WIZARD, false);
+        game.start(choice);
+      }
+    },
     rebuild: () => { rebuild(); ui.hide(); },
     toggleTurn: () => (locomotion.snapTurn = !locomotion.snapTurn),
+    difficulty: (mode) => { game.cycleDifficulty(mode); pushMenu(); },
+    powers: () => {
+      battlePowers = battlePowers === 'elements' ? 'spells' : 'elements';
+      try { localStorage.setItem('staffcraft.powers', battlePowers); } catch { /* private browsing */ }
+      setLoadout(battlePowers === 'elements' ? ELEMENTS : WIZARD, false);
+      pushMenu();
+    },
     close: () => ui.hide(),
   });
   const game = new Game(stage, horde, {
     banner: (title, sub, color, seconds) => ui.say(title, sub, color, seconds),
     rebuild,
-    place: (x, z, yaw) => locomotion.place(x, z, yaw),
-    finished: () => { spells.end(); ui.setBest(game.best); ui.show(); },
+    place: (x, z, yaw) => { if (!roomMode) locomotion.place(x, z, yaw); },
+    finished: () => { casting.end(); pushMenu(); ui.show(); },
+    guard: () => bending.guard,
   });
   const toggleMenu = () => {
     if (ui.open) ui.hide();
-    else { spells.end(); ui.setBest(game.best); ui.show(); }
+    else { casting.end(); pushMenu(); ui.show(); }
     fx.sfx.click();
-  };
-
-  const selectSpell = (i: number) => {
-    spells.select(i);
-    xr.setSpellColor(spells.color);
-    gauntlet.setSelected(spells.current);
   };
 
   // --- VR input
   const xr = new XRInput(renderer, player, scene, camera, {
-    castBegin: (aim) => { if (ui.open) { if (ui.click()) fx.sfx.click(); } else spells.begin(aim); },
-    castEnd: () => spells.end(),
-    palmPush: (aim) => { if (!ui.open) spells.palmPush(aim); },
-    cycleSpell: (step) => { selectSpell(spells.current + step); xr.haptic(0.3, 30); },
+    castBegin: (aim) => { if (ui.open) { if (ui.click()) fx.sfx.click(); } else casting.begin(aim); },
+    castEnd: () => casting.end(),
+    palmPush: (aim) => { if (!ui.open && loadout === WIZARD) spells.palmPush(aim); },
+    cycleSpell: (step) => { cycle(step); xr.haptic(0.3, 30); },
     menu: toggleMenu,
     teleport: (target) => locomotion.dashTo(target),
     groundY: (x, z) => terrain.height(x, z),
   });
   stage.onHaptic = (s, ms) => xr.haptic(s, ms);
 
-  const gauntlet = new Gauntlet(
-    (i) => { selectSpell(i); xr.haptic(0.5, 40); },
-    () => { toggleMenu(); xr.haptic(0.8, 80); },
-  );
-  scene.add(gauntlet.group);
+  const ring = new Ring({
+    select: (i) => { if (i !== ii) { equip(gi, i); xr.haptic(0.5, 40); xr.haptic(0.5, 40, 'left'); } },
+    group: (g) => { if (g !== gi) { equipGroup(g); xr.haptic(0.6, 50); } },
+    menu: () => { toggleMenu(); xr.haptic(0.8, 80); },
+    tick: () => fx.sfx.tick(),
+  });
+  scene.add(ring.group);
+  ring.setItems(loadout.groups[0].items, loadout.groups, 0, 0);
+  const ringCentre = new THREE.Vector3();
 
   // --- Enter VR
-  const sessionInit = { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] };
-  const vrButton = VRButton.createButton(renderer, sessionInit);
-  document.body.appendChild(vrButton);
-  vrButton.addEventListener('click', () => fx.sfx.unlock());
+  const xrSystem = navigator.xr;
+  if (ROOM_PAGE) {
+    document.body.classList.add('room');
+    // --- Mixed reality: the camera view of the real room, with the game drawn into it
+    const button = document.createElement('button');
+    button.id = 'ARButton';
+    button.textContent = 'MIXED REALITY NOT AVAILABLE';
+    button.disabled = true;
+    button.style.cssText = 'position:absolute;bottom:20px;left:50%;transform:translateX(-50%);padding:12px 18px;border:1px solid #fff;border-radius:4px;background:rgba(0,0,0,0.25);color:#fff;font:normal 13px sans-serif;opacity:0.6;z-index:999;';
+    document.body.appendChild(button);
+    xrSystem?.isSessionSupported('immersive-ar').then((ok) => {
+      if (!ok) return;
+      button.textContent = 'ENTER MIXED REALITY';
+      button.disabled = false;
+      button.style.opacity = '1';
+      button.style.cursor = 'pointer';
+    }).catch(() => {});
+    button.addEventListener('click', async () => {
+      fx.sfx.unlock();
+      if (renderer.xr.isPresenting) { renderer.xr.getSession()?.end(); return; }
+      try {
+        const session = await xrSystem!.requestSession('immersive-ar', { requiredFeatures: ['local-floor'], optionalFeatures: ['plane-detection', 'mesh-detection', 'hand-tracking', 'bounded-floor'] });
+        roomMode = true;
+        await renderer.xr.setSession(session);
+      } catch (err) {
+        roomMode = false;
+        statusEl.textContent = `Mixed reality could not start: ${(err as Error)?.message ?? err}`;
+      }
+    });
+  } else {
+    const sessionInit = { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] };
+    const vrButton = VRButton.createButton(renderer, sessionInit);
+    document.body.appendChild(vrButton);
+    vrButton.addEventListener('click', () => fx.sfx.unlock());
+    // offer the mixed-reality page where the headset can do it
+    xrSystem?.isSessionSupported('immersive-ar').then((ok) => { if (ok) links.style.display = 'block'; }).catch(() => {});
+  }
+
+  /** Mixed reality: stand the player's real floor on a level spot outside the village gate, clear of trees. */
+  const enterRoom = () => {
+    horde.clear();
+    rebuild();
+    let top = -Infinity;
+    for (let dx = -6; dx <= 6; dx += 1.5) for (let dz = -6; dz <= 6; dz += 1.5) top = Math.max(top, terrain.height(SPAWN.x + dx, SPAWN.z + dz));
+    for (const t of world.blast(new THREE.Vector3(SPAWN.x, top, SPAWN.z), 11)) physics.removeTree(t);
+    locomotion.place(SPAWN.x, SPAWN.z, 0);
+    player.position.y = top + 0.4; // high enough that no grass pokes through the floor
+    player.updateMatrixWorld(true);
+    locomotion.enabled = false;
+    xr.canTeleport = false;
+    room.begin();
+    pushMenu();
+    ui.say('Looking at your room', 'One moment', '#bfe8ff', 2.5);
+  };
+  const leaveRoom = () => {
+    rebuild();
+    room.clear();
+    roomMode = false;
+    locomotion.enabled = true;
+    xr.canTeleport = true;
+    locomotion.place(SPAWN.x, SPAWN.z, 0);
+    pushMenu();
+  };
+
   let showMenuIn = -1;
+  let roomNote = 0;
   renderer.xr.addEventListener('sessionstart', () => {
     overlay.classList.add('hidden');
     crosshair.style.display = 'none';
@@ -157,11 +313,18 @@ async function start() {
     camera.rotation.set(0, 0, 0);
     camera.position.set(0, 0, 0);
     document.exitPointerLock?.();
-    showMenuIn = 0.6; // once the headset pose has arrived, greet the player with the title menu
+    const session = renderer.xr.getSession();
+    if (roomMode) enterRoom();
+    else {
+      showMenuIn = 0.6; // once the headset pose has arrived, greet the player with the title menu
+      if (session) boundary.start(session);
+    }
   });
   renderer.xr.addEventListener('sessionend', () => {
-    spells.end();
+    casting.end();
     ui.hide();
+    boundary.stop();
+    if (roomMode) leaveRoom();
     overlay.classList.remove('hidden');
     camera.position.set(0, 1.6, 0);
   });
@@ -182,7 +345,7 @@ async function start() {
     overlay.classList.toggle('hidden', desktopActive);
     crosshair.style.display = desktopActive ? 'block' : 'none';
     spellHud.style.display = desktopActive ? 'block' : 'none';
-    if (!desktopActive) spells.end();
+    if (!desktopActive) casting.end();
   });
   document.addEventListener('mousemove', (e) => {
     if (!desktopActive) return;
@@ -203,14 +366,16 @@ async function start() {
   };
   document.addEventListener('mousedown', (e) => {
     if (!desktopActive || e.button !== 0) return;
-    if (ui.open) { if (ui.click()) fx.sfx.click(); } else spells.begin(desktopAim());
+    if (ui.open) { if (ui.click()) fx.sfx.click(); } else casting.begin(desktopAim());
   });
-  document.addEventListener('mouseup', (e) => { if (desktopActive && e.button === 0) spells.end(); });
-  document.addEventListener('wheel', (e) => { if (desktopActive) selectSpell(spells.current + Math.sign(e.deltaY)); });
+  document.addEventListener('mouseup', (e) => { if (desktopActive && e.button === 0) casting.end(); });
+  document.addEventListener('wheel', (e) => { if (desktopActive) equip(gi, ii + Math.sign(e.deltaY), 'power', Math.sign(e.deltaY)); });
   document.addEventListener('keydown', (e) => {
     keys.add(e.code);
     const digit = /^Digit([0-9])$/.exec(e.code);
-    if (digit) selectSpell((Number(digit[1]) + 9) % 10);
+    if (digit) equip(gi, (Number(digit[1]) + 9) % 10);
+    if (e.code === 'KeyF' && loadout === WIZARD) equip(0, 10); // the flamethrower
+    if (e.code === 'KeyG') equipGroup(gi + 1); // next element
     if (e.code === 'KeyR') rebuild();
     if (e.code === 'KeyM' || e.code === 'Tab') { toggleMenu(); e.preventDefault(); }
     if (e.code === 'Space') { jumpQueued = true; e.preventDefault(); }
@@ -234,7 +399,8 @@ async function start() {
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
-  selectSpell(0);
+  equip(0, 0, 'quiet');
+  pushMenu();
   // start outside the gate, looking up the road at the village and the mountains behind it
   locomotion.place(SPAWN.x, SPAWN.z, 0);
 
@@ -257,22 +423,43 @@ async function start() {
     const inVR = renderer.xr.isPresenting;
 
     // --- the player moves in real time, whatever the world is doing
+    const both = !!power().move && bending.both && !ui.open;
+    let hands: (THREE.Vector3 | null)[] = [null, null];
     if (inVR) {
+      xr.dualCast = both;
       xr.update(realDt);
       locomotion.update(realDt, ui.open ? idle : xr.move, true);
       player.updateMatrixWorld(true);
       spells.reach = xr.reach;
-      gauntlet.place(xr.gauntletAnchor());
-      gauntlet.touch(xr.pokeTip(), xr.rightIsHand ? 0.022 : 0.032);
-      if (showMenuIn > 0) { showMenuIn -= realDt; if (showMenuIn <= 0) { ui.setBest(game.best); ui.show(); } }
+      const anchor = xr.gauntletAnchor();
+      ring.place(anchor);
+      xr.ringCentre = anchor ? ring.center(ringCentre) : null;
+      ring.twist(xr.twist);
+      ring.touch(xr.ringHeld ? null : xr.pokeTip(), xr.rightIsHand ? 0.02 : 0.03);
+      hands = xr.handPositions();
+      if (showMenuIn > 0) { showMenuIn -= realDt; if (showMenuIn <= 0) { pushMenu(); ui.show(); } }
+
+      // the real room: its edge on the floor in VR, the whole of it in mixed reality
+      const xrFrame = renderer.xr.getFrame() as XRFrame | null;
+      const base = renderer.xr.getReferenceSpace();
+      if (roomMode) {
+        const wasBuilt = room.built;
+        room.scan(realDt, xrFrame, base, renderer.xr.getSession(), camera.position);
+        if (room.built && !wasBuilt) { roomNote = 9; ui.say('Your room', 'Everything in it can be broken', '#bfe8ff', 3.5); fx.sfx.fanfare(true); }
+      } else {
+        const local = hands.map((h) => (h ? player.worldToLocal(h.clone()) : null));
+        boundary.update(realDt, xrFrame, base, camera.position, local, elapsed);
+      }
     } else {
       camera.rotation.set(pitch, yaw, 0, 'YXZ');
       locomotion.update(realDt, desktopActive && !ui.open ? desktopInput() : idle, false);
       player.updateMatrixWorld(true);
       spells.reach = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
-      gauntlet.place(null);
+      ring.place(null);
     }
-    gauntlet.update(realDt);
+    ring.update(realDt);
+    hud.update(realDt);
+    stage.rigY = player.position.y;
 
     // --- game time: hit-stops and slow motion stretch it, the menu pauses it, Stasis stops the world but not you
     const dt = ui.open ? 0 : stage.tick(realDt);
@@ -280,15 +467,23 @@ async function start() {
     const worldDt = stage.frozen ? 0 : dt;
 
     const aim = aimOverride !== undefined ? aimOverride : inVR ? xr.aim() : desktopActive ? desktopAim() : null;
+    const bend = !!power().move;
     if (ui.open) {
       ui.point(aim);
       guide.hide();
-      if (aim && inVR) fx.segs.line(aim.origin, aim.origin.clone().addScaledVector(aim.dir, 2.2), 0.003, spells.color);
+      if (aim && inVR) fx.segs.line(aim.origin, aim.origin.clone().addScaledVector(aim.dir, 2.2), 0.003, powerColor);
+      spells.update(0, null);
+      bending.update(0, null);
     } else {
-      spells.update(dt, aim);
+      // a power that fires from both hands uses the left hand too (on a flat screen the one "hand" counts as both)
+      const left = !both ? null : inVR && aimOverride === undefined ? xr.leftAim() : casting.held ? aim : null;
+      spells.update(dt, bend ? null : aim);
+      bending.update(dt, bend ? aim : null, left);
       // the laser hides while a beam or tether is already showing the line
-      guide.update(realDt, spells.holding ? null : aim, spells.color, camera, spells.area, !spells.beaming);
+      const holding = bend ? bending.holding : spells.holding;
+      guide.update(realDt, holding ? null : aim, powerColor, camera, bend ? bending.area : spells.area, bend || !spells.beaming);
     }
+    room.update(stage.head, hands);
 
     game.update(worldDt, realDt);
     horde.update(worldDt);
@@ -332,17 +527,21 @@ async function start() {
     terrain.update(elapsed);
     world.update(realDt);
     ui.update(realDt, game.pain, game.playing && game.hp < 30, elapsed);
+    if (game.playing) hud.setHealth(game.hp / MAX_HP, String(Math.max(0, Math.ceil(game.hp))), `${game.status}   ·   ${game.level.name}`, bending.guard > 0);
+    else hud.setHealth(null);
 
     // --- shadows are only redrawn when something that casts one has moved
     const moved = world.follow(stage.head.x, stage.head.z);
     if (moved || physics.awake > 0 || world.animating || frameNo % 30 === 0) renderer.shadowMap.needsUpdate = true;
 
     // --- status readouts
-    const hud = game.hud;
-    gauntlet.setHud(hud, game.hp < 30 ? '#ff7a6a' : '#ffffff');
+    roomNote = Math.max(0, roomNote - realDt);
+    const line = game.playing ? game.hud : roomMode ? (room.built ? (roomNote > 0 ? room.summary : '') : 'Looking at your room…') : locomotion.flying ? `Flying  ·  ${Math.round(locomotion.altitude)} m` : '';
+    ring.setHud(line, game.hp < 30 ? '#ff7a6a' : '#ffffff');
     if (!inVR) {
-      const text = `${(spells.current + 1) % 10}. ${spells.spell.name}  ·  ${spells.spell.hint}${hud ? `     ${hud}` : ''}`;
-      if (text !== hudShown) { hudShown = text; spellHud.textContent = text; spellHud.style.color = spells.spell.color; }
+      const p = power();
+      const text = `${loadout.groups.length > 1 ? `${loadout.groups[gi].name}  ·  ` : ''}${ii < 9 ? ii + 1 : ii === 9 ? 0 : 'F'}. ${p.name}  ·  ${p.hint}${line ? `     ${line}` : ''}`;
+      if (text !== hudShown) { hudShown = text; spellHud.textContent = text; spellHud.style.color = p.color; }
     }
 
     // --- if frames are running slow in the headset, give up some detail
@@ -368,7 +567,12 @@ async function start() {
   if (import.meta.env.DEV) {
     Object.assign(window, {
       __game: {
-        THREE, scene, physics, spells, camera, player, renderer, fx, locomotion, gauntlet, frame, selectSpell, rebuild, SPELLS, stage, horde, game, ui, terrain, world, village,
+        THREE, scene, physics, spells, bending, camera, player, renderer, fx, locomotion, ring, frame, rebuild, SPELLS, MOVES, stage, horde, game, ui, hud, terrain, world, village, boundary, room, Room,
+        selectSpell: (i: number) => { setLoadout(WIZARD, false); equip(0, i); },
+        equip, equipGroup, cycle, casting,
+        setLoadout: (id: string) => setLoadout(id === 'elements' ? ELEMENTS : WIZARD),
+        state: () => ({ loadout: loadout.id, group: gi, item: ii, power: power().name }),
+        setRoomMode: (on: boolean) => { if (on) { roomMode = true; enterRoom(); } else leaveRoom(); },
         setLook: (y: number, p: number) => { yaw = y; pitch = p; },
         setQuality: (q: number) => { quality = q; applyQuality(); },
       },
