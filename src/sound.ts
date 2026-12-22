@@ -37,12 +37,25 @@ export class Sfx {
   private spot = { gain: 1, pan: 0, lag: 0, cut: 0 };
 
   /** Must be called from a user gesture (click / Enter VR). */
+  /** Effects have a tap of their own, so that they can be turned down and the music left alone. */
+  private bus: GainNode | null = null;
+  /** 0 off, 1 soft, 2 full. */
+  volume = 2;
+  setVolume(level: number) {
+    this.volume = level;
+    if (this.ctx && this.bus) this.bus.gain.setTargetAtTime(LOUD[level], this.ctx.currentTime, 0.05);
+    try { localStorage.setItem('staffcraft.sound', String(level)); } catch { /* private browsing */ }
+  }
+
   unlock() {
     if (this.ctx) { void this.ctx.resume(); return; }
     // a slightly bigger buffer than the default rides out a busy moment
     this.ctx = new AudioContext({ latencyHint: 0.04 });
     this.out = this.ctx.createGain();
     this.out.gain.value = 0.8;
+    this.bus = this.ctx.createGain();
+    this.bus.gain.value = LOUD[this.volume];
+    this.bus.connect(this.out);
     // a compressor keeps the biggest blasts loud without crackling
     const comp = this.ctx.createDynamicsCompressor();
     comp.threshold.value = -16; comp.knee.value = 18; comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.25;
@@ -66,7 +79,7 @@ export class Sfx {
       const loop = (type: BiquadFilterType, f: number, q: number) => {
         const s = c.createBufferSource(), b = c.createBiquadFilter(), g = c.createGain();
         s.buffer = this.noise; s.loop = true; b.type = type; b.frequency.value = f; b.Q.value = q; g.gain.value = 0;
-        s.connect(b).connect(g).connect(this.out!); s.start(0, Math.random());
+        s.connect(b).connect(g).connect(this.bus!); s.start(0, Math.random());
         return g;
       };
       this.weather = { rain: loop('bandpass', 2600, 0.4), wind: loop('bandpass', 320, 0.8) };
@@ -172,7 +185,7 @@ export class Sfx {
     let end: AudioNode = gain;
     if (spot.cut && spot.cut < 13000) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = spot.cut; end = end.connect(f); }
     if (Math.abs(spot.pan) > 0.03) { const p = c.createStereoPanner(); p.pan.value = spot.pan; end = end.connect(p); }
-    src.connect(gain); end.connect(this.out!);
+    src.connect(gain); end.connect(this.bus!);
     const v: Voice = { src, gain, end, until: now + spot.lag + b.duration, loud };
     // let go of it the moment it ends, rather than whenever the browser next tidies up
     src.onended = () => { src.disconnect(); gain.disconnect(); end.disconnect(); const i = this.voices.indexOf(v); if (i >= 0) this.voices.splice(i, 1); };
@@ -224,6 +237,15 @@ export class Sfx {
     notes.forEach((f, i) => { this.tone(0.5, f, f, 0.22, 'triangle', i * 0.16); this.tone(0.5, f * 2, f * 2, 0.07, 'sine', i * 0.16); });
   }
   whoosh() { this.noiseHit(0.6, 300, 3000, 0.4, 'bandpass'); this.tone(0.4, 90, 45, 0.4); }
+  // the menu: glass and small bells
+  menuOver() { this.tone(0.07, 1568, 1568, 0.035, 'sine'); this.noiseHit(0.03, 6000, 4000, 0.03, 'highpass'); }
+  menuPress() { this.noiseHit(0.03, 2600, 900, 0.2, 'bandpass'); this.tone(0.3, 784, 784, 0.09, 'sine'); this.tone(0.42, 1174.7, 1174.7, 0.055, 'sine', 0.035); this.tone(0.1, 196, 150, 0.14, 'triangle'); }
+  menuPage() { this.noiseHit(0.26, 700, 3400, 0.11, 'bandpass'); this.tone(0.4, 587.3, 587.3, 0.055, 'sine', 0.03); this.tone(0.5, 880, 880, 0.045, 'sine', 0.09); }
+  menuOpen() { this.noiseHit(0.7, 260, 2600, 0.14, 'bandpass'); for (const [f, at] of [[293.7, 0], [440, 0.07], [587.3, 0.14], [880, 0.21]]) this.tone(1.1 - at, f, f, 0.06, 'sine', at); this.tone(0.6, 73, 73, 0.16, 'triangle'); }
+  menuClose() { this.noiseHit(0.3, 2200, 300, 0.1, 'bandpass'); for (const [f, at] of [[587.3, 0], [293.7, 0.07]]) this.tone(0.45, f, f, 0.05, 'sine', at); }
+  menuNo() { this.tone(0.14, 233, 220, 0.12, 'triangle'); this.tone(0.2, 185, 175, 0.12, 'triangle', 0.1); }
+  /** A drum in a big hall, and a chord over it. */
+  menuStart() { this.tone(1.3, 78, 40, 0.6, 'sine'); this.noiseHit(0.5, 420, 60, 0.4); for (const f of [146.8, 220, 293.7, 440]) this.tone(1.6, f, f, 0.045, 'sawtooth', 0.02); for (const f of [587.3, 880]) this.tone(1.5, f, f, 0.05, 'sine', 0.06); this.noiseHit(1.2, 500, 5000, 0.07, 'bandpass'); }
   grab() { this.noiseHit(0.25, 1500, 3000, 0.12, 'bandpass'); this.tone(0.3, 300, 600, 0.08, 'sine'); }
   click() { this.noiseHit(0.05, 4000, 2000, 0.15, 'highpass'); this.tone(0.12, 880, 1320, 0.07, 'sine'); }
   restore() { this.noiseHit(1.2, 200, 4000, 0.3, 'bandpass'); this.tone(1.0, 220, 880, 0.1, 'sine'); }
@@ -261,7 +283,7 @@ export class Sfx {
       gain.gain.exponentialRampToValueAtTime(0.22, this.ctx.currentTime + 0.15);
       const filt = this.ctx.createBiquadFilter();
       filt.type = 'lowpass'; filt.frequency.value = 1400;
-      osc.connect(filt); osc2.connect(filt); filt.connect(gain).connect(this.out);
+      osc.connect(filt); osc2.connect(filt); filt.connect(gain).connect(this.bus!);
       osc.start(); osc2.start();
       this.hum = { osc, osc2, gain };
     } else if (!on && this.hum) {
@@ -296,7 +318,7 @@ function mix(c: OfflineAudioContext, p: Part, noise: AudioBuffer) {
 }
 
 /** The methods of the kit that are recipes: calling one plays its recording. */
-const SOUNDS = ['cast', 'boom', 'rumble', 'blade', 'ice', 'timeStop', 'timeResume', 'perfect', 'clang', 'sear', 'growl', 'cry', 'tick', 'charge', 'zap', 'hurt', 'enemyDie', 'roar', 'warn', 'fanfare', 'whoosh', 'grab', 'click', 'restore', 'slash', 'thunder', 'wellStart', 'meteorFall', 'crack', 'jump', 'bump'] as const;
+const SOUNDS = ['cast', 'boom', 'rumble', 'blade', 'ice', 'timeStop', 'timeResume', 'perfect', 'clang', 'sear', 'growl', 'cry', 'tick', 'charge', 'zap', 'hurt', 'enemyDie', 'roar', 'warn', 'fanfare', 'whoosh', 'grab', 'click', 'menuOver', 'menuPress', 'menuPage', 'menuOpen', 'menuClose', 'menuNo', 'menuStart', 'restore', 'slash', 'thunder', 'wellStart', 'meteorFall', 'crack', 'jump', 'bump'] as const;
 type Sound = (typeof SOUNDS)[number];
 const RECIPES = {} as Record<Sound, unknown>;
 for (const n of SOUNDS) {
@@ -305,4 +327,5 @@ for (const n of SOUNDS) {
   proto[n] = function (this: Sfx, ...a: number[]) { this['play'](n, a.map(Number)); };
 }
 /** Made as soon as sound is allowed. Anything else is made the first time it is needed. */
-const FIRST: [Sound, ...number[]][] = [['bump'], ['cast'], ['boom'], ['boom', 1.5], ['boom', 2], ['boom', 3], ['crack'], ['slash'], ['whoosh'], ['grab'], ['click'], ['hurt'], ['enemyDie'], ['zap'], ['ice'], ['warn'], ['thunder'], ['sear'], ['perfect'], ['rumble', 2.5, 1], ['rumble', 1, 1], ['jump'], ['tick'], ['roar'], ['growl', 1.25], ['cry', 1]];
+const LOUD = [0, 0.4, 1];
+const FIRST: [Sound, ...number[]][] = [['bump'], ['cast'], ['boom'], ['boom', 1.5], ['boom', 2], ['boom', 3], ['crack'], ['slash'], ['whoosh'], ['grab'], ['click'], ['menuOver'], ['menuPress'], ['menuPage'], ['menuOpen'], ['menuClose'], ['menuStart'], ['menuNo'], ['hurt'], ['enemyDie'], ['zap'], ['ice'], ['warn'], ['thunder'], ['sear'], ['perfect'], ['rumble', 2.5, 1], ['rumble', 1, 1], ['jump'], ['tick'], ['roar'], ['growl', 1.25], ['cry', 1]];

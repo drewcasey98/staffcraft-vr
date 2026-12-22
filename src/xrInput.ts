@@ -248,7 +248,10 @@ export class XRInput {
     return { origin, dir, right };
   }
 
+  /** Can be turned off in the menu. */
+  feels: () => boolean = () => true;
   haptic(strength: number, ms: number, side: Side = 'right') {
+    if (!this.feels()) return;
     const act = this.bySide[side]?.source?.gamepad?.hapticActuators?.[0] as unknown as { pulse?: (s: number, d: number) => void } | undefined;
     act?.pulse?.(strength, ms);
   }

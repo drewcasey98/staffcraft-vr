@@ -1,0 +1,554 @@
+import type * as THREE from 'three';
+import type { Aim } from './spells';
+import { WIZARD, ELEMENTS, type Group } from './abilities';
+import { MODES, DIFFICULTY, type Mode } from './game';
+import { AREAS, MISSIONS } from './story';
+import { MEDALS, TRIALS } from './trials';
+import { SKIES } from './weather';
+import { REALMS } from './realms';
+import { Wheel, icon } from './wheel';
+import { Glass, TITLE, lines, rule, star, word, type Ink, type Pane } from './glass';
+import { MOVES, FIGHT, CONTROLS } from './help';
+
+/**
+ * The game menu. Three panes of glass stand around the player: pages on the
+ * left, the page itself in front, and on the right everything about whatever
+ * is chosen, with the button that starts it. This file decides what is on each
+ * page and what each button does; how it looks and moves is in glass.ts.
+ */
+export type MenuChoice = Mode | 'elements';
+export type Page = 'play' | 'world' | 'powers' | 'town' | 'progress' | 'guide' | 'settings';
+export interface MenuActions {
+  start(choice: MenuChoice): void;
+  /** Which boss, which rival, which mission, which trial. */
+  pick(row: MenuChoice, index: number): void;
+  difficulty(mode: Mode, level: number): void;
+  /** The powers used in battles. */
+  powers(which: 'spells' | 'elements'): void;
+  /** Take a power in hand. */
+  hold(set: 'spells' | 'elements', group: number, item: number): void;
+  map(id: string): void;
+  sky(index: number): void;
+  /** Pay for the next level of something in town. */
+  build(id: string): boolean;
+  dragon(): void;
+  rebuild(): void;
+  music(level: number): void;
+  sound(level: number): void;
+  turn(snap: boolean): void;
+  buzz(on: boolean): void;
+  close(): void;
+  /** What the menu sounds and feels like. */
+  feel(what: 'over' | 'press' | 'page' | 'open' | 'close' | 'start' | 'no'): void;
+}
+export interface Foe { id: string; name: string; blurb: string; color: string }
+/** What the menu shows that the game decides. */
+export interface MenuState {
+  room: boolean;
+  fighting: boolean;
+  best: Record<string, number>;
+  difficulty: Record<string, number>;
+  powers: 'spells' | 'elements';
+  foes: Foe[]; foe: number;
+  rivals: Foe[]; rival: number;
+  mission: number; open: number; stars: number[];
+  trial: number; medals: number[]; trialNotes: string[];
+  works: { coins: number; rows: { id: string; name: string; color: string; level: number; max: number; note: string; cost: number }[] };
+  map: string; sky: number; tamed: boolean;
+  /** Which map a mode would be played on. */
+  where: (mode: Mode, index?: number) => string;
+  music: number; sound: number; snap: boolean; buzz: boolean;
+}
+
+const COLORS: Record<string, string> = { story: '#ffd98a', free: '#9fe39a', siege: '#ffb040', defend: '#7ae0c0', duel: '#d08aff', colossus: '#ff7a5a', trial: '#8fe0ff', elements: '#6fd0ff', haunt: '#7affd0', table: '#ffd98a' };
+const EXTRA: Record<string, { name: string; blurb: string }> = {
+  elements: { name: 'The Elements', blurb: 'Bend fire, water, earth and air. The village is yours, and nothing fights back.' },
+  haunt: { name: 'Golems in the House', blurb: 'They dig up through your floor and hide behind your furniture.' },
+  table: { name: 'Tabletop', blurb: 'The village, alive and tiny, on your real table. Defend it with your hands.' },
+};
+const LONG: Partial<Record<string, string>> = {
+  free: 'The village is yours, with every spell. Nothing fights back, and everything can be broken.',
+  siege: 'Waves of stone golems, each harder than the last. Between waves you choose a boon. How long can you last?',
+  defend: 'Eight waves come for the town. What still stands at the end is your score, and pays for walls, towers and guards.',
+};
+const nameOf = (id: string) => EXTRA[id]?.name ?? MODES.find((m) => m.id === id)?.name ?? id;
+/** The tiles of the front page, in the order they are read. The first is twice as wide. */
+const TILES: MenuChoice[] = ['story', 'colossus', 'duel', 'siege', 'defend', 'trial', 'elements', 'free'];
+/** Battles, in which the powers and the difficulty can be chosen. */
+const HARD: MenuChoice[] = ['story', 'colossus', 'duel', 'siege', 'defend', 'haunt', 'table'];
+const ARMED: MenuChoice[] = ['story', 'colossus', 'duel', 'siege', 'defend', 'haunt'];
+
+const PAGES: { id: Page; name: string; note: string }[] = [
+  { id: 'play', name: 'Play', note: 'Choose a battle, or just wander' },
+  { id: 'world', name: 'World', note: 'Where you are, and what the sky is doing' },
+  { id: 'powers', name: 'Powers', note: 'Everything your hands can do' },
+  { id: 'town', name: 'Town', note: 'Spend what you earn on walls, towers and guards' },
+  { id: 'progress', name: 'Progress', note: 'Stars, medals and best scores' },
+  { id: 'guide', name: 'Guide', note: 'How to play' },
+  { id: 'settings', name: 'Settings', note: 'Make it yours' },
+];
+const RANKS: [number, string][] = [[0, 'Newcomer'], [4, 'Apprentice'], [10, 'Adept'], [18, 'Battlemage'], [28, 'Warden'], [40, 'Master'], [54, 'Archmage'], [70, 'Legend of Emberfall']];
+
+// where things stand, in metres
+const TOP = 0.58, BOT = -0.58;
+const LX = -1.19, LW = 0.34, CX = -0.22, CW = 1.52, RX = 0.97, RW = 0.78;
+const IN = 0.7, CL = CX - 0.72, RL = RX - IN / 2;
+const GLASS: [string, number] = ['#0b1226', 0.9], TILE: [string, number] = ['#1a2544', 0.94], GOLD: [string, number] = ['#e8a93c', 1], CHIP: [string, number] = ['#1b2747', 0.95];
+const PALE = '#aab4cf', AMBER = '#ffcf7a';
+const num = (n: number) => Math.round(n).toLocaleString('en-US');
+
+export class Menu {
+  page: Page = 'play';
+  usingHands = false;
+  state: MenuState = {
+    room: false, fighting: false, best: {}, difficulty: {}, powers: 'spells', foes: [], foe: 0, rivals: [], rival: 0, mission: 0, open: 0, stars: [], trial: 0, medals: [], trialNotes: [],
+    works: { coins: 0, rows: [] }, map: 'emberfall', sky: 0, tamed: false, where: () => 'emberfall', music: 2, sound: 2, snap: false, buzz: true,
+  };
+  readonly glass: Glass;
+  private mode: MenuChoice = 'story';
+  private place = 'emberfall';
+  private set = 0;
+  private power = 0;
+  private topic: 'help' | 'moves' | 'fight' = 'help';
+  private list: Pane[] = [];
+
+  constructor(scene: THREE.Scene, camera: THREE.Camera, private actions: MenuActions) {
+    this.glass = new Glass(scene, camera);
+    this.glass.onHover = () => actions.feel('over');
+    try { const m = localStorage.getItem('staffcraft.mode'); if (m && TILES.includes(m as MenuChoice)) this.mode = m as MenuChoice; } catch { /* the story, then */ }
+    void Promise.all([document.fonts.load(`400 40px ${TITLE}`), ...[400, 500, 600].map((w) => document.fonts.load(`${w} 24px Barlow`))]).then(() => this.glass.redo());
+  }
+
+  get open() { return this.glass.open; }
+  get hover() { return this.glass.hover; }
+  set hover(id: string) { this.glass.hover = id; }
+
+  setState(state: MenuState) {
+    if (state.room !== this.state.room) this.mode = state.room ? 'haunt' : 'story';
+    // in the middle of a fight, choosing the next one must not change the one that is on
+    if (this.open && state.fighting) { const { mission, foe, rival, trial } = this.state; state = { ...state, mission, foe, rival, trial }; }
+    this.state = state;
+    if (this.open) this.lay(false);
+  }
+
+  show(page: Page, big: number) {
+    const s = this.state;
+    if (s.room && (page === 'world' || page === 'town' || page === 'progress')) page = 'play';
+    this.page = page;
+    this.place = s.map;
+    this.set = s.powers === 'elements' ? 1 : 0;
+    this.power = 0;
+    this.lay(true);
+    if (!this.open) this.actions.feel('open');
+    this.glass.raise(big);
+  }
+  hide() { if (this.open) this.actions.feel('close'); this.glass.lower(); }
+  point(aim: Aim | null, beam: boolean) { if (this.open) this.glass.point(aim, beam); }
+  update(dt: number) { this.glass.update(dt); }
+  /** The pictures of the front page are sent for while the player is still looking around. */
+  warm() { this.glass.fetch(this.state.room ? ['haunt', 'table'] : TILES.map((t) => this.artOf(t))); }
+
+  // ------------------------------------------------------------------ pressing
+
+  click(): boolean {
+    const id = this.hover;
+    if (!this.open || !id) return false;
+    const [what, arg = ''] = id.split(':'), n = Number(arg), a = this.actions;
+    let feel: Parameters<MenuActions['feel']>[0] = 'press';
+    this.glass.pressed(id);
+    switch (what) {
+      case 'tab': case 'goto': feel = 'page'; this.page = arg as Page; this.lay(true); break;
+      case 'close': case 'resume': a.close(); return true;
+      case 'mode': this.mode = arg as MenuChoice; try { localStorage.setItem('staffcraft.mode', arg); } catch { /* private browsing */ } this.lay(false); break;
+      case 'go': a.feel('start'); if (!arg) this.settle(); a.start((arg || this.mode) as MenuChoice); return true;
+      case 'mission': this.state.mission = n; this.choice(); break;
+      case 'boss': this.state.foe = n; this.choice(); break;
+      case 'rival': this.state.rival = n; this.choice(); break;
+      case 'trial': this.state.trial = n; this.choice(); break;
+      case 'diff': a.difficulty(this.mode as Mode, n); break;
+      case 'arms': a.powers(arg as 'spells' | 'elements'); break;
+      case 'place': this.place = arg; this.lay(false); break;
+      case 'travel': a.feel('start'); a.map(this.place); return true;
+      case 'sky': a.sky(n); break;
+      case 'build': feel = a.build(arg) ? 'start' : 'no'; break;
+      case 'dragon': a.dragon(); break;
+      case 'rebuild': a.rebuild(); break;
+      case 'set': this.set = n; this.power = 0; this.lay(false); break;
+      case 'power': this.power = n; this.lay(false); break;
+      case 'hold': a.hold(this.set ? 'elements' : 'spells', Math.max(0, this.set - 1), this.power); break;
+      case 'topic': this.topic = arg as 'help'; this.lay(false); break;
+      case 'music': a.music(n); break;
+      case 'sound': a.sound(n); break;
+      case 'turn': a.turn(n === 1); break;
+      case 'buzz': a.buzz(n === 1); break;
+    }
+    a.feel(feel);
+    return true;
+  }
+
+  private choice() { if (this.state.fighting) this.lay(false); else this.settle(); }
+  /** Tells the game which boss, rival, mission or trial it is to be. */
+  private settle() {
+    const s = this.state, at: Partial<Record<MenuChoice, number>> = { story: s.mission, colossus: s.foe, duel: s.rival, trial: s.trial };
+    if (at[this.mode] !== undefined) this.actions.pick(this.mode, at[this.mode]!);
+  }
+
+  // ------------------------------------------------------------------ building blocks
+
+  private lay(fresh: boolean) {
+    this.list = [];
+    this.frame();
+    this[this.page]();
+    this.glass.lay(this.list, fresh);
+  }
+  private add(p: Pane) { this.list.push(p); }
+
+  /** Words that are read, not pressed. `x`, `top`: the corner. */
+  private text(id: string, x: number, top: number, w: number, h: number, key: string, paint: Pane['paint']) { this.add({ id, u: x + w / 2, v: top - h / 2, w, h, key, paint, lift: 0.012 }); }
+
+  /** A row of choices of which one is taken. */
+  private choose(id: string, x: number, top: number, w: number, h: number, items: { name: string; color?: string; on: boolean; off?: boolean }[], size = 23) {
+    const gap = 0.01, each = (w - gap * (items.length - 1)) / items.length;
+    items.forEach((it, i) => this.add({
+      id: `${id}:${i}`, u: x + each / 2 + i * (each + gap), v: top - h / 2, w: each, h, tap: true, on: it.on, off: it.off, fill: it.on ? ['#3a3a4c', 0.98] : CHIP, accent: it.color ?? AMBER, lift: 0.025, key: `${it.name}${it.on}`,
+      paint: (g, pw, ph) => word(g, it.name, pw / 2, ph / 2 + size * 0.35, { size, weight: it.on ? 600 : 500, color: it.on ? it.color ?? AMBER : '#cfd6e8', align: 'center', max: pw - 12 }),
+    }));
+  }
+  /** A small heading over a group of choices. */
+  private head(id: string, x: number, top: number, s: string, right = '', w = IN) {
+    this.text(`h-${id}`, x, top, w, 0.036, s + right, (g, pw) => { word(g, s, 0, 19, { size: 18, weight: 600, space: 2.5, color: '#8f9bbd', caps: true }); if (right) word(g, right, pw, 19, { size: 19, color: AMBER, align: 'right' }); });
+  }
+  /** The one thing to press on a page. */
+  private gold(id: string, name: string, v: number, h = 0.12, off = false) {
+    this.add({ id, u: RX, v: v + h / 2, w: IN, h, tap: true, off, fill: off ? CHIP : GOLD, accent: '#fff0c0', lift: 0.035, radius: 0.018, key: name + off,
+      paint: (g, w, ph) => word(g, name, w / 2, ph / 2 + 13, { size: 36, font: TITLE, weight: 400, space: 4, color: off ? PALE : '#241503', align: 'center', caps: true, max: w - 40 }) });
+  }
+  private plain(id: string, name: string, x: number, v: number, w: number, h: number, color = '#dfe6f6', off = false) {
+    this.add({ id, u: x + w / 2, v: v + h / 2, w, h, tap: true, off, fill: CHIP, accent: color, lift: 0.025, key: name + off, paint: (g, pw, ph) => word(g, name, pw / 2, ph / 2 + 8, { size: 23, weight: 600, color, align: 'center', max: pw - 16 }) });
+  }
+  /** The picture at the top of the right pane, with a name across its foot. */
+  private hero(art: string, over: string, name: string, color: string, h: number, icons?: (g: CanvasRenderingContext2D, w: number, h: number) => void, key = '') {
+    this.add({ id: 'hero', u: RX, v: TOP - 0.04 - h / 2, w: IN, h, art, shade: 0.95, fill: TILE, accent: color, lift: 0.02, key: `${over}|${name}|${key}`,
+      paint: (g, w, ph) => {
+        word(g, over, 22, ph - 66, { size: 19, weight: 600, space: 2.5, color, caps: true, max: w - 44 });
+        word(g, name, 22, ph - 22, { size: 42, font: TITLE, weight: 400, color: '#ffffff', max: w - 44 });
+        icons?.(g, w, ph);
+      } });
+    return TOP - 0.04 - h - 0.018;
+  }
+
+  /** The glass itself, the pages, and the way out. */
+  private frame() {
+    const s = this.state, pages = PAGES.filter((p) => !s.room || !['world', 'town', 'progress'].includes(p.id));
+    for (const [id, u, w] of [['left', LX, LW], ['mid', CX, CW], ['right', RX, RW]] as const) this.add({ id: `pane-${id}`, u, v: 0, w, h: TOP - BOT, fill: GLASS, radius: 0.026 });
+    this.text('logo', LX - 0.15, TOP - 0.03, 0.3, 0.19, '', (g, w) => {
+      g.save(); g.translate(w / 2, 54); g.strokeStyle = AMBER; g.lineWidth = 3; g.beginPath(); g.arc(0, 0, 40, 0, 7); g.stroke();
+      g.globalAlpha = 0.5; g.lineWidth = 1.5; g.beginPath(); g.arc(0, 0, 47, 0, 7); g.stroke(); g.globalAlpha = 1;
+      g.fillStyle = g.strokeStyle = AMBER; icon(g, 'fire', 24); g.restore();
+      word(g, 'Staffcraft', w / 2, 128, { size: 27, font: TITLE, weight: 400, space: 3, color: '#ffe9c4', align: 'center', caps: true, max: w });
+    });
+    const each = 0.108;
+    pages.forEach((p, i) => this.add({
+      id: `tab:${p.id}`, u: LX, v: TOP - 0.235 - each / 2 - i * (each + 0.008), w: 0.3, h: each, tap: true, on: this.page === p.id, fill: this.page === p.id ? ['#2b2f4a', 0.96] : ['#141d38', 0.7], lift: this.page === p.id ? 0.04 : 0.02, key: p.id + (this.page === p.id),
+      paint: (g, _w, h) => { const c = this.page === p.id ? AMBER : '#c6cfe6'; g.save(); g.translate(38, h / 2); g.fillStyle = g.strokeStyle = c; sign(g, p.id, 15); g.restore(); word(g, p.name, 72, h / 2 + 9, { size: 26, weight: this.page === p.id ? 600 : 500, color: c }); },
+    }));
+    this.plain('close', s.fighting ? 'Resume' : 'Back to the game', LX - 0.15, BOT + 0.03, 0.3, 0.085);
+    const p = PAGES.find((o) => o.id === this.page)!, total = s.stars.reduce((n, k) => n + (k ?? 0), 0);
+    this.text('title', CL, TOP - 0.03, 1.44, 0.135, `${this.page}${s.works.coins}${total}`, (g, w) => {
+      word(g, p.name, 0, 50, { size: 52, font: TITLE, weight: 400, space: 5, color: '#fff4dc', caps: true });
+      word(g, s.room && p.id === 'play' ? 'Two games for the room you are in' : p.note, 2, 82, { size: 22, color: PALE });
+      if (!s.room) {
+        const coins = num(s.works.coins);
+        const x = w - word(g, coins, w, 46, { size: 30, weight: 600, color: AMBER, align: 'right' }) - 20;
+        g.strokeStyle = AMBER; g.lineWidth = 3; g.beginPath(); g.arc(x, 36, 10, 0, 7); g.stroke(); g.fillStyle = AMBER; g.beginPath(); g.arc(x, 36, 4, 0, 7); g.fill();
+        const y = x - 44 - word(g, `${total} / ${MISSIONS.length * 3}`, x - 34, 46, { size: 30, weight: 600, color: AMBER, align: 'right' });
+        star(g, y - 6, 35, 14, AMBER);
+      }
+      rule(g, 0, 93, w, AMBER, false);
+    });
+  }
+
+  // ------------------------------------------------------------------ play
+
+  private artOf(c: MenuChoice) {
+    const s = this.state;
+    return c === 'story' ? `story-${Math.floor(s.mission / 3)}` : c === 'colossus' ? `boss-${s.foes[s.foe]?.id ?? 'colossus'}` : c === 'duel' ? `rival-${s.rivals[s.rival]?.id ?? 'duel'}` : c === 'trial' ? `trial-${TRIALS[s.trial].id}` : c;
+  }
+  private scoreOf(c: MenuChoice) {
+    const s = this.state;
+    return s.best[c === 'colossus' ? s.foes[s.foe]?.id : c === 'duel' ? s.rivals[s.rival]?.id : c === 'defend' ? 'town' : c] ?? 0;
+  }
+
+  private play() {
+    const s = this.state, gap = 0.022, top = TOP - 0.18, room = top - BOT - 0.04;
+    const tile = (c: MenuChoice, u: number, v: number, w: number, h: number, big = false) => {
+      const color = COLORS[c], best = this.scoreOf(c), chosen = c === this.mode;
+      const sub = c === 'story' ? `${AREAS[Math.floor(s.mission / 3)]}: ${MISSIONS[s.mission].name}` : c === 'colossus' ? s.foes[s.foe]?.name ?? '' : c === 'duel' ? s.rivals[s.rival]?.name ?? '' : c === 'trial' ? TRIALS[s.trial].name
+        : c === 'elements' ? 'Fire, water, earth, air' : c === 'free' ? 'Every spell, no enemies' : c === 'siege' ? 'How long can you last?' : c === 'defend' ? 'Eight waves' : EXTRA[c].blurb;
+      const k = this.size(big);
+      this.add({ id: `mode:${c}`, u, v, w, h, tap: true, on: chosen, art: this.artOf(c), shade: big ? 0.75 : 0.85, fill: TILE, accent: color, lift: chosen ? 0.045 : 0.03, radius: 0.018, key: `${sub}|${best}|${chosen}`,
+        paint: (g, pw, ph) => {
+          word(g, c === 'story' && s.open ? 'Continue the story' : nameOf(c), 20, ph - (big ? 56 : 48), { ...k, font: TITLE, weight: 400, color: '#ffffff', max: pw - 40 });
+          word(g, sub, 20, ph - 20, { size: big ? 25 : 21, color: chosen ? color : '#c4cce2', max: pw - 40 });
+          const tag = (wide: number) => { g.fillStyle = 'rgba(7,11,26,0.78)'; g.beginPath(); g.roundRect(pw - 12 - wide, 12, wide, 32, 16); g.fill(); };
+          if (best) { g.font = '600 21px Barlow, system-ui, sans-serif'; g.letterSpacing = '0px'; const wide = g.measureText(num(best)).width + 52; tag(wide); word(g, num(best), pw - 26, 35, { size: 21, weight: 600, color: AMBER, align: 'right' }); star(g, pw + 8 - wide, 27, 9, AMBER); }
+          if (c === 'trial') { tag(s.medals.length * 21 + 12); s.medals.forEach((m, i) => { g.fillStyle = m < 3 ? MEDALS[m].color : 'rgba(255,255,255,0.18)'; g.beginPath(); g.arc(pw - 29 - (s.medals.length - 1 - i) * 21, 28, 7, 0, 7); g.fill(); }); }
+        } });
+    };
+    if (s.room) {
+      const h = (room - gap) / 2;
+      (['haunt', 'table'] as const).forEach((c, i) => tile(c, CX, top - h / 2 - i * (h + gap), 1.44, h, true));
+    } else {
+      const w = (1.44 - gap * 2) / 3, h = (room - gap * 2) / 3;
+      TILES.forEach((c, i) => { const cell = i ? i + 1 : 0, col = cell % 3, row = Math.floor(cell / 3); tile(c, i ? CL + w / 2 + col * (w + gap) : CL + w + gap / 2, top - h / 2 - row * (h + gap), i ? w : w * 2 + gap, h, !i); });
+    }
+    this.details();
+  }
+  private size(big: boolean): Ink { return { size: big ? 46 : 33 }; }
+
+  /** Everything about the chosen way to play, and the button that starts it. */
+  private details() {
+    const s = this.state, c = this.mode, color = COLORS[c], best = this.scoreOf(c);
+    const place = REALMS.find((r) => r.id === (c === 'elements' ? s.where('free') : s.where(c, c === 'colossus' ? s.foe : c === 'duel' ? s.rival : undefined)))?.name ?? '';
+    const m = MISSIONS[s.mission], foe = s.foes[s.foe], rival = s.rivals[s.rival], t = TRIALS[s.trial];
+    const name = c === 'story' ? m.name : c === 'colossus' ? foe?.name ?? '' : c === 'duel' ? rival?.name ?? '' : c === 'trial' ? t.name : nameOf(c);
+    const over = c === 'story' ? `Chapter ${Math.floor(s.mission / 3) + 1}, part ${(s.mission % 3) + 1}` : s.room ? 'In your own room' : ['colossus', 'duel', 'trial'].includes(c) ? `${nameOf(c)}  ·  ${place}` : place;
+    const blurb = c === 'story' ? m.brief : c === 'colossus' ? foe?.blurb ?? '' : c === 'duel' ? rival?.blurb ?? '' : c === 'trial' ? s.trialNotes[s.trial] ?? t.blurb : LONG[c] ?? EXTRA[c]?.blurb ?? '';
+    const stars = s.stars[s.mission] ?? 0;
+    let y = this.hero(this.artOf(c), over, name, color, 0.3, (g, w) => {
+      if (c === 'story') for (let i = 0; i < 3; i++) star(g, w - 88 + i * 32, 32, 13, i < stars ? AMBER : 'rgba(255,255,255,0.25)');
+      else if (best) word(g, `Best  ${num(best)}`, w - 20, 38, { size: 22, weight: 600, color: AMBER, align: 'right' });
+    }, `${stars}${best}`);
+    this.text('blurb', RL, y, IN, 0.112, blurb, (g, w) => { lines(g, blurb, 2, 24, w - 4, 26, { size: 21, weight: 500, color: '#dde3f2' }); });
+    y -= 0.118;
+    const grid = (id: string, list: { name: string; sub?: string; art?: string; color: string; on: boolean; off?: boolean; mark?: string; stars?: number }[], cols: number, h: number) => {
+      const gap = 0.01, w = (IN - gap * (cols - 1)) / cols;
+      list.forEach((o, i) => this.add({ id: `${id}:${i}`, u: RL + w / 2 + (i % cols) * (w + gap), v: y - h / 2 - Math.floor(i / cols) * (h + gap), w, h, tap: true, on: o.on, off: o.off, art: o.art, shade: 0.8, fill: CHIP, accent: o.color, lift: o.on ? 0.035 : 0.025, radius: 0.012, key: JSON.stringify(o),
+        paint: (g, pw, ph) => {
+          const low = !!o.art || o.stars !== undefined;
+          word(g, o.name, pw / 2, low ? (o.art ? ph - 11 : ph / 2 + 1) : ph / 2 + 7, { size: o.stars !== undefined ? 24 : 18, weight: 600, color: o.on ? o.color : '#e4e9f6', align: 'center', max: pw - 10 });
+          if (o.stars !== undefined && !o.off) for (let k = 0; k < 3; k++) star(g, pw / 2 - 19 + k * 19, ph - 15, 7.5, k < o.stars ? AMBER : 'rgba(255,255,255,0.2)');
+          if (o.mark) { g.fillStyle = o.mark; g.beginPath(); g.arc(pw - 13, 13, 6, 0, 7); g.fill(); }
+        } }));
+      y -= Math.ceil(list.length / cols) * (h + gap) + 0.012;
+    };
+    if (c === 'story') grid('mission', MISSIONS.map((_, i) => ({ name: `${Math.floor(i / 3) + 1}-${(i % 3) + 1}`, color: AMBER, on: i === s.mission, off: i > s.open, stars: s.stars[i] ?? 0 })), 5, 0.078);
+    if (c === 'colossus') { this.head('foe', RL, y, 'Choose your enemy'); y -= 0.042; grid('boss', s.foes.map((f, i) => ({ name: f.name, art: `boss-${f.id}`, color: f.color, on: i === s.foe, mark: s.best[f.id] ? AMBER : undefined })), 4, 0.15); }
+    if (c === 'duel') { this.head('foe', RL, y, 'Choose your rival'); y -= 0.042; grid('rival', s.rivals.map((f, i) => ({ name: f.name.split(',')[0].replace('The ', ''), art: `rival-${f.id}`, color: f.color, on: i === s.rival, mark: s.best[f.id] ? AMBER : undefined })), 5, 0.15); }
+    if (c === 'trial') { this.head('foe', RL, y, 'Races and targets'); y -= 0.042; grid('trial', TRIALS.map((o, i) => ({ name: o.name, art: `trial-${o.id}`, color: COLORS.trial, on: i === s.trial, off: o.dragon && !s.tamed, mark: s.medals[i] < 3 ? MEDALS[s.medals[i]].color : undefined })), 3, 0.15); }
+    if (c === 'defend') { this.plain('goto:town', `Build up the town  ·  ${num(s.works.coins)} points`, RL, y - 0.085, IN, 0.085, COLORS.defend); y -= 0.105; }
+    if (c === 'free' || c === 'elements') {
+      this.plain('dragon', s.tamed ? 'Call the dragon' : 'The dragon: beat it first', RL, y - 0.085, IN, 0.085, '#c8b8ff', !s.tamed);
+      this.plain('rebuild', 'Put the village back together', RL, y - 0.182, IN, 0.085);
+    }
+    if (c === 'table' || c === 'haunt') { this.plain('rebuild', 'Put my room back together', RL, y - 0.085, IN, 0.085); y -= 0.105; }
+    // the lower part always stands in the same place, so that a hand learns it
+    let low = BOT + 0.165;
+    if (HARD.includes(c)) {
+      const at = s.difficulty[c] ?? 1;
+      this.choose('diff', RL, low + 0.078, IN, 0.078, DIFFICULTY.map((d, i) => ({ name: d.name, color: d.color, on: i === at })), 20);
+      this.head('diff', RL, low + 0.118, 'Difficulty', `score x${DIFFICULTY[at].score}`);
+      low += 0.128;
+    }
+    if (ARMED.includes(c) && c !== 'story') {
+      this.list.push(...this.arms(low + 0.07));
+      this.head('arms', RL, low + 0.11, 'Fight with');
+    }
+    this.gold('go', c === 'story' ? 'Begin' : c === 'colossus' || c === 'duel' ? 'Fight' : 'Start', BOT + 0.035);
+  }
+  private arms(top: number): Pane[] {
+    const w = (IN - 0.01) / 2;
+    return (['spells', 'elements'] as const).map((id, i) => {
+      const on = this.state.powers === id;
+      return { id: `arms:${id}`, u: RL + w / 2 + i * (w + 0.01), v: top - 0.035, w, h: 0.07, tap: true, on, fill: on ? ['#3a3a4c', 0.98] : CHIP, lift: 0.025, key: `${on}`, paint: (g, pw, ph) => word(g, id === 'spells' ? 'Spells' : 'The four elements', pw / 2, ph / 2 + 7, { size: 21, weight: on ? 600 : 500, color: on ? AMBER : '#cfd6e8', align: 'center' }) } satisfies Pane;
+    });
+  }
+
+  // ------------------------------------------------------------------ world
+
+  private world() {
+    const s = this.state, gap = 0.024, top = TOP - 0.18, w = (1.44 - gap) / 2, h = (top - BOT - 0.04 - gap) / 2;
+    REALMS.forEach((r, i) => this.add({ id: `place:${r.id}`, u: CL + w / 2 + (i % 2) * (w + gap), v: top - h / 2 - Math.floor(i / 2) * (h + gap), w, h, tap: true, on: this.place === r.id, art: `map-${r.id}`, shade: 0.6, fill: TILE, accent: r.color, lift: this.place === r.id ? 0.045 : 0.03, radius: 0.018, key: `${s.map === r.id}${this.place === r.id}`,
+      paint: (g, pw, ph) => {
+        word(g, r.name, 24, ph - 54, { size: 40, font: TITLE, weight: 400, color: '#ffffff', max: pw - 48 });
+        word(g, r.note, 24, ph - 22, { size: 22, color: this.place === r.id ? r.color : '#c4cce2', max: pw - 48 });
+        if (s.map === r.id) { g.fillStyle = 'rgba(8,12,28,0.75)'; g.beginPath(); g.roundRect(18, 18, 150, 36, 18); g.fill(); word(g, 'You are here', 93, 43, { size: 20, weight: 600, color: r.color, align: 'center' }); }
+      } }));
+    const r = REALMS.find((o) => o.id === this.place) ?? REALMS[0], sky = SKIES[s.sky], here = r.id === s.map;
+    let y = this.hero(`map-${r.id}`, r.note, r.name, r.color, 0.3);
+    this.head('sky', RL, y - 0.004, 'The sky'); y -= 0.048;
+    SKIES.forEach((o, i) => { const last = i === SKIES.length - 1, cw = (IN - 0.01) / 2; this.add({ id: `sky:${i}`, u: last ? RX : RL + cw / 2 + (i % 2) * (cw + 0.01), v: y - 0.04 - Math.floor(i / 2) * 0.09, w: last ? IN : cw, h: 0.08, tap: true, on: i === s.sky, fill: i === s.sky ? ['#3a3a4c', 0.98] : CHIP, accent: o.color, lift: 0.025, key: `${i === s.sky}`,
+      paint: (g, pw, ph) => word(g, o.name, pw / 2, ph / 2 + 8, { size: 22, weight: i === s.sky ? 600 : 500, color: i === s.sky ? o.color : '#cfd6e8', align: 'center' }) }); });
+    y -= 0.365;
+    this.text('blurb', RL, y, IN, 0.08, sky.note, (g, pw) => { lines(g, sky.note, pw / 2, 24, pw - 10, 27, { size: 21, weight: 500, color: '#dde3f2', align: 'center' }); });
+    this.gold('travel', here ? 'You are here' : s.fighting ? 'Go there next' : 'Travel', BOT + 0.035, 0.12, here);
+  }
+
+  // ------------------------------------------------------------------ powers
+
+  private powers() {
+    const s = this.state, sets: Group[] = [WIZARD.groups[0], ...ELEMENTS.groups], group = sets[this.set], top = TOP - 0.18;
+    this.choose('set', CL, top, 1.44, 0.085, sets.map((o, i) => ({ name: o.name, color: o.color, on: i === this.set })), 25);
+    const cols = 4, gap = 0.018, w = (1.44 - gap * (cols - 1)) / cols, h = (top - 0.105 - BOT - 0.04 - gap * 2) / 3;
+    group.items.forEach((it, i) => this.add({ id: `power:${i}`, u: CL + w / 2 + (i % cols) * (w + gap), v: top - 0.105 - h / 2 - Math.floor(i / cols) * (h + gap), w, h, tap: true, on: i === this.power, fill: TILE, accent: it.color, lift: i === this.power ? 0.045 : 0.03, radius: 0.018, key: `${it.name}${i === this.power}`,
+      paint: (g, pw, ph) => { emblem(g, pw / 2, ph / 2 - 20, 50, it.color, Wheel.iconOf(it)); word(g, it.name, pw / 2, ph - 20, { size: 23, weight: 600, color: i === this.power ? it.color : '#e4e9f6', align: 'center', max: pw - 14 }); } }));
+    const it = group.items[this.power] ?? group.items[0];
+    this.add({ id: 'hero', u: RX, v: TOP - 0.04 - 0.19, w: IN, h: 0.38, fill: TILE, accent: it.color, lift: 0.02, key: it.name + group.name,
+      paint: (g, pw, ph) => {
+        const f = g.createRadialGradient(pw / 2, 96, 10, pw / 2, 96, 210); f.addColorStop(0, `${it.color}66`); f.addColorStop(1, `${it.color}00`);
+        g.fillStyle = f; g.fillRect(0, 0, pw, ph);
+        emblem(g, pw / 2, 100, 76, it.color, Wheel.iconOf(it));
+        word(g, group.name, pw / 2, ph - 58, { size: 19, weight: 600, space: 2.5, color: it.color, align: 'center', caps: true });
+        word(g, it.name, pw / 2, ph - 18, { size: 40, font: TITLE, weight: 400, color: '#ffffff', align: 'center', max: pw - 30 });
+      } });
+    const y = TOP - 0.44;
+    this.text('blurb', RL, y, IN, 0.26, it.name + it.hint, (g, pw) => { const e = lines(g, it.hint, 2, 28, pw - 4, 29, { size: 23, weight: 500, color: '#e6ebf7' }); lines(g, group.items.length > 1 && this.set ? group.hint : 'Close your left fist, or hold X, to change powers at any time.', 2, e + 12, pw - 4, 26, { size: 20, weight: 500, color: PALE }); });
+    this.list.push(...this.arms(BOT + 0.255));
+    this.head('arms', RL, BOT + 0.297, 'In battles, fight with');
+    const mine = (s.powers === 'elements') === this.set > 0;
+    this.gold('hold', s.fighting && !mine ? 'Not in this fight' : 'Hold this power', BOT + 0.035, 0.12, s.fighting && !mine);
+  }
+
+  // ------------------------------------------------------------------ town
+
+  private town() {
+    const s = this.state, { coins, rows } = s.works, gap = 0.022, top = TOP - 0.18, w = (1.44 - gap) / 2, h = (top - BOT - 0.04 - gap * 2) / 3;
+    rows.forEach((o, i) => {
+      const done = o.level >= o.max, can = !done && o.cost <= coins;
+      this.add({ id: `build:${o.id}`, u: CL + w / 2 + (i % 2) * (w + gap), v: top - h / 2 - Math.floor(i / 2) * (h + gap), w, h, tap: true, on: done, fill: TILE, accent: o.color, lift: 0.03, radius: 0.018, key: `${o.level}${can}`,
+        paint: (g, pw, ph) => {
+          word(g, o.name, 24, 48, { size: 34, font: TITLE, weight: 400, color: o.color });
+          for (let k = 0; k < o.max; k++) { g.fillStyle = k < o.level ? o.color : 'rgba(255,255,255,0.14)'; g.beginPath(); g.roundRect(pw - 24 - (o.max - k) * 42, 30, 34, 10, 5); g.fill(); }
+          lines(g, o.note, 24, 84, pw - 48, 26, { size: 21, weight: 500, color: '#dde3f2' });
+          g.fillStyle = can ? AMBER : 'rgba(255,255,255,0.08)'; g.beginPath(); g.roundRect(24, ph - 58, done ? 110 : 190, 40, 20); g.fill();
+          word(g, done ? 'Built' : can ? `Build  ·  ${num(o.cost)}` : `Costs ${num(o.cost)}`, 24 + (done ? 55 : 95), ph - 31, { size: 21, weight: 600, color: can ? '#241503' : done ? o.color : PALE, align: 'center' });
+        } });
+    });
+    const y = this.hero('defend', 'Save the Village', 'The town', COLORS.defend, 0.36);
+    const built = rows.reduce((n, o) => n + o.level, 0), all = rows.reduce((n, o) => n + o.max, 0);
+    this.text('blurb', RL, y, IN, 0.36, `${coins}${built}`, (g, w0) => {
+      word(g, num(coins), 2, 58, { size: 58, font: TITLE, weight: 400, color: AMBER });
+      word(g, 'points to spend', 4, 86, { size: 21, color: PALE });
+      word(g, `${built} of ${all} built`, w0, 58, { size: 23, weight: 600, align: 'right' });
+      g.fillStyle = 'rgba(255,255,255,0.12)'; g.beginPath(); g.roundRect(w0 - 190, 74, 190, 8, 4); g.fill();
+      g.fillStyle = COLORS.defend; g.beginPath(); g.roundRect(w0 - 190, 74, (190 * built) / Math.max(1, all), 8, 4); g.fill();
+      lines(g, 'Every wave you beat pays you the health the town has left. What you build stays, is mended between battles, and fights for the town whenever it is attacked.', 2, 128, w0 - 4, 28, { size: 22, weight: 500, color: '#dde3f2' });
+    });
+    if (s.fighting) this.gold('resume', 'Ready for the next wave', BOT + 0.035);
+    else this.gold('go:defend', 'Defend the town', BOT + 0.035);
+  }
+
+  // ------------------------------------------------------------------ progress
+
+  private progress() {
+    const s = this.state, top = TOP - 0.18, gap = 0.022, h1 = 0.36, h2 = top - BOT - 0.04 - h1 - gap, w2 = (1.44 - gap) / 2;
+    this.add({ id: 'saga', u: CX, v: top - h1 / 2, w: 1.44, h: h1, fill: TILE, lift: 0.02, radius: 0.018, key: `${s.stars}${s.open}`,
+      paint: (g, w) => {
+        word(g, 'The story of Emberfall', 26, 42, { size: 30, font: TITLE, weight: 400, color: AMBER });
+        AREAS.forEach((name, a) => {
+          const x = 26 + a * ((w - 52) / 5), known = s.open >= a * 3;
+          word(g, name, x, 86, { size: 21, weight: 600, color: known ? '#ffffff' : '#66708c', max: 180 });
+          for (let i = 0; i < 3; i++) {
+            const m = a * 3 + i, on = s.open >= m, yy = 116 + i * 52;
+            word(g, on ? MISSIONS[m].name : 'Not yet', x, yy, { size: 19, color: on ? '#dde3f2' : '#59637e', max: 184 });
+            for (let k = 0; k < 3; k++) star(g, x + 8 + k * 20, yy + 16, 8, k < (s.stars[m] ?? 0) ? AMBER : 'rgba(255,255,255,0.16)');
+          }
+        });
+      } });
+    const rows: [string, number, string][] = [['Golem Siege', s.best.siege, COLORS.siege], ['Save the Village', s.best.town, COLORS.defend], ...s.foes.map((f): [string, number, string] => [f.name, s.best[f.id], f.color]), ...s.rivals.map((f): [string, number, string] => [f.name, s.best[f.id], f.color])];
+    this.add({ id: 'bests', u: CL + w2 / 2, v: BOT + 0.04 + h2 / 2, w: w2, h: h2, fill: TILE, lift: 0.02, radius: 0.018, key: JSON.stringify(rows),
+      paint: (g, w, h) => { word(g, 'Best scores', 24, 40, { size: 28, font: TITLE, weight: 400, color: AMBER }); const step = (h - 62) / rows.length; rows.forEach(([name, n, color], i) => { const yy = 74 + i * step; word(g, name, 24, yy, { size: 20, color: n ? color : '#76809c' }); word(g, n ? num(n) : 'No score yet', w - 24, yy, { size: 20, weight: n ? 600 : 400, color: n ? '#ffffff' : '#59637e', align: 'right' }); }); } });
+    this.add({ id: 'medals', u: CL + w2 + gap + w2 / 2, v: BOT + 0.04 + h2 / 2, w: w2, h: h2, fill: TILE, lift: 0.02, radius: 0.018, key: `${s.medals}${s.trialNotes}`,
+      paint: (g, w, h) => { word(g, 'Trials', 24, 40, { size: 28, font: TITLE, weight: 400, color: AMBER }); const step = (h - 66) / TRIALS.length; TRIALS.forEach((t, i) => { const yy = 80 + i * step, m = MEDALS[s.medals[i]]; g.fillStyle = m?.color ?? 'rgba(255,255,255,0.12)'; g.beginPath(); g.arc(44, yy + 4, 15, 0, 7); g.fill(); g.strokeStyle = m ? 'rgba(255,255,255,0.7)' : 'rgba(255,255,255,0.2)'; g.lineWidth = 2; g.beginPath(); g.arc(44, yy + 4, 10, 0, 7); g.stroke();
+        word(g, t.name, 74, yy, { size: 21, weight: 600 }); word(g, s.trialNotes[i] ?? '', 74, yy + 25, { size: 18, weight: 500, color: PALE, max: w - 96 }); }); } });
+    const total = s.stars.reduce((n, k) => n + (k ?? 0), 0), beaten = [...s.foes, ...s.rivals].filter((f) => s.best[f.id]).length, built = s.works.rows.reduce((n, o) => n + o.level, 0);
+    const worth = total + s.medals.reduce((n, m) => n + (3 - m), 0) + beaten * 2 + Math.floor(built / 2);
+    const at = RANKS.filter(([n]) => worth >= n).length - 1, next = RANKS[at + 1];
+    let y = this.hero('progress', 'Your rank', RANKS[at][1], AMBER, 0.4);
+    this.text('blurb', RL, y, IN, 0.36, `${worth}`, (g, w) => {
+      const k = next ? (worth - RANKS[at][0]) / (next[0] - RANKS[at][0]) : 1;
+      g.fillStyle = 'rgba(255,255,255,0.12)'; g.beginPath(); g.roundRect(0, 16, w, 12, 6); g.fill();
+      g.fillStyle = AMBER; g.beginPath(); g.roundRect(0, 16, Math.max(12, w * k), 12, 6); g.fill();
+      word(g, next ? `${next[0] - worth} more to ${next[1]}` : 'There is nobody above you', 0, 58, { size: 21, color: PALE });
+      ([['Stars', `${total} of ${MISSIONS.length * 3}`], ['Medals', `${s.medals.filter((m) => m < 3).length} of ${TRIALS.length}`], ['Bosses and rivals beaten', `${beaten} of ${s.foes.length + s.rivals.length}`], ['The town', `${built} built`]] as const).forEach(([a, b], i) => { word(g, a, 0, 108 + i * 36, { size: 22, color: '#d5dcec' }); word(g, b, w, 108 + i * 36, { size: 22, weight: 600, align: 'right' }); });
+    });
+    this.gold('dragon', s.tamed ? 'Call the dragon' : 'Tame the Storm Dragon', BOT + 0.035, 0.12, !s.tamed);
+  }
+
+  // ------------------------------------------------------------------ guide
+
+  private guide() {
+    const top = TOP - 0.18, h = top - BOT - 0.04, hands = this.usingHands;
+    this.add({ id: `guide-${this.topic}`, u: CX, v: top - h / 2, w: 1.44, h, fill: ['#10182f', 0.7], lift: 0.015, radius: 0.018, key: `${hands}`,
+      paint: (g, w, ph) => {
+        if (this.topic !== 'help') {
+          const rows = this.topic === 'moves' ? MOVES : FIGHT, step = (ph - 24) / rows.length;
+          rows.forEach(([name, color, text], i) => { const y = 16 + i * step; if (i) { g.fillStyle = 'rgba(255,255,255,0.07)'; g.fillRect(24, y, w - 48, 1.5); } word(g, name, 28, y + step / 2 + 9, { size: 28, font: TITLE, weight: 400, color, max: 250 }); set2(g, text, 300, y + step / 2, w - 330); });
+          return;
+        }
+        const cw = (w - 210) / 2, step = (ph - 70) / CONTROLS.length;
+        ['Bare hands', 'Controllers'].forEach((s, i) => { const mine = (i === 0) === hands; if (mine) { g.fillStyle = 'rgba(255,207,122,0.08)'; g.beginPath(); g.roundRect(180 + i * (cw + 10), 8, cw, ph - 16, 14); g.fill(); g.strokeStyle = 'rgba(255,207,122,0.55)'; g.lineWidth = 2; g.stroke(); } word(g, mine ? `${s}  ·  you, now` : s, 180 + i * (cw + 10) + cw / 2, 42, { size: 21, weight: 600, space: 2, color: mine ? AMBER : PALE, align: 'center', caps: true }); });
+        CONTROLS.forEach((r, i) => { const y = 60 + i * step; word(g, r[0], 24, y + step / 2 + 9, { size: 28, font: TITLE, weight: 400, color: AMBER }); set2(g, r[1], 196, y + step / 2, cw - 30, 19); set2(g, r[2], 206 + cw, y + step / 2, cw - 30, 19); });
+      } });
+    const y = this.hero('guide', 'How to play', 'The craft', AMBER, 0.42) - 0.01;
+    ([['help', 'Controls'], ['moves', 'What your body can do'], ['fight', 'Winning fights']] as const).forEach(([id, name], i) => { const on = this.topic === id; this.add({ id: `topic:${id}`, u: RX, v: y - 0.06 - i * 0.132, w: IN, h: 0.12, tap: true, on, fill: on ? ['#3a3a4c', 0.98] : CHIP, lift: on ? 0.035 : 0.025, key: `${on}`, paint: (g, _w, ph) => word(g, name, 28, ph / 2 + 10, { size: 28, font: TITLE, weight: 400, color: on ? AMBER : '#e4e9f6' }) }); });
+    this.text('blurb', RL, y - 0.41, IN, 0.14, '', (g, w) => { lines(g, 'The wheel in your left fist always has the menu at the bottom. Opening it stops the fight.', 2, 28, w - 4, 28, { size: 21, weight: 500, color: PALE }); });
+  }
+
+  // ------------------------------------------------------------------ settings
+
+  private settings() {
+    const s = this.state, top = TOP - 0.18, step = 0.178, loud = ['Off', 'Soft', 'Full'];
+    const row = (i: number, id: string, name: string, note: string, items: string[], at: number) => {
+      const y = top - i * step;
+      this.add({ id: `row-${id}`, u: CX, v: y - 0.08, w: 1.44, h: 0.16, fill: ['#141d38', 0.75], lift: 0.015, radius: 0.018, key: '', paint: (g) => { word(g, name, 28, 50, { size: 30, font: TITLE, weight: 400 }); word(g, note, 28, 82, { size: 20, color: PALE }); } });
+      this.choose(id, CX + 0.06, y - 0.035, 0.63, 0.09, items.map((name2, k) => ({ name: name2, on: k === at })), 23);
+    };
+    row(0, 'music', 'Music', 'It grows with the fight', loud, s.music);
+    row(1, 'sound', 'Sound effects', 'Everything but the music', loud, s.sound);
+    row(2, 'turn', 'Turning', 'With the right stick', ['Smooth', 'In steps'], s.snap ? 1 : 0);
+    row(3, 'buzz', 'Vibration', 'What controllers let you feel', ['Off', 'On'], s.buzz ? 1 : 0);
+    this.add({ id: 'row-arms', u: CX, v: top - 4 * step - 0.08, w: 1.44, h: 0.16, fill: ['#141d38', 0.75], lift: 0.015, radius: 0.018, key: '', paint: (g) => { word(g, 'Powers', 28, 50, { size: 30, font: TITLE, weight: 400 }); word(g, 'What you bring to a battle', 28, 82, { size: 20, color: PALE }); } });
+    (['spells', 'elements'] as const).forEach((id, i) => { const on = s.powers === id; this.add({ id: `arms:${id}`, u: CX + 0.06 + 0.155 + i * 0.32, v: top - 4 * step - 0.08, w: 0.31, h: 0.09, tap: true, on, fill: on ? ['#3a3a4c', 0.98] : CHIP, lift: 0.025, key: `${on}`, paint: (g, w, h) => word(g, id === 'spells' ? 'Spells' : 'Elements', w / 2, h / 2 + 8, { size: 23, weight: on ? 600 : 500, color: on ? AMBER : '#cfd6e8', align: 'center' }) }); });
+    const y = this.hero(s.room ? 'table' : 'map-emberfall', s.room ? 'Your own room' : 'The valley of Emberfall', 'Staffcraft', AMBER, 0.42);
+    this.text('blurb', RL, y, IN, 0.36, '', (g, w) => { const e = lines(g, 'Everything here is kept on this headset, along with your stars, medals and scores.', 2, 30, w - 4, 29, { size: 22, weight: 500, color: '#dde3f2' }); lines(g, 'Broken something you wanted to keep? The button below puts every stone back where it was.', 2, e + 14, w - 4, 29, { size: 22, weight: 500, color: PALE }); });
+    this.gold('rebuild', s.room ? 'Restore my room' : 'Rebuild the village', BOT + 0.035);
+  }
+}
+
+/** Two or three lines set around the middle of a row. */
+function set2(g: CanvasRenderingContext2D, s: string, x: number, mid: number, w: number, size = 21) {
+  g.font = `400 ${size}px Barlow, system-ui, sans-serif`; g.letterSpacing = '0px';
+  let n = 1, line = '';
+  for (const one of s.split(' ')) { const t = line ? `${line} ${one}` : one; if (line && g.measureText(t).width > w) { n++; line = one; } else line = t; }
+  lines(g, s, x, mid - ((n - 1) * size * 1.22) / 2 + size * 0.35, w, size * 1.22, { size, weight: 400, color: '#e0e5f2' });
+}
+
+/** A power's round token, as on the wheel. */
+function emblem(g: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, key: string) {
+  g.save(); g.translate(x, y);
+  const f = g.createRadialGradient(0, -r * 0.4, r * 0.1, 0, 0, r);
+  f.addColorStop(0, `${color}88`); f.addColorStop(0.75, `${color}2a`); f.addColorStop(1, 'rgba(6,9,20,0.9)');
+  g.fillStyle = '#0a1020'; g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill();
+  g.fillStyle = f; g.fill(); g.strokeStyle = color; g.lineWidth = r * 0.055; g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 1.5; g.beginPath(); g.arc(0, 0, r * 0.87, -2.6, -0.5); g.stroke();
+  g.shadowColor = color; g.shadowBlur = r * 0.3; g.fillStyle = g.strokeStyle = '#ffffff';
+  icon(g, key, r * 0.5);
+  g.restore();
+}
+
+/** The signs beside the names of the pages, drawn around (0,0). */
+function sign(g: CanvasRenderingContext2D, page: Page, r: number) {
+  g.lineWidth = r * 0.17; g.lineCap = g.lineJoin = 'round';
+  const path = (...p: number[]) => { g.beginPath(); for (let i = 0; i < p.length; i += 2) g.lineTo(p[i] * r, p[i + 1] * r); };
+  const ring = (x: number, y: number, q: number) => { g.beginPath(); g.arc(x * r, y * r, q * r, 0, 7); g.stroke(); };
+  switch (page) {
+    case 'play': path(-0.6, -0.9, 0.95, 0, -0.6, 0.9); g.closePath(); g.stroke(); break;
+    case 'world': ring(0, 0, 0.95); g.beginPath(); g.ellipse(0, 0, r * 0.42, r * 0.95, 0, 0, 7); g.stroke(); path(-0.95, 0, 0.95, 0); g.stroke(); break;
+    case 'powers': icon(g, 'fire', r); break;
+    case 'town': path(-0.9, 0.9, -0.9, -0.1, 0, -0.9, 0.9, -0.1, 0.9, 0.9); g.closePath(); g.stroke(); path(-0.25, 0.9, -0.25, 0.25, 0.25, 0.25, 0.25, 0.9); g.stroke(); break;
+    case 'progress': g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, q = i % 2 ? r * 0.44 : r; g.lineTo(Math.cos(a) * q, Math.sin(a) * q); } g.closePath(); g.stroke(); break;
+    case 'guide': path(0, -0.6, 0, 0.8); g.stroke(); path(0, -0.6, -0.95, -0.8, -0.95, 0.6, 0, 0.8, 0.95, 0.6, 0.95, -0.8, 0, -0.6); g.stroke(); break;
+    case 'settings': ring(0, 0, 0.38); for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283; path(Math.cos(a) * 0.68, Math.sin(a) * 0.68, Math.cos(a) * 0.98, Math.sin(a) * 0.98); g.stroke(); } ring(0, 0, 0.68); break;
+  }
+}

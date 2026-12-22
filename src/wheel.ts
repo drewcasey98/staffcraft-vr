@@ -38,7 +38,7 @@ function shade(hex: string, k: number) {
 }
 
 /** A white pictogram for a kind of power, drawn around (0,0) to fit a circle of radius `r`. */
-function icon(g: CanvasRenderingContext2D, key: string, r: number) {
+export function icon(g: CanvasRenderingContext2D, key: string, r: number) {
   const line = (...p: number[]) => { g.beginPath(); g.moveTo(p[0] * r, p[1] * r); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i] * r, p[i + 1] * r); g.stroke(); };
   const poly = (...p: number[]) => { g.beginPath(); g.moveTo(p[0] * r, p[1] * r); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i] * r, p[i + 1] * r); g.closePath(); g.fill(); };
   const circle = (x: number, y: number, rad: number, fill = true) => { g.beginPath(); g.arc(x * r, y * r, rad * r, 0, Math.PI * 2); if (fill) g.fill(); else g.stroke(); };
@@ -250,7 +250,7 @@ export class Wheel {
     this.shown = -1;
   }
 
-  private static iconOf(a: Ability) { return a.move ? a.move.kind : a.glyph; }
+  static iconOf(a: Ability) { return a.move ? a.move.kind : a.glyph; }
 
   private angleOf(i: number, n: number) { return -(n * STEP) / 2 + STEP * (i + 0.5); }
 

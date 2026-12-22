@@ -1,3 +1,7 @@
+import '@fontsource/marcellus/latin-400.css';
+import '@fontsource/barlow/latin-400.css';
+import '@fontsource/barlow/latin-500.css';
+import '@fontsource/barlow/latin-600.css';
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { buildAtlas } from './atlas';
@@ -30,9 +34,10 @@ import './masters';
 import './imps';
 import { Boons } from './boons';
 import { Villagers } from './villagers';
-import { Game, TOWN_HP, type Mode } from './game';
+import { BOSSES, Game, RIVALS, TOWN_HP, type Mode } from './game';
 import { Music } from './music';
-import { type MenuChoice, UI } from './ui';
+import { UI } from './ui';
+import type { MenuChoice } from './menu';
 import { Hud } from './hud';
 import { XRInput } from './xrInput';
 import { Ring } from './ring';
@@ -134,6 +139,11 @@ async function start() {
   const guide = new AimGuide(scene, physics, fx.segs);
   const locomotion = new Locomotion(player, camera, physics, (x, z) => terrain.height(x, z), () => fx.sfx.jump(),
     (x, y, z) => Math.max(terrain.frozen(x, z) * (y - terrain.height(x, z) < 0.4 ? 1 : 0), bending.ride.icy(x, y, z) ? 1 : 0));
+  try {
+    locomotion.snapTurn = localStorage.getItem('staffcraft.turn') === '1';
+    const v = Number(localStorage.getItem('staffcraft.sound') ?? 2);
+    if (v === 0 || v === 1) fx.sfx.volume = v;
+  } catch { /* private browsing */ }
   const bending = new Bending(stage, locomotion);
   const titan = new Titan(stage, player, locomotion);
   const mount = new Mount(stage, locomotion);
@@ -321,13 +331,20 @@ async function start() {
   };
 
   const ear = new THREE.Vector3(), earFwd = new THREE.Vector3(), earUp = new THREE.Vector3(), earTurn = new THREE.Quaternion();
-  const pushMenu = () => ui.setState({ best: game.best, difficulty: game.difficulty, powers: battlePowers === 'elements' ? 'Elements' : 'Spells', room: roomMode, picks: {
-    colossus: { chip: game.foe.name, note: game.foe.blurb, color: game.foe.color, best: game.best[game.foe.id] },
-    duel: { chip: game.rival.name, note: game.rival.blurb, color: game.rival.color, best: game.best[game.rival.id] },
-    story: { chip: `${game.story.label}  ${game.story.mission.name}`, note: game.missionNote, color: '#ffd98a' },
-    trial: { chip: game.trials.trial.name, note: game.trials.note, color: '#8fe0ff' },
-    defend: { chip: `Build: ${game.works.coins} points`, note: 'Eight waves. What stands is your score', color: '#7ae0c0', best: game.best.town },
-  }, works: { coins: game.works.coins, rows: game.works.rows }, fighting: game.playing, sky: SKIES[weather.pick], map: { name: realm(map).name, note: realm(map).note, color: realm(map).color }, music: music.label });
+  /** Is a touch on the controllers wanted? */
+  let buzz = true;
+  try { buzz = localStorage.getItem('staffcraft.buzz') !== '0'; } catch { /* private browsing */ }
+  const pushMenu = () => {
+    const here = realm(map).fights;
+    ui.setState({
+      room: roomMode, fighting: game.playing, best: game.best, difficulty: game.difficulty, powers: battlePowers,
+      foes: BOSSES.map((b) => ({ ...b, ...here[b.id] })), foe: game.pick, rivals: RIVALS.map((r) => ({ ...r, ...here[r.id] })), rival: game.rivalPick,
+      mission: game.story.index, open: game.saga.open, stars: game.saga.stars, trial: game.trials.index, medals: game.trials.medals, trialNotes: game.trials.notes,
+      works: { coins: game.works.coins, rows: game.works.rows }, map, sky: weather.pick, tamed: mount.tamed,
+      where: (mode, index) => (roomMode || game.homeOnly(mode, realm(map), index, index) ? 'emberfall' : map),
+      music: music.volume, sound: fx.sfx.volume, snap: locomotion.snapTurn, buzz,
+    });
+  };
   let roomMode = false;
   /** What to start once the room has been read again. */
   let roomNext: MenuChoice | null = null;
@@ -357,28 +374,37 @@ async function start() {
         if (mapFor(choice) !== land.now.id) journeyTo(() => game.start(choice)); else game.start(choice);
       }
     },
-    map: () => {
-      map = REALMS[(REALMS.findIndex((r) => r.id === map) + 1) % REALMS.length].id;
+    map: (id) => {
+      map = realm(id).id;
       try { localStorage.setItem('staffcraft.map', map); } catch { /* private browsing */ }
       // straight there, unless a fight is on: then it is for the next one
-      if (!game.playing) journeyTo(() => { const { name, arrive, color } = realm(map); game.start('free'); ui.say(name, arrive, color, 3.2); pushMenu(); if (ui.open) ui.show(); }, 1);
-      pushMenu();
+      if (game.playing) { pushMenu(); return; }
+      ui.hide();
+      journeyTo(() => { const { name, arrive, color } = realm(map); game.start('free'); ui.say(name, arrive, color, 3.2); });
     },
     rebuild: () => { rebuild(); ui.hide(); },
-    toggleTurn: () => (locomotion.snapTurn = !locomotion.snapTurn),
-    pick: (row) => { if (row === 'colossus') game.cycleBoss(); else if (row === 'duel') game.cycleRival(); else if (row === 'story') game.cycleMission(); else if (row === 'trial') game.trials.cycle(mount.tamed); pushMenu(); },
+    turn: (snap) => { locomotion.snapTurn = snap; try { localStorage.setItem('staffcraft.turn', snap ? '1' : '0'); } catch { /* private browsing */ } pushMenu(); },
+    buzz: (on) => { buzz = on; try { localStorage.setItem('staffcraft.buzz', on ? '1' : '0'); } catch { /* private browsing */ } pushMenu(); },
+    pick: (row, index) => { game.choose(row, index); pushMenu(); },
     dragon: () => callDragon(),
     build: (id) => { const ok = game.works.buy(id); if (ok) pushMenu(); return ok; },
-    sky: () => { weather.cycle(); try { localStorage.setItem('staffcraft.sky', SKIES[weather.pick].id); } catch { /* private browsing */ } pushMenu(); },
-    music: () => { music.cycle(); pushMenu(); },
-    difficulty: (mode) => { game.cycleDifficulty(mode); pushMenu(); },
-    powers: () => {
-      battlePowers = battlePowers === 'elements' ? 'spells' : 'elements';
+    sky: (index) => { weather.take(index); try { localStorage.setItem('staffcraft.sky', SKIES[index].id); } catch { /* private browsing */ } pushMenu(); },
+    music: (level) => { music.setVolume(level); pushMenu(); },
+    sound: (level) => { fx.sfx.setVolume(level); pushMenu(); },
+    difficulty: (mode, level) => { game.setDifficulty(mode, level); pushMenu(); },
+    powers: (which) => {
+      battlePowers = which;
       try { localStorage.setItem('staffcraft.powers', battlePowers); } catch { /* private browsing */ }
       setLoadout(battlePowers === 'elements' ? ELEMENTS : WIZARD, false);
       pushMenu();
     },
+    hold: (set, group, item) => { setLoadout(set === 'elements' ? ELEMENTS : WIZARD, false); ui.hide(); equip(group, item); },
     close: () => ui.hide(),
+    feel: (what) => {
+      const s = fx.sfx;
+      ({ over: () => s.menuOver(), press: () => s.menuPress(), page: () => s.menuPage(), open: () => s.menuOpen(), close: () => s.menuClose(), start: () => s.menuStart(), no: () => s.menuNo() })[what]();
+      if (what === 'over') xr.haptic(0.15, 8); else if (what !== 'open' && what !== 'close') xr.haptic(what === 'start' ? 0.8 : 0.45, what === 'start' ? 90 : 25);
+    },
   });
   horde.onFirestorm = (at) => bending.firestorm(at);
   const folk = new Villagers(stage, village.buildings);
@@ -393,7 +419,7 @@ async function start() {
     dragon: () => { mount.reset(); mount.call(); },
     table: () => { if (!table.on) { room.clear(); horde.den = null; table.begin(camera.position, camera.rotation.reorder('YXZ').y); } },
     fell: (kind) => { if (kind === 'dragon' && mount.tame()) stage.after(3.5, () => ui.say('The dragon is yours', 'Hold your right arm straight up to call it', '#c8b8ff', 5)); },
-    build: () => { casting.end(); pushMenu(); ui.show('works'); },
+    build: () => { casting.end(); pushMenu(); ui.show('town'); },
     guard: () => Math.max(bending.guard, titan.active ? 0.65 : 0),
   }, folk, village.buildings);
   locomotion.onHopOff = () => { bending.ride.drop(); mount.dismiss(); };
@@ -409,13 +435,12 @@ async function start() {
   const toggleMenu = () => {
     if (ui.open) ui.hide();
     else { casting.end(); pushMenu(); ui.show(); }
-    fx.sfx.click();
   };
 
   // --- VR input
   boons.onPick = (b) => { game.picked(b); };
   const xr = new XRInput(renderer, player, scene, camera, {
-    castBegin: (aim) => { if (ui.open) { if (ui.click()) fx.sfx.click(); } else if (!boons.click()) casting.begin(aim); },
+    castBegin: (aim) => { if (ui.open) { ui.click(); } else if (!boons.click()) casting.begin(aim); },
     castEnd: () => casting.end(),
     palmPush: (aim) => { if (!ui.open && loadout === WIZARD && !bending.canShove(aim.dir)) spells.palmPush(aim); },
     cycleSpell: (step) => { cycle(step); xr.haptic(0.3, 30); },
@@ -424,6 +449,7 @@ async function start() {
     groundY: (x, z) => terrain.height(x, z),
   });
   stage.onHaptic = (s, ms) => xr.haptic(s, ms);
+  xr.feels = () => buzz;
 
   const ring = new Ring({
     select: (i) => { if (i !== ii) { equip(gi, i); xr.haptic(0.5, 40); xr.haptic(0.5, 40, 'left'); } },
@@ -454,6 +480,8 @@ async function start() {
 
   // --- Enter VR
   const xrSystem = navigator.xr;
+  const plainButton = (ok: boolean) => document.body.classList.toggle('flat', !ok);
+  if (xrSystem) xrSystem.isSessionSupported(ROOM_PAGE ? 'immersive-ar' : 'immersive-vr').then(plainButton).catch(() => plainButton(false)); else plainButton(false);
   if (ROOM_PAGE) {
     document.body.classList.add('room');
     // --- Mixed reality: the camera view of the real room, with the game drawn into it
@@ -588,7 +616,7 @@ async function start() {
   };
   document.addEventListener('mousedown', (e) => {
     if (!desktopActive || e.button !== 0) return;
-    if (ui.open) { if (ui.click()) fx.sfx.click(); } else if (!boons.click()) casting.begin(desktopAim());
+    if (ui.open) { ui.click(); } else if (!boons.click()) casting.begin(desktopAim());
   });
   document.addEventListener('mouseup', (e) => { if (desktopActive && e.button === 0) casting.end(); });
   document.addEventListener('wheel', (e) => { if (desktopActive) equip(gi, ii + Math.sign(e.deltaY), 'power', Math.sign(e.deltaY)); });
@@ -778,9 +806,8 @@ async function start() {
     boons.point(ui.open ? null : aim);
     boons.update(realDt, worldDt);
     if (ui.open) {
-      ui.point(aim);
+      ui.point(aim, inVR);
       guide.hide();
-      if (aim && inVR) fx.segs.line(aim.origin, aim.origin.clone().addScaledVector(aim.dir, 2.2), 0.003, powerColor);
       spells.update(0, null);
       bending.update(0, null);
     } else {
@@ -899,6 +926,8 @@ async function start() {
   });
 
   statusEl.textContent = navigator.xr ? 'Ready.' : 'Ready. (This browser has no WebXR, so you can play in desktop mode.)';
+  pushMenu();
+  ui.menu.warm();
   if (import.meta.env.DEV) {
     Object.assign(window, {
       __game: {
@@ -911,7 +940,7 @@ async function start() {
         setRoomMode: (on: boolean) => { if (on) { roomMode = true; enterRoom(); } else leaveRoom(); },
         setLook: (y: number, p: number) => { yaw = y; pitch = p; },
         setQuality: (q: number) => { quality = q; applyQuality(); },
-        titan, weather, mount, table, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
+        pushMenu, titan, weather, mount, table, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
         setGrips: (f: (() => Aim | null) | null) => { testGrips = f; },
         meadow, water, nature, body, bodyMove, wilds, scenery, land, travel, setMap: (id: RealmId) => { map = id; },
       },

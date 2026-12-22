@@ -8,7 +8,7 @@ import { AREAS, MISSIONS, Story } from './story';
 import type { Sky } from './weather';
 import type { Building } from './build';
 import { Works } from './works';
-import { MEDALS, Trials } from './trials';
+import { MEDALS, TRIALS, Trials } from './trials';
 import { TABLE } from './tabletop';
 import type { BossKind, SquadKind, Enemy, Horde } from './enemies';
 import { PLAY_RADIUS } from './terrain';
@@ -192,9 +192,9 @@ export class Game {
   get foe() { const b = BOSSES[this.pick], f = land.now.fights[b.id]; return f ? { ...b, ...f } : b; }
   get rival() { const r = RIVALS[this.rivalPick], f = land.now.fights[r.id]; return f ? { ...r, ...f } : r; }
   /** Some fights only make sense in Emberfall: whatever has to do with its people, its table and its lake. */
-  homeOnly(mode: Mode, map: Realm) {
+  homeOnly(mode: Mode, map: Realm, boss = this.pick, rival = this.rivalPick) {
     if (map.id === 'emberfall') return false;
-    return mode === 'colossus' ? !map.fights[BOSSES[this.pick].id] : mode === 'duel' ? !map.fights[RIVALS[this.rivalPick].id] : mode !== 'free' && mode !== 'siege';
+    return mode === 'colossus' ? !map.fights[BOSSES[boss].id] : mode === 'duel' ? !map.fights[RIVALS[rival].id] : mode !== 'free' && mode !== 'siege';
   }
   /** Is anything trying to kill you just now? */
   get fighting() { return this.playing && (this.state === 'fight' || this.state === 'pause'); }
@@ -202,19 +202,14 @@ export class Game {
   /** Best scores are kept for every boss separately. */
   scoreKey(mode: Mode = this.mode) { return mode === 'colossus' ? this.foe.id : mode === 'duel' ? this.rival.id : mode === 'defend' ? 'town' : mode; }
 
-  cycleBoss() {
-    this.pick = (this.pick + 1) % BOSSES.length;
-    try { localStorage.setItem('staffcraft.boss', String(this.pick)); } catch { /* private browsing */ }
+  /** Chooses which boss, rival, mission or trial comes next. Missions can be played as far as the story has been reached. */
+  choose(row: Mode | 'elements', index: number) {
+    const keep = (key: string) => { try { localStorage.setItem(key, String(index)); } catch { /* private browsing */ } };
+    if (row === 'colossus' && BOSSES[index]) { this.pick = index; keep('staffcraft.boss'); }
+    if (row === 'duel' && RIVALS[index]) { this.rivalPick = index; keep('staffcraft.rival'); }
+    if (row === 'story') this.story.index = Math.min(index, this.saga.open);
+    if (row === 'trial' && TRIALS[index]) this.trials.index = index;
   }
-
-  cycleRival() {
-    this.rivalPick = (this.rivalPick + 1) % RIVALS.length;
-    try { localStorage.setItem('staffcraft.rival', String(this.rivalPick)); } catch { /* private browsing */ }
-  }
-
-  /** Picks the mission to play, among those reached so far. */
-  cycleMission() { this.story.index = this.story.index >= this.saga.open ? 0 : this.story.index + 1; }
-  get missionNote() { const n = this.saga.stars[this.story.index] ?? 0; return `${AREAS[this.story.area]}${n ? `. ${'★'.repeat(n)}${'☆'.repeat(3 - n)}` : ''}`; }
 
   /** Opens the current mission: the place, the weather, and what they ask of you. */
   private openMission() {
@@ -271,10 +266,10 @@ export class Game {
     return 0.32 + Math.min(0.4, this.horde.alive * 0.06) + Math.min(0.2, this.wave * 0.02) + danger;
   }
 
-  /** Steps a mode's difficulty to the next level (wrapping round) and remembers it. */
-  cycleDifficulty(mode: Mode) {
-    if (!(mode in this.difficulty)) return;
-    this.difficulty[mode] = (this.difficulty[mode] + 1) % DIFFICULTY.length;
+  /** Sets a mode's difficulty and remembers it. */
+  setDifficulty(mode: Mode, level: number) {
+    if (!(mode in this.difficulty) || !DIFFICULTY[level]) return;
+    this.difficulty[mode] = level;
     try { localStorage.setItem('staffcraft.difficulty', JSON.stringify(this.difficulty)); } catch { /* private browsing */ }
   }
 

@@ -3,27 +3,36 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
-    <meta name="theme-color" content="#3a74c4" />
+    <meta name="theme-color" content="#101a34" />
     <title>Staffcraft VR</title>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <style>
-      html, body { margin: 0; height: 100%; overflow: hidden; background: #2b4a7c; font-family: system-ui, sans-serif; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #101a34; font-family: Barlow, system-ui, sans-serif; }
       canvas { display: block; }
       #overlay {
-        position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-        gap: 14px; color: #fff; text-shadow: 0 2px 8px rgba(0,0,0,.7); pointer-events: none; text-align: center; padding: 20px;
-        background: radial-gradient(ellipse at center, rgba(8,12,28,.62) 0%, rgba(8,12,28,.28) 55%, rgba(8,12,28,0) 80%);
+        position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; box-sizing: border-box;
+        color: #eef2fc; pointer-events: none; text-align: center; padding: 20px 24px 176px;
+        background: linear-gradient(to top, rgba(8,13,30,.95) 0%, rgba(8,13,30,.72) 34%, rgba(8,13,30,.12) 68%, rgba(8,13,30,.4) 100%);
       }
-      #overlay h1 { margin: 0; font-size: 56px; letter-spacing: 6px; font-family: Georgia, 'Times New Roman', serif; color: #ffd98a; text-transform: uppercase; }
-      #overlay .tag { font-style: italic; font-family: Georgia, serif; opacity: .9; margin-top: -10px; }
-      #overlay p { margin: 0; max-width: 560px; line-height: 1.45; font-size: 16px; }
-      #overlay .keys { font-size: 13px; opacity: .9; }
+      #overlay h1 { margin: 0; font: 400 clamp(52px, 9vw, 118px)/1 Marcellus, Georgia, serif; letter-spacing: .12em; padding-left: .12em; color: #ffe9c4; text-transform: uppercase; text-shadow: 0 2px 30px rgba(8,13,30,.7); }
+      #overlay .tag { margin: 16px 0 0; font: 400 21px Marcellus, Georgia, serif; letter-spacing: .06em; color: #ffcf7a; }
+      #overlay .tag::after { content: ''; display: block; width: 260px; height: 1px; margin: 18px auto 0; background: linear-gradient(90deg, transparent, #ffcf7a, transparent); }
+      #overlay p { margin: 0; max-width: 720px; line-height: 1.5; font-size: 17px; }
+      #overlay #status { margin-top: 14px; color: #aab4cf; font-size: 15px; }
+      #overlay .keys { margin-top: 10px; font-size: 15px; color: #cfd6e8; }
+      #overlay .small { font-size: 13px; color: #97a2c0; }
       #overlay.hidden { display: none; }
       #crosshair { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #fff; opacity: .8; display: none; }
-      #links { position: fixed; left: 0; right: 0; bottom: 74px; text-align: center; display: none; z-index: 999; }
-      #links a, #back a { color: #ffd98a; font-size: 15px; text-decoration: none; border: 1px solid rgba(255,217,138,.6); border-radius: 4px; padding: 8px 14px; background: rgba(0,0,0,.3); }
-      #back { position: fixed; left: 0; right: 0; bottom: 74px; text-align: center; display: none; z-index: 999; }
+      #links { position: fixed; left: 0; right: 0; bottom: 112px; text-align: center; display: none; z-index: 999; }
+      #links a, #back a { color: #dfe6f6; font-size: 15px; font-weight: 500; text-decoration: none; border: 1px solid rgba(190,205,240,.35); border-radius: 8px; padding: 10px 18px; background: rgba(27,39,71,.85); }
+      #back { position: fixed; left: 0; right: 0; bottom: 112px; text-align: center; display: none; z-index: 999; }
+      #VRButton, #ARButton {
+        bottom: 26px !important; padding: 16px 44px !important; border: 0 !important; border-radius: 10px !important; opacity: 1 !important; width: auto !important; left: 50% !important; transform: translateX(-50%);
+        background: linear-gradient(#ffc966, #e09a2c) !important; color: #241503 !important; font: 400 20px Marcellus, Georgia, serif !important; letter-spacing: .1em; box-shadow: 0 6px 30px rgba(255,190,90,.28);
+      }
+      body.flat #VRButton, body.flat #ARButton { background: rgba(27,39,71,.85) !important; color: #aab4cf !important; box-shadow: none; }
+      #VRButton:hover, #ARButton:hover { filter: brightness(1.1); }
       body.room #back { display: block; }
       body.room .vr-only { display: none; }
       .room-only { display: none; }
@@ -36,7 +45,8 @@
       <h1>Staffcraft</h1>
       <p class="tag">The valley of Emberfall</p>
       <p id="status">Raising the village…</p>
-      <p class="keys vr-only">On a Quest: press <b>Enter VR</b>. The menu has a <b>How to play</b> page.<br /><b>Bare hands:</b> pinch and hold the left finger and thumb, aim the arc and let go to move · pinch the right hand to cast · close both fists and point them down to fly · close the left fist for the power wheel · close the right fist, or punch the left one forward, for flamethrowers.<br /><b>Controllers:</b> left stick walks, right stick turns · right trigger casts · squeeze both grips and point down to fly · hold X for the power wheel.<br />On a computer: click to play · WASD move · Shift sprint · Space jump · mouse aim · click or hold to cast · 1 to 0 powers · hold F for the flamethrowers (aim down to fly) · G next element · hold C for the power wheel · M menu and game modes · Z raise a wall, X shove it, V stomp, B turn giant · R rebuild</p>
+      <p class="keys vr-only">On a Quest, press <b>Enter VR</b>. The <b>Guide</b> page of the menu shows every control, for bare hands and for controllers.</p>
+      <p class="keys small vr-only">On a computer, click to play. WASD move · Shift sprint · Space jump · click or hold to cast · 1 to 0 powers · C power wheel · F flamethrowers · G next element · Z raise a wall · X shove it · V stomp · B giant · R rebuild · M menu</p>
       <p class="keys room-only">Your own room, breakable. Press <b>Enter Mixed Reality</b>.<br />The headset uses the room you set up in Settings (Environment setup). If it has none, it will ask to scan the room.</p>
     </div>
     <div id="links"><a href="./?room">Break your own room (mixed reality)</a></div>

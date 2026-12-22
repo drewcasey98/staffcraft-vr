@@ -120,17 +120,18 @@ export class Trials {
   private get R() { return this.trial.ring ?? (this.trial.dragon ? 5 : 2.6); }
 
   /** On to the next trial; the dragon's is left out until there is a dragon. */
-  cycle(dragon: boolean) { do this.index = (this.index + 1) % TRIALS.length; while (this.trial.dragon && !dragon); }
 
-  private medal(v: number) { const i = this.trial.marks.findIndex((m) => (this.race ? v <= m : v >= m)); return i < 0 ? 3 : i; }
+  private medal(v: number, t = this.trial) { const i = t.marks.findIndex((m) => (t.rings ? v <= m : v >= m)); return i < 0 ? 3 : i; }
+  /** The best medal won in each trial: 0 gold, 1 silver, 2 bronze, 3 none. */
+  get medals() { return TRIALS.map((t) => (this.best[t.id] ? this.medal(this.best[t.id], t) : 3)); }
   private show(v: number) { return this.race ? clock(v) : `${v} points`; }
 
-  /** What the menu says under the name. */
-  get note() {
-    const t = this.trial, b = this.best[t.id];
-    if (!b) return `${t.blurb}. Gold: ${this.show(t.marks[0])}`;
-    const m = this.medal(b);
-    return `${m < 3 ? `${MEDALS[m].name}, ` : 'Best '}${this.show(b)}${m ? `. ${MEDALS[m - 1].name}: ${this.show(t.marks[m - 1])}` : ''}`;
+  /** What the menu says about each trial: the best so far, and what is still to be won. */
+  get notes() {
+    return TRIALS.map((t, i) => {
+      const b = this.best[t.id], m = this.medals[i], show = (v: number) => (t.rings ? clock(v) : `${v.toLocaleString('en-US')} points`);
+      return b ? `Your best: ${show(b)}${m ? `. ${MEDALS[m - 1].name}: ${show(t.marks[m - 1])}` : ''}` : `${t.blurb}. Gold: ${show(t.marks[0])}`;
+    });
   }
 
   get status() {

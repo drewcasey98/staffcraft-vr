@@ -10,6 +10,8 @@ Inspired by the idea of browser wizard games like Small Magic, with its own code
 
 Open the menu with **Y**, from the bottom slot of the power wheel, or by touching the silver stud on the wrist ring.
 
+The menu is three panes of curved glass: pages on the left (Play, World, Powers, Town, Progress, Guide, Settings), the page itself in front, and everything about what you chose on the right, with the button that starts it. Point and pinch, or point and pull the trigger. The lettering is Marcellus and Barlow, both under the SIL Open Font License.
+
 | Mode | What happens |
 |---|---|
 | Free Play | The village is yours. Nothing fights back. |
@@ -17,13 +19,13 @@ Open the menu with **Y**, from the bottom slot of the power wheel, or by touchin
 | Save the Village | Eight waves come for the town and its sixteen people, not for you. Golems break houses and chase anyone in the street; the villagers run for the nearest solid building, and run again if it falls. Stand in front of a golem or hurt it and it turns on you. A thread of light stands over each one. The town has a health bar of its own (1000): it falls with every building and every person lost, and whatever is left at the end of each wave is what that wave scores. At zero, or with everyone gone, it ends. Nothing is rebuilt between waves unless you pick the Night Masons. |
 | Rival Duel | Touch the name to choose who. The Rival is best of three rounds: a mage who blinks, fires hex bolts, calls down fire and summons golems. The four masters fight one long duel each, on ground of their own. See below. |
 | Story | Fifteen missions across five parts of the valley, each part ending in something large. Touch the mission name to go back to one you have reached. See below. |
-| Boss Fight | One great enemy. Touch its name on the menu to choose which. See below. |
+| Boss Fight | One great enemy. Choose which on the right side of the menu. See below. |
 | Trials | Three races through rings (round the valley, between the houses, and one on your dragon) and three target trials (boards that spring up, boards that are thrown, and far ones on the rooftops). Gold, silver and bronze for each. In a race your best run flies beside you as a streak of light. |
 | The Elements | Free play with fire, water, earth and air instead of spells: ten moves per element. |
 | Tabletop | Mixed reality. The middle of the village, alive and about a metre across, on your real table. Six waves come for it. Pinch a golem to pick it up and throw it over the edge, sweep your hand through a crowd, slam your palm down, or use any power. Left pinch moves the village, both hands turn and size it. It looks for a table by itself. If it can't find yours, lay your open hand flat on it for a second. |
 | Your Room | Mixed reality. Your real room becomes breakable. See below. |
 
-Each battle mode has its own difficulty switch on its row of the menu (Easy, Normal, Hard, Brutal, Nightmare). It changes enemy health, how hard they hit and how fast they move, and it scales the score. Nightmare adds attacks nobody else sees: strings of blows that each want their own answer, a third phase, and no healing. Finishing a long string leaves a boss winded, which is the time to hit it.
+Each battle mode has its own difficulty, chosen above its Start button on the menu (Easy, Normal, Hard, Brutal, Nightmare). It changes enemy health, how hard they hit and how fast they move, and it scales the score. Nightmare adds attacks nobody else sees: strings of blows that each want their own answer, a third phase, and no healing. Finishing a long string leaves a boss winded, which is the time to hit it.
 
 ### Squads
 
@@ -36,7 +38,7 @@ From the second wave on, Golem Siege and Save the Village send enemies with jobs
 
 ### Building up the town
 
-Every wave of Save the Village you beat pays the town's health into a purse that is kept between sittings. Spend it from the menu (the button on the Save the Village card) or between waves (`src/works.ts`):
+Every wave of Save the Village you beat pays the town's health into a purse that is kept between sittings. Spend it on the Town page of the menu or between waves (`src/works.ts`):
 
 | Work | What it does |
 | --- | --- |
@@ -50,7 +52,7 @@ Every wave of Save the Village you beat pays the town's health into a purse that
 Your own magic does not damage walls, towers or the spire.
 
 ### Maps
-The Map card on the menu takes you somewhere else (`src/realms.ts`). Free Play, The Elements, Golem Siege and most bosses and rivals are played on the map you picked. Story, Save the Village, Trials and the Lake Serpent belong to Emberfall and take you there.
+The World page of the menu takes you somewhere else (`src/realms.ts`). Free Play, The Elements, Golem Siege and most bosses and rivals are played on the map you picked. Story, Save the Village, Trials and the Lake Serpent belong to Emberfall and take you there.
 
 - **Emberfall**: the village in the valley.
 - **The Cinder Peak**: a forge town under a volcano. Lava burns you and them, and throws you back out; freeze it to cross. Now and then the mountain throws stones: keep out of the circles.
@@ -59,7 +61,7 @@ The Map card on the menu takes you somewhere else (`src/realms.ts`). Free Play, 
 
 ### Weather
 
-Touch the weather on the menu to change it, or leave it always changing. It is not only for show (`src/weather.ts`):
+Choose the sky on the World page of the menu, or leave it always changing. It is not only for show (`src/weather.ts`):
 
 | Sky | What it does |
 | --- | --- |
@@ -100,9 +102,9 @@ Breaking armor drops what it covered; blasts hurt a boss less through armor than
 
 **Perfect counters.** Everything thrown at you can be cut, broken, turned or caught. A ring closes on it as it arrives; counter it as the ring turns gold and time slows, whoever threw it reels (everything hurts them twice as much) and your damage is half again as high for six seconds. The same works on a fist or a blade about to land (cut or Repulse), and on shockwaves rolling along the ground, which you can also fly over.
 
-**Music.** Calm in the valley, and in a fight it builds: low strings, then drums, brass and finally a choir as things get worse. Every boss has a piece of its own. The menu turns it on, soft or off.
+**Music.** Calm in the valley, and in a fight it builds: low strings, then drums, brass and finally a choir as things get worse. Every boss has a piece of its own. The Settings page of the menu has it full, soft or off, and the sound effects separately.
 
-**Powers** on the menu chooses whether battles are fought with spells or with the elements. In a battle your health bar sits low in your view.
+**Fight with** on the menu chooses whether battles are fought with spells or with the elements. In a battle your health bar sits low in your view.
 
 ## Your Room (mixed reality)
 
@@ -264,7 +266,11 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/imps.ts`, `src/route.ts` | The golems that come into the real room, and finding a way round things |
 | `src/villagers.ts` | The townspeople, and which buildings count in Save the Village |
 | `src/boons.ts` | Upgrades and the cards that offer them |
-| `src/ui.ts` | The in-world menu, banners and the damage vignette |
+| `src/menu.ts` | What is on every page of the menu, and what each button does |
+| `src/glass.ts` | The curved glass the menu is made of: how it looks, moves and is pointed at |
+| `src/help.ts` | The words of the Guide page |
+| `src/pics/` | Pictures for the menu, all taken in the game |
+| `src/ui.ts` | Banners, the damage vignette, and opening the menu |
 | `src/hud.ts` | The power card that flashes up in the middle of the view, and the health bar |
 | `src/effects.ts` | Particles (dots, smoke, flame, glints), beams and lightning, explosions, domes, debris, firelight |
 | `src/sound.ts` | Sound effects: each is recorded once and replayed, and placed around you with sums rather than audio nodes |

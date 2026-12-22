@@ -229,10 +229,10 @@ export class Music {
     try { const v = Number(localStorage.getItem('staffcraft.music') ?? 2); if (v >= 0 && v <= 2) this.volume = v; } catch { /* full, then */ }
   }
 
-  get label() { return ['off', 'soft', 'on'][this.volume]; }
-  cycle() {
-    this.volume = (this.volume + 2) % 3;
-    try { localStorage.setItem('staffcraft.music', String(this.volume)); } catch { /* private browsing */ }
+  /** 0 off, 1 soft, 2 full. */
+  setVolume(level: number) {
+    this.volume = level;
+    try { localStorage.setItem('staffcraft.music', String(level)); } catch { /* private browsing */ }
   }
 
   /** What to play, and how much is going on (0 quiet to 1 everything). */

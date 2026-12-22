@@ -108,7 +108,8 @@ export class Weather {
   }
 
   /** The next choice on the menu. */
-  cycle() { this.pick = (this.pick + 1) % SKIES.length; this.turn = 0; this.choose(); }
+  /** The player's choice of sky (an index into SKIES). */
+  take(index: number) { this.pick = index; this.turn = 0; this.choose(); }
   /** Back to what the menu says. */
   choose(now = false) {
     const id = SKIES[this.pick].id;
