@@ -1,6 +1,6 @@
 {
   "name": "staffcraft-vr",
-  "version": "5.8.0",
+  "version": "5.8.1",
   "private": true,
   "type": "module",
   "description": "A VR wizard game for Meta Quest, playable in the Quest browser (WebXR).",

@@ -11,8 +11,7 @@ export const PLAY_RADIUS = 104; // how far the player can walk from the village 
 /** Where the water table lies. Anything dug deeper than this fills with water. */
 export const WATER_Y = -1.0;
 /** When only a disc of the land is wanted (the tabletop): x, z, radius, and 1 when that is so. */
-export const KEEP = { value: new THREE.Vector4() };
-/** GLSL: true where the land has been left out. */
+export const KEEP = { value: new THREE.Vector4(0, 0, 0, 0) };
 export const LEFT_OUT = (xz: string) => `(uKeep.w > 0.5 && distance(${xz}, uKeep.xy) > uKeep.z)`;
 export const GRID = 320; // cells per side of the deformable area
 export const SIZE = 272; // metres per side
