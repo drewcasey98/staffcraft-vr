@@ -252,7 +252,8 @@ async function start() {
     colossus: { chip: game.foe.name, note: game.foe.blurb, color: game.foe.color, best: game.best[game.foe.id] },
     duel: { chip: game.rival.name, note: game.rival.blurb, color: game.rival.color, best: game.best[game.rival.id] },
     story: { chip: `${game.story.label}  ${game.story.mission.name}`, note: game.missionNote, color: '#ffd98a' },
-  }, sky: SKIES[weather.pick], music: music.label });
+    defend: { chip: `Build: ${game.works.coins} points`, note: 'Eight waves. What stands is your score', color: '#7ae0c0', best: game.best.town },
+  }, works: { coins: game.works.coins, rows: game.works.rows }, fighting: game.playing, sky: SKIES[weather.pick], music: music.label });
   let roomMode = false;
 
   // --- wildfire, water and wind
@@ -282,6 +283,7 @@ async function start() {
     rebuild: () => { rebuild(); ui.hide(); },
     toggleTurn: () => (locomotion.snapTurn = !locomotion.snapTurn),
     pick: (row) => { if (row === 'colossus') game.cycleBoss(); else if (row === 'duel') game.cycleRival(); else if (row === 'story') game.cycleMission(); pushMenu(); },
+    build: (id) => { const ok = game.works.buy(id); if (ok) pushMenu(); return ok; },
     sky: () => { weather.cycle(); try { localStorage.setItem('staffcraft.sky', SKIES[weather.pick].id); } catch { /* private browsing */ } pushMenu(); },
     music: () => { music.cycle(); pushMenu(); },
     difficulty: (mode) => { game.cycleDifficulty(mode); pushMenu(); },
@@ -301,6 +303,7 @@ async function start() {
     place: (x, z, yaw) => { titan.stop(true); if (!roomMode) locomotion.place(x, z, yaw); },
     finished: () => { casting.end(); pushMenu(); ui.show(); },
     sky: (kind) => { if (kind) weather.set(kind, true); else weather.choose(true); },
+    build: () => { casting.end(); pushMenu(); ui.show('works'); },
     guard: () => Math.max(bending.guard, titan.active ? 0.65 : 0),
   }, folk, village.buildings);
   locomotion.onHopOff = () => bending.ride.drop();

@@ -32,6 +32,21 @@ From the second wave on, Golem Siege and Save the Village send enemies with jobs
 - **Burrowers** circle behind you with only a fin showing, then come up under your feet. A stomp or any heavy blow on the ground throws them out, stunned.
 - **Harriers** dive from above, and pick up fallen archers to set them on another roof. Freeze or stun one and it drops.
 
+### Building up the town
+
+Every wave of Save the Village you beat pays the town's health into a purse that is kept between sittings. Spend it from the menu (the button on the Save the Village card) or between waves (`src/works.ts`):
+
+| Work | What it does |
+| --- | --- |
+| Outer walls | A palisade, then stone, then stone with spikes. Golems stop to tear it down |
+| Watchtowers | Up to four, each with an archer who shoots by themselves |
+| Town guard | Three, six or nine villagers with spears |
+| Storm spire | A crystal that throws lightning every few seconds |
+| Healing spring | The fountain, and later the whole town, closes your wounds |
+| Master masons | Houses shrug off part of what hits them |
+
+Your own magic does not damage walls, towers or the spire.
+
 ### Weather
 
 Touch the weather on the menu to change it, or leave it always changing. It is not only for show (`src/weather.ts`):
@@ -225,6 +240,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/boss.ts` | Phases and strings of moves, shared by the bosses |
 | `src/giant.ts`, `src/colossus.ts`, `src/cinder.ts` | What the two giants share, the Colossus, the Cinder King |
 | `src/serpent.ts`, `src/dragon.ts` | The Lake Serpent and the Storm Dragon |
+| `src/works.ts` | What the town builds with its points |
 | `src/weather.ts` | The hour, rain, wind and lightning |
 | `src/story.ts` | The fifteen missions and what each asks of you |
 | `src/masters.ts` | The four masters and their arenas |

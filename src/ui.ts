@@ -17,6 +17,8 @@ export interface MenuActions {
   difficulty(mode: Mode): void;
   /** Step what a row is about (which boss, which rival, which mission) to the next one. */
   pick(row: MenuChoice): void;
+  /** Pay for the next level of something in town. */
+  build(id: string): boolean;
   /** Change the weather. */
   sky(): void;
   /** Switch the powers used in battles between spells and elements. */
@@ -26,7 +28,7 @@ export interface MenuActions {
   close(): void;
 }
 /** What the menu shows that the game decides. */
-export interface MenuState { best: Record<string, number>; difficulty: Record<string, number>; powers: string; room: boolean; picks: Partial<Record<MenuChoice, Pick>>; sky: { name: string; note: string; color: string }; music: string }
+export interface MenuState { best: Record<string, number>; difficulty: Record<string, number>; powers: string; room: boolean; picks: Partial<Record<MenuChoice, Pick>>; works: { coins: number; rows: { id: string; name: string; color: string; level: number; max: number; note: string; cost: number }[] }; fighting: boolean; sky: { name: string; note: string; color: string }; music: string }
 /** A row that has something to choose: what is chosen, a line about it, and the best score against it. */
 export interface Pick { chip: string; note: string; color: string; best?: number }
 
@@ -38,7 +40,7 @@ const COLORS: Partial<Record<MenuChoice, string>> = { story: '#ffd98a', free: '#
 const ROWS: { id: MenuChoice; name: string; blurb: string; color: string }[] = MODES.map((m) => ({ ...m, color: COLORS[m.id] ?? '#bfe8ff' }));
 ROWS.splice(2, 0, { id: 'elements', name: 'The Elements', blurb: 'Bend fire, water, earth and air. Free play.', color: '#5fd0ff' });
 /** Cards on the menu that always have something to choose. */
-const PICKS: MenuChoice[] = ['story', 'duel', 'colossus'];
+const PICKS: MenuChoice[] = ['story', 'defend', 'duel', 'colossus'];
 
 /** What your body can do, whatever power is chosen. */
 const MOVES: [string, string, string][] = [
@@ -74,10 +76,10 @@ export class UI {
   private buttons: Button[] = [];
   private hover = '';
   private snap = false;
-  private page: 'main' | 'help' | 'moves' | 'fight' = 'main';
+  private page: 'main' | 'help' | 'moves' | 'fight' | 'works' = 'main';
   /** Which column of the controls page to light up. */
   usingHands = false;
-  private state: MenuState = { best: {}, difficulty: {}, powers: 'Spells', room: false, picks: {}, sky: { name: 'Clear day', note: '', color: '#8fd0ff' }, music: 'on' };
+  private state: MenuState = { best: {}, difficulty: {}, powers: 'Spells', room: false, picks: {}, works: { coins: 0, rows: [] }, fighting: false, sky: { name: 'Clear day', note: '', color: '#8fd0ff' }, music: 'on' };
   private banner: THREE.Mesh;
   private bannerCanvas = document.createElement('canvas');
   private bannerTex: THREE.CanvasTexture;
@@ -132,6 +134,11 @@ export class UI {
   private layout() {
     this.buttons = [];
     const b = (id: string, x: number, y: number, w: number, h: number, title: string, sub = '', color = '#bfe8ff') => this.buttons.push({ id, x, y, w, h, title, sub, color });
+    if (this.page === 'works') {
+      this.state.works.rows.forEach((w, i) => b(`build:${w.id}`, 50, 206 + i * 116, 924, 106, w.name, w.note, w.color));
+      b('back', 50, 920, 924, 84, this.state.fighting ? 'Ready for the next wave' : 'Back', '', '#ffffff');
+      return;
+    }
     if (this.page !== 'main') {
       const tabs = ([['help', 'Controls', '#ffe07a'], ['moves', 'Body moves', '#9fe39a'], ['fight', 'Fighting', '#ffb070']] as const).filter(([id]) => id !== this.page);
       tabs.forEach(([id, title, color], i) => b(id, 90 + i * 290, 936, 270, 72, title, '', color));
@@ -182,8 +189,9 @@ export class UI {
     g.fillText('STAFFCRAFT', W / 2, 90);
     g.fillStyle = '#b8bccc';
     g.font = 'italic 28px Georgia, serif';
-    g.fillText(this.page === 'help' ? 'How to play' : this.page === 'moves' ? 'Use your whole body' : this.page === 'fight' ? 'How to win' : this.state.room ? 'Your own room' : 'The valley of Emberfall', W / 2, 152);
+    g.fillText(this.page === 'help' ? 'How to play' : this.page === 'moves' ? 'Use your whole body' : this.page === 'fight' ? 'How to win' : this.page === 'works' ? 'What the town can build' : this.state.room ? 'Your own room' : 'The valley of Emberfall', W / 2, 152);
     if (this.page === 'help') this.paintHelp(g);
+    if (this.page === 'works') this.paintWorks(g);
     if (this.page === 'moves') this.paintRows(g, MOVES, 58);
     if (this.page === 'fight') this.paintRows(g, FIGHT, 43);
     if (this.page !== 'main') this.paintKeys(g);
@@ -324,9 +332,34 @@ export class UI {
     }
   }
 
+  /** Everything that can be built, how far along it is, and what the next step costs. */
+  private paintWorks(g: CanvasRenderingContext2D) {
+    const { coins, rows } = this.state.works;
+    g.textAlign = 'right'; g.fillStyle = '#ffe07a'; g.font = 'bold 30px system-ui, sans-serif';
+    g.fillText(`${coins} points`, 962, 152);
+    for (const b of this.buttons) {
+      const w = rows.find((o) => b.id === `build:${o.id}`);
+      if (!w) continue;
+      const on = b.id === this.hover, can = w.level < w.max && w.cost <= coins;
+      g.fillStyle = on && can ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.05)';
+      g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 20); g.fill();
+      g.strokeStyle = can ? w.color : 'rgba(255,255,255,0.18)'; g.lineWidth = on && can ? 6 : 2.5; g.stroke();
+      g.textAlign = 'left';
+      g.fillStyle = w.color; g.font = 'bold 34px system-ui, sans-serif';
+      g.fillText(w.name, b.x + 22, b.y + 34);
+      for (let i = 0; i < w.max; i++) { g.beginPath(); g.arc(b.x + 330 + i * 34, b.y + 34, 11, 0, 7); g.fillStyle = i < w.level ? w.color : 'rgba(255,255,255,0.12)'; g.fill(); }
+      g.fillStyle = '#d8dce8'; g.font = '25px system-ui, sans-serif';
+      g.fillText(w.note, b.x + 22, b.y + 76, b.w - 230);
+      g.textAlign = 'right';
+      g.fillStyle = w.level >= w.max ? '#9fe39a' : can ? '#ffe07a' : '#7c8296'; g.font = 'bold 32px system-ui, sans-serif';
+      g.fillText(w.level >= w.max ? 'Built' : can ? `Build  ${w.cost}` : `${w.cost}`, b.x + b.w - 22, b.y + b.h / 2);
+    }
+  }
+
   private paintKeys(g: CanvasRenderingContext2D) {
     g.textAlign = 'center';
     for (const b of this.buttons) {
+      if (b.id.startsWith('build:')) continue;
       const on = b.id === this.hover;
       g.fillStyle = on ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.05)';
       g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 20); g.fill();
@@ -337,10 +370,10 @@ export class UI {
   }
 
   /** Opens the menu in front of the player (on the controls page when `help`). */
-  show(help = false) {
+  show(page: boolean | 'works' = false) {
     this.open = true;
     this.hover = '';
-    this.page = help ? 'help' : 'main';
+    this.page = page === true ? 'help' : page || 'main';
     this.layout();
     this.paint();
     this.camera.getWorldPosition(this.tmp);
@@ -387,6 +420,9 @@ export class UI {
   click(): boolean {
     if (!this.open || !this.hover) return false;
     const id = this.hover;
+    if (id.startsWith('build:')) return this.actions.build(id.slice(6));
+    if (id === 'back' && this.page === 'works' && this.state.fighting) { this.hide(); return true; }
+    if (id === 'pick:defend') { this.page = 'works'; this.hover = ''; this.layout(); this.paint(); return true; }
     if (id === 'help' || id === 'back' || id === 'moves' || id === 'fight') { this.page = id === 'back' ? 'main' : id; this.hover = ''; this.layout(); this.paint(); }
     else if (id === 'rebuild') this.actions.rebuild();
     else if (id === 'turn') { this.snap = this.actions.toggleTurn(); this.paint(); }

@@ -6,6 +6,7 @@ import { dressArena, type MasterKind } from './masters';
 import { AREAS, MISSIONS, Story } from './story';
 import type { Sky } from './weather';
 import type { Building } from './build';
+import { Works } from './works';
 import type { BossKind, SquadKind, Enemy, Horde } from './enemies';
 import { PLAY_RADIUS } from './terrain';
 
@@ -46,6 +47,8 @@ export interface GameHooks {
   place(x: number, z: number, yaw: number): void;
   /** The round is over and the player is back in free play: show the menu. */
   finished(): void;
+  /** Between waves, with something in the purse: time to build. */
+  build(): void;
   /** What the sky and the weather should be doing; null for whatever the player chose. */
   sky(kind: Sky | null): void;
   /** 0..1: how much of a hit the player's own shield turns away right now. */
@@ -114,6 +117,8 @@ export class Game {
   private clock = 0;
   private addTimer = 0;
   readonly story: Story;
+  /** What the town has built with its points. */
+  readonly works: Works;
   /** How far into the story the player has come, and how well each mission went (1 to 3 stars). */
   saga: { open: number; stars: number[] } = { open: 0, stars: [] };
   /** The mission just played was won, and the next is waiting. */
@@ -126,9 +131,10 @@ export class Game {
   private chosen = false;
 
   constructor(private stage: Stage, private horde: Horde, private hooks: GameHooks, private folk: Villagers, buildings: Building[]) {
+    this.works = new Works(stage, horde, folk);
     this.story = new Story(stage, horde, buildings, (...a) => hooks.banner(...a));
     try { const s = JSON.parse(localStorage.getItem('staffcraft.story') ?? 'null'); if (s && Number.isInteger(s.open) && s.open >= 0 && s.open < MISSIONS.length && Array.isArray(s.stars)) { this.saga = s; this.story.index = s.open; } } catch { /* from the beginning */ }
-    stage.onStrike = (at, r) => folk.strike(at, r);
+    stage.onStrike = (at, r) => { folk.strike(at, r); this.works.strike(at, r); };
     folk.onLost = (name, left) => { if (this.state === 'fight') this.hooks.banner(`${name} is lost`, left ? `${left} still need you` : '', '#ff8a7a', 1.6); };
     folk.onFallen = (label) => { if (this.state === 'fight') this.hooks.banner(`${label[0].toUpperCase()}${label.slice(1)} has fallen`, '', '#ffb060', 1.6); };
     horde.quarry = (e) => {
@@ -137,7 +143,7 @@ export class Game {
       const f = stage.feet, d = Math.hypot(f.x - e.root.x, f.z - e.root.z);
       // stand in front of one, or hurt it, and it turns on you
       if (f.y - e.root.y < 4 && d < 9 || e.angry > 0 && d < 26) return null;
-      return folk.prey(e.root, e.kind === 'golem');
+      return this.works.bar(e, folk.prey(e.root, e.kind === 'golem'));
     };
     try { this.best = JSON.parse(localStorage.getItem('staffcraft.best') ?? '{}'); } catch { this.best = {}; }
     try {
@@ -290,6 +296,8 @@ export class Game {
     this.timer = 2.4;
     const fx = this.stage.fx;
     this.folk.stop();
+    this.works.stand(mode === 'free' || mode === 'defend' || mode === 'siege');
+    this.works.brace(mode === 'defend');
     if (mode !== 'story') { this.hooks.sky(null); this.stage.physics.guarded = -1; }
     if (mode === 'free') { this.hooks.place(0, 40, 0); return; }
     fx.sfx.fanfare(true);
@@ -311,6 +319,7 @@ export class Game {
     this.chosen = true;
     this.state = 'pause';
     this.timer = 1.3;
+    if (this.mode === 'defend' && this.works.affordable) this.hooks.build();
   }
 
   /** Back to free play, keeping whatever is left of the village. */
@@ -320,6 +329,8 @@ export class Game {
     this.horde.toughness = this.horde.pace = 1;
     this.horde.nightmare = false;
     this.folk.stop();
+    this.works.stand(true);
+    this.works.brace(false);
     this.stage.boons.clear();
     this.state = 'idle';
     this.hp = MAX_HP;
@@ -461,7 +472,9 @@ export class Game {
 
   update(dt: number, realDt: number) {
     this.pain = Math.max(0, this.pain - realDt * 1.6);
+    const heal = this.works.update(dt);
     if (!this.playing) return;
+    if (heal && this.state === 'fight') this.hp = Math.min(this.maxHp, this.hp + heal * dt);
     this.sinceHurt += dt;
     // wounds close slowly, and only in the thick of a fight: nothing comes back between rounds
     if (this.state === 'fight' && !this.nightmare && this.sinceHurt > 6 && this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + 2.5 * dt);
@@ -536,6 +549,8 @@ export class Game {
         // what is left of the town is what the wave was worth
         const earned = this.townHp;
         this.score += earned;
+        this.works.earn(earned * this.level.score);
+        this.works.muster();
         this.folk.calm();
         const kept = `${this.folk.left} of ${this.folk.count} people safe`;
         if (this.wave >= NIGHTS) { this.win('The village stands', kept, 0); return; }

@@ -792,7 +792,7 @@ export class Physics {
       for (const e of this.pendingList) {
         if (e.at > this.time) { keep.push(e); continue; }
         e.p.pending = false;
-        if (e.p.structure === this.guarded && Math.random() < 0.8) continue;
+        if (Math.random() < this.hold(e.p)) continue;
         if (this.release(e.p)) {
           e.p.body.setAngvel({ x: (Math.random() - 0.5) * 1.2, y: (Math.random() - 0.5) * 0.6, z: (Math.random() - 0.5) * 1.2 }, true);
           if (this.collapses.length < 4) this.collapses.push(e.p.pos.clone());
@@ -1020,7 +1020,11 @@ export class Physics {
    */
   /** A building that is being guarded: most of what hits it glances off. */
   guarded = -1;
-  private glances(p: Piece) { return p.structure === this.guarded && p.kind === 'fixed' && Math.random() < 0.78; }
+  /** Other buildings that hold better than most: how much of what hits them glances off, and whether the player's own magic leaves them alone. */
+  readonly sturdy = new Map<number, { hold: number; spare: boolean }>();
+  private hold(p: Piece) { return p.kind !== 'fixed' || p.structure < 0 ? 0 : p.structure === this.guarded ? 0.78 : this.sturdy.get(p.structure)?.hold ?? 0; }
+  private spared(p: Piece) { return p.kind === 'fixed' && p.structure >= 0 && (p.structure === this.guarded || !!this.sturdy.get(p.structure)?.spare); }
+  private glances(p: Piece) { const h = this.hold(p); return h > 0 && Math.random() < h; }
 
   explode(center: THREE.Vector3, radius: number, strength: number, o: ExplodeOpts = {}) {
     const breakR = o.breakRadius ?? 0;
@@ -1038,7 +1042,7 @@ export class Physics {
         continue;
       }
       // the player's own magic (the kind that hurts enemies) never touches what the player is guarding
-      if (o.damage && p.structure === this.guarded && p.kind === 'fixed') continue;
+      if (o.damage && this.spared(p)) continue;
       if (o.spare !== undefined && p.tile === o.spare && p.kind !== 'dynamic') continue;
       if (o.vaporize && d < o.vaporize && p.kind !== 'kinematic') { gone.push(p); continue; }
       if (d < breakR && !p.frag) near.push({ p, d });
