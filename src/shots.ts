@@ -14,6 +14,8 @@ export interface ShotOpts {
   rally?: number;
   /** Damage to enemies when it is sent back. */
   back?: number;
+  /** Thrown inside a real room: everything about it is drawn smaller. */
+  near?: boolean;
 }
 
 /** Seconds before impact in which a counter is a perfect one. */
@@ -99,7 +101,7 @@ export class Shots {
     if (!s.cue) { s.cue = new THREE.Sprite(this.cueMat[0]); s.cue.renderOrder = 19; this.stage.scene.add(s.cue); }
     s.cue.material = this.cueMat[s.eta <= this.window ? 1 : 0];
     s.cue.position.copy(s.mesh.position);
-    s.cue.scale.setScalar(s.o.size * 2.5 + Math.max(0, s.eta - this.window * 0.4) * (3.2 + s.o.size));
+    s.cue.scale.setScalar(s.o.size * (s.o.near ? 3.4 : 2.5) + Math.max(0, s.eta - this.window * 0.4) * (s.o.near ? 0.9 : 3.2 + s.o.size));
   }
 
   /** A word that rises from where something happened, so the player knows it was their doing. */
@@ -119,9 +121,9 @@ export class Shots {
       this.wordMats.set(word, mat);
     }
     const sprite = new THREE.Sprite(mat.clone());
-    const d = Math.max(4, at.distanceTo(this.stage.head));
+    const d = Math.max(this.stage.platform ? 1.4 : 4, at.distanceTo(this.stage.head));
     sprite.scale.set(d * 0.2 * big, d * 0.05 * big, 1);
-    sprite.position.copy(at).y += size + 0.4;
+    sprite.position.copy(at).y += size + d * 0.1;
     sprite.renderOrder = 20;
     this.stage.scene.add(sprite);
     this.words.push({ sprite, t: 0 });
@@ -484,9 +486,15 @@ export class Shots {
       }
       if (hit || s.life <= 0) {
         this.remove(s); // first, so the blast doesn't find its own shot
-        if (hit) {
+        if (hit && s.o.near && !s.reflected) {
+          // a pebble in a living room: it stings, but it is the player who breaks the furniture
+          stage.fx.explosion(hit, 0.22, c, false);
+          stage.fx.debris(hit, 6, 2, c, 0.025, 0.6);
+          stage.fx.sfx.at(hit).thud(0.6);
+          if (hit.distanceTo(stage.head) < s.o.blast + 0.35) stage.onHurt(s.o.damage, hit);
+        } else if (hit) {
           stage.blast(hit, {
-            radius: s.o.blast, strength: s.o.big ? 10 : 4.5, breakRadius: s.o.big ? 2.2 : 0.7, maxBreak: s.o.big ? 10 : 2, fx: s.o.big ? 1.7 : 0.6, color: c, smoke: !!s.o.rock,
+            radius: s.o.blast, strength: s.o.big ? 10 : s.o.near ? 2 : 4.5, breakRadius: s.o.big ? 2.2 : s.o.near ? 0.25 : 0.7, maxBreak: s.o.big ? 10 : s.o.near ? 1 : 2, fx: s.o.big ? 1.7 : s.o.near ? 0.22 : 0.6, color: c, smoke: !!s.o.rock,
             hurtPlayer: s.reflected ? 0 : s.o.damage * 1.25, damage: s.reflected ? s.o.back ?? (s.o.big ? 260 : 70) : 0, crater: s.o.big ? 2 : 0, depth: 0.5,
           });
         }

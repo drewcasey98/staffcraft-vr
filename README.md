@@ -47,6 +47,8 @@ Breaking armor drops what it covered; blasts hurt a boss less through armor than
 
 From the start page, choose **Break your own room**, then **Enter Mixed Reality**. The headset shows your real room through its cameras, and everything it knows about the room from Space Setup (walls, ceiling, tables, sofas and so on) can be cut, blasted and pulled apart. Behind a broken wall is the valley.
 
+**Golems in the House** (on the menu in this mode) sends small golems up through your floor. They run behind your real furniture, duck, and lean out to throw stones; break what they hide behind and they have to find something else. Every fourth wave something bigger comes through a wall. They never come closer than arm's length, and only you break the room, apart from that wall. There are upgrades between waves here too. Clear some space first: you can win without taking a step.
+
 The real things are of course still there. Where you have destroyed one, a red grid appears as you get close to it, so you do not walk into it. If the headset has no scan of the room it offers to make one; if that brings nothing, you get a plain room around you. You move by really walking: sticks, teleport and flight are off in this mode.
 
 ## A world that powers feed on and change (version 3)
@@ -175,6 +177,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/serpent.ts`, `src/dragon.ts` | The Lake Serpent and the Storm Dragon |
 | `src/rival.ts` | The other mage |
 | `src/game.ts` | Game modes, health, waves, scoring |
+| `src/imps.ts`, `src/route.ts` | The golems that come into the real room, and finding a way round things |
 | `src/villagers.ts` | The townspeople, and which buildings count in Save the Village |
 | `src/boons.ts` | Upgrades and the cards that offer them |
 | `src/ui.ts` | The in-world menu, banners and the damage vignette |

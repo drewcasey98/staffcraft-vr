@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Stage } from './stage';
 import type { Building } from './build';
+import { detour, within } from './route';
 
 /**
  * The people of Emberfall. They only come out when there is something to
@@ -63,6 +64,8 @@ export class Villagers {
   private v = new THREE.Vector3();
   private one = new THREE.Vector3(1, 1, 1);
   private look = 0;
+  /** The buildings that are still in the way. */
+  private up: Ward[] = [];
 
   constructor(private stage: Stage, buildings: Building[], count = NAMES.length) {
     this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), count * PARTS.length);
@@ -158,7 +161,7 @@ export class Villagers {
   }
 
   private blocked(x: number, z: number, pad: number, but: Ward | null = null) {
-    for (const w of this.wards) if (w !== but && !w.fallen && x > w.min.x - pad && x < w.max.x + pad && z > w.min.y - pad && z < w.max.y + pad) return w;
+    for (const w of this.wards) if (w !== but && !w.fallen && within(w, x, z, pad)) return w;
     return null;
   }
 
@@ -177,25 +180,9 @@ export class Villagers {
 
   /** One step toward the goal, going round houses. */
   private step(p: Person, speed: number, dt: number) {
-    let gx = p.goal.x, gz = p.goal.z;
-    const dx0 = gx - p.pos.x, dz0 = gz - p.pos.z, d0 = Math.hypot(dx0, dz0);
-    if (d0 < 0.25) return true;
-    // look ahead: if a house is in the way, head for the corner that leads round it
-    for (let k = 1; k <= 4; k++) {
-      const f = Math.min(1, k * 1.1 / d0), w = this.blocked(p.pos.x + dx0 * f, p.pos.z + dz0 * f, 0.45);
-      if (!w) continue;
-      let bs = Infinity;
-      for (const cx of [w.min.x - 0.9, w.max.x + 0.9]) for (const cz of [w.min.y - 0.9, w.max.y + 0.9]) {
-        const a = Math.hypot(cx - p.pos.x, cz - p.pos.z);
-        // a corner seen through the house is no use
-        let through = 0;
-        for (let i = 1; i < 6; i++) { const x = p.pos.x + (cx - p.pos.x) * i / 6, z = p.pos.z + (cz - p.pos.z) * i / 6; if (x > w.min.x - 0.3 && x < w.max.x + 0.3 && z > w.min.y - 0.3 && z < w.max.y + 0.3) through++; }
-        const s = a + Math.hypot(cx - p.goal.x, cz - p.goal.z) + through * 20 + (a < 0.6 ? 50 : 0);
-        if (s < bs) { bs = s; gx = cx; gz = cz; }
-      }
-      break;
-    }
-    const want = Math.atan2(gx - p.pos.x, gz - p.pos.z);
+    if (Math.hypot(p.goal.x - p.pos.x, p.goal.z - p.pos.z) < 0.25) return true;
+    const to = detour(p.pos, p.goal, this.up, 0.5, 5, this.v);
+    const want = Math.atan2(to.x - p.pos.x, to.z - p.pos.z);
     let diff = want - p.yaw; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
     p.yaw += THREE.MathUtils.clamp(diff, -9 * dt, 9 * dt);
     const s = speed * dt * (Math.abs(diff) > 1.4 ? 0.3 : 1), nx = p.pos.x + Math.sin(p.yaw) * s, nz = p.pos.z + Math.cos(p.yaw) * s;
@@ -218,6 +205,7 @@ export class Villagers {
         for (const p of this.people) if (p.shelter === w) { if (p.state === 'inside') { p.pos.copy(w.door); p.pos.y = this.stage.ground(p.pos.x, p.pos.z); p.state = 'run'; } p.shelter = null; }
       }
     }
+    this.up = this.wards.filter((w) => !w.fallen);
     this.town = this.wards.reduce((n, w) => n + (w.fallen ? 0 : w.whole), 0) / this.wards.length;
     for (const p of this.people) {
       p.t -= dt; p.shout -= dt;

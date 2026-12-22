@@ -1,3 +1,4 @@
+import type { Den } from './imps';
 import * as THREE from 'three';
 import type { HitKind, Piece, PieceOwner } from './pieces';
 import type { Stage, Target } from './stage';
@@ -92,7 +93,7 @@ export const MAGE_PARTS: PartDef[] = [
 ];
 
 export type BossKind = 'colossus' | 'serpent' | 'dragon' | 'cinder';
-export type EnemyKind = 'golem' | 'brute' | 'rival' | BossKind;
+export type EnemyKind = 'golem' | 'brute' | 'rival' | 'imp' | 'ogre' | BossKind;
 /** Where a bone is in the world this frame. */
 export interface Bone { p: THREE.Vector3; q: THREE.Quaternion }
 
@@ -201,7 +202,7 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   /** What the player's upgrades add against this one, right now. */
   private get prey() {
     const b = this.stage.boons;
-    return (this.kind === 'golem' ? 1 : 1 + 0.3 * b.n('giant')) * (this.stun > 0 || this.frozen > 0 ? 1 + 0.5 * b.n('crush') : 1);
+    return (this.kind === 'golem' || this.kind === 'imp' ? 1 : 1 + 0.3 * b.n('giant')) * (this.stun > 0 || this.frozen > 0 ? 1 + 0.5 * b.n('crush') : 1);
   }
 
   private nearest(from: THREE.Vector3) {
@@ -731,6 +732,8 @@ export class Horde {
   readonly list: Enemy[] = [];
   readonly shots: Shots;
   onKill: (e: Enemy) => void = () => {};
+  /** The real room, when that is where the fight is. */
+  den: Den | null = null;
   /** What this golem should go for (null for the player). */
   quarry: (e: Golem) => Quarry | null = () => null;
   onPerfect: (at: THREE.Vector3) => void = () => {};

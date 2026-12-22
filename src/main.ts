@@ -18,6 +18,7 @@ import './cinder';
 import './serpent';
 import './dragon';
 import './rival';
+import './imps';
 import { Boons } from './boons';
 import { Villagers } from './villagers';
 import { Game } from './game';
@@ -136,6 +137,15 @@ async function start() {
   };
   applyQuality();
 
+  /** The spot where the real room stands: no trees, and no meadow growing through the real floor. Returns its highest point. */
+  const clearSite = () => {
+    let top = -Infinity;
+    for (let dx = -6; dx <= 6; dx += 1.5) for (let dz = -6; dz <= 6; dz += 1.5) top = Math.max(top, terrain.height(SPAWN.x + dx, SPAWN.z + dz));
+    for (const t of world.blast(new THREE.Vector3(SPAWN.x, top, SPAWN.z), 11)) physics.removeTree(t);
+    terrain.clearGrass(SPAWN.x, SPAWN.z, 9);
+    return top;
+  };
+
   const rebuild = () => {
     spells.reset();
     bending.reset();
@@ -146,6 +156,7 @@ async function start() {
     nature.restore();
     world.restore();
     for (const t of world.trees) physics.addTree(t);
+    if (roomMode) clearSite();
     fx.clearMarks();
     fx.sfx.restore();
     renderer.shadowMap.needsUpdate = true;
@@ -362,22 +373,21 @@ async function start() {
 
   /** Mixed reality: stand the player's real floor on a level spot outside the village gate, clear of trees. */
   const enterRoom = () => {
-    horde.clear();
-    rebuild();
-    let top = -Infinity;
-    for (let dx = -6; dx <= 6; dx += 1.5) for (let dz = -6; dz <= 6; dz += 1.5) top = Math.max(top, terrain.height(SPAWN.x + dx, SPAWN.z + dz));
-    for (const t of world.blast(new THREE.Vector3(SPAWN.x, top, SPAWN.z), 11)) physics.removeTree(t);
-    terrain.clearGrass(SPAWN.x, SPAWN.z, 9); // no meadow growing through the real floor
+    game.start('free');
+    const top = clearSite();
     locomotion.place(SPAWN.x, SPAWN.z, 0);
     player.position.y = top + 0.4; // high enough that no grass pokes through the floor
     player.updateMatrixWorld(true);
     locomotion.enabled = false;
     xr.canTeleport = false;
     room.begin();
+    horde.den = room;
     pushMenu();
     ui.say('Looking at your room', 'One moment', '#bfe8ff', 2.5);
   };
   const leaveRoom = () => {
+    game.start('free');
+    horde.den = null;
     rebuild();
     room.clear();
     roomMode = false;

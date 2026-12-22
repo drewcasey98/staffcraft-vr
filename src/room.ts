@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type { Stage } from './stage';
 import type { Piece } from './pieces';
 import { TILE, pieceMaterial } from './atlas';
+import type { Cover, Den } from './imps';
+import { within } from './route';
 
 /** A flat surface of the real room, as the headset reports it. The surface lies in its own XZ plane. */
 export interface RoomPlane { matrix: THREE.Matrix4; polygon: { x: number; z: number }[]; label: string; vertical: boolean }
@@ -40,11 +42,16 @@ function material(label: string): { tile: number; tint: string } {
  * makes a table look cut in half. Walk up to a ghost and a warning grid
  * appears, because you can still bump into the real thing.
  */
-export class Room {
+export class Room implements Den {
   /** True once the room has been built from a scan. */
   built = false;
   /** A short description of what was found, for the wrist display. */
   summary = '';
+  /** The furniture, as boxes on the map. */
+  readonly covers: Cover[] = [];
+  private min = new THREE.Vector2();
+  private max = new THREE.Vector2();
+  private walls: { at: THREE.Vector3; into: THREE.Vector3 }[] = [];
   private pieces: Piece[] = [];
   private structures = new Set<number>();
   private ghostCount = 0;
@@ -236,6 +243,7 @@ export class Room {
         if (pl.label && pl.label !== 'wall' && pl.label !== 'other') continue;
         slab(pl.matrix, x0, x1, Math.min(0, away * WALL_T), Math.max(0, away * WALL_T), z0, z1, 0.55, 'wall', shell);
         walls++;
+        if (x1 - x0 > 1.2) this.walls.push({ at: pos.clone(), into: normal.clone().multiplyScalar(-away).setY(0).normalize() });
       } else if (pl.label === 'floor' || pos.y < 0.15) {
         continue; // the floor is made below, as one unbreakable piece
       } else if (pl.label === 'ceiling' || pos.y > 1.9) {
@@ -283,6 +291,24 @@ export class Room {
     this.stage.platform = { x: centre.x, z: centre.z, r: Math.hypot(fs.x, fs.z) / 2 + 0.6, y: this.floorY };
     for (const b of blocks) add(b.p, b.q, b.size, b.label, b.structure);
 
+    // the floor plan, for anything that walks about in here
+    const corner = new THREE.Vector3();
+    this.min.set(1e9, 1e9); this.max.set(-1e9, -1e9);
+    for (const x of [extent.min.x, extent.max.x]) for (const z of [extent.min.z, extent.max.z]) { corner.set(x, 0, z).applyMatrix4(rig); this.min.min(new THREE.Vector2(corner.x, corner.z)); this.max.max(new THREE.Vector2(corner.x, corner.z)); }
+    for (const w of this.walls) { w.at.applyMatrix4(rig); w.into.applyQuaternion(rigQ); }
+    const plan = new Map<number, Cover>();
+    for (const b of blocks) {
+      if (b.structure === shell) continue;
+      let c = plan.get(b.structure);
+      if (!c) plan.set(b.structure, (c = { min: new THREE.Vector2(1e9, 1e9), max: new THREE.Vector2(-1e9, -1e9), height: 0, structure: b.structure }));
+      corner.copy(b.p).applyMatrix4(rig);
+      const r = Math.min(b.size.x, b.size.z) / 2;
+      c.min.x = Math.min(c.min.x, corner.x - r); c.min.y = Math.min(c.min.y, corner.z - r);
+      c.max.x = Math.max(c.max.x, corner.x + r); c.max.y = Math.max(c.max.y, corner.z + r);
+      c.height = Math.max(c.height, corner.y + b.size.y / 2 - this.floorY);
+    }
+    this.covers.push(...plan.values());
+
     // which block rests on which (so a wall with its foot cut away comes down)
     const was = physics.floorY;
     physics.floorY = this.floorY;
@@ -293,6 +319,36 @@ export class Room {
     this.built = true;
     this.summary = note || `Your room: ${walls} wall${walls === 1 ? '' : 's'}, ${things} thing${things === 1 ? '' : 's'}`;
     for (const mesh of [this.mask, this.replica, this.warn]) mesh.visible = true;
+  }
+
+  inside(x: number, z: number, pad: number) { return x > this.min.x + pad && x < this.max.x - pad && z > this.min.y + pad && z < this.max.y - pad; }
+
+  keep(p: THREE.Vector3, pad: number) { p.x = THREE.MathUtils.clamp(p.x, this.min.x + pad, this.max.x - pad); p.z = THREE.MathUtils.clamp(p.z, this.min.y + pad, this.max.y - pad); }
+
+  stands(c: Cover) { const s = this.stage.physics.standing(c.structure); return s.up > s.of * 0.45; }
+
+  spot(far: number) {
+    const f = this.stage.feet;
+    for (let i = 0; i < 40; i++) {
+      const x = this.min.x + Math.random() * (this.max.x - this.min.x), z = this.min.y + Math.random() * (this.max.y - this.min.y);
+      if (!this.inside(x, z, 0.35) || Math.hypot(x - f.x, z - f.z) < far * (1 - i / 80) || this.covers.some((c) => within(c, x, z, 0.25))) continue;
+      return new THREE.Vector3(x, this.floorY, z);
+    }
+    return null;
+  }
+
+  breach() {
+    const f = this.stage.feet, open = this.walls.filter((w) => w.at.distanceTo(f) > 1.6 && !this.covers.some((c) => within(c, w.at.x + w.into.x * 0.6, w.at.z + w.into.z * 0.6, 0.3)));
+    const w = open[Math.floor(Math.random() * open.length)];
+    if (!w) return this.spot(1.8);
+    const at = w.at.clone().setY(this.floorY + 0.95);
+    this.stage.physics.throwing = false;
+    this.stage.physics.explode(at.clone().addScaledVector(w.into, -0.5), 1.5, 5, { breakRadius: 0.95, maxBreak: 14 });
+    this.stage.physics.throwing = true;
+    this.stage.fx.debris(at, 20, 4, '#f1ece2', 0.05, 0.6);
+    for (let i = 0; i < 8; i++) this.stage.fx.dust(at.clone().add(new THREE.Vector3((Math.random() - 0.5), Math.random() - 0.7, (Math.random() - 0.5))), 1);
+    this.stage.fx.sfx.at(at).boom(2);
+    return w.at.clone().addScaledVector(w.into, 0.35).setY(this.floorY);
   }
 
   /** Puts every broken piece of the room back. (The physics has already restored the blocks.) */
@@ -307,6 +363,7 @@ export class Room {
     if (this.pieces.length) this.stage.physics.discard(this.pieces);
     this.pieces = [];
     this.structures.clear();
+    this.covers.length = this.walls.length = 0;
     this.built = false;
     this.summary = '';
     this.stage.platform = null;
