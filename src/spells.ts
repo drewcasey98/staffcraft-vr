@@ -201,6 +201,7 @@ export class Spellbook {
   }
 
   private blazeHit(at: THREE.Vector3, k: number) {
+    this.stage.brand = 'fire';
     const hot = new THREE.Color('#ff7a1a');
     if (k === 0) {
       this.stage.blast(at, { radius: 4.4, strength: 8.5, breakRadius: 1.7, maxBreak: 10, damage: 36, fx: 1.15, color: hot, burn: 1.6, trees: 1.3 });
@@ -228,7 +229,9 @@ export class Spellbook {
   private wave(aim: Aim) {
     if (!this.ready('repulse', 0.45)) return;
     const c = COLOR.repulse;
+    this.stage.brand = 'air';
     this.physics.push(aim.origin, aim.dir, 22, 34, 15, 30);
+    this.stage.brand = '';
     this.stage.onRepulse(aim.origin, 22, aim.dir);
     for (let i = 0; i < 6; i++) {
       this.stage.after(i * 0.035, () => this.fx.bursts.ring(aim.origin.clone().addScaledVector(aim.dir, 0.5 + i * 2.6), aim.dir, c, 2 + i * 2.1, 0.5, 0.1, 0.42 - i * 0.04));
@@ -260,7 +263,9 @@ export class Spellbook {
     const c = COLOR.repulse;
     const at = this.stage.feet.clone().setY(this.stage.feet.y + 1);
     this.stage.hitStop(0.08);
+    this.stage.brand = 'air';
     this.physics.explode(at, 19, 16, { release: 12.5, damage: 50, lift: 0.75 });
+    this.stage.brand = '';
     this.stage.onRepulse(at, 19, null);
     for (const t of this.stage.world.blast(at, 9.5)) this.physics.removeTree(t);
     this.stage.terrain.ripple(at, 2.2);
@@ -509,6 +514,8 @@ export class Spellbook {
       }
       prev = p;
     }
+    this.stage.brand = 'spark';
+    this.stage.nature.shock(at);
     this.stage.blast(at, { radius: 4.8, strength: 9.5, breakRadius: 1.7, maxBreak: 8, damage: 60, fx: 0.9, color: c, burn: 1.8, trees: 1.6, smoke: false });
     this.fx.bursts.ring(at.clone().setY(at.y + 0.15), UP, blue, 6, 0.4);
     this.fx.glow.burst(at, 70, 12, c, 0.7, { gravity: -6, size: 0.07, drag: 0.5 });
@@ -612,6 +619,7 @@ export class Spellbook {
     if (b.tick <= 0) {
       b.tick = 0.07;
       this.haptic(0.6, 60);
+      this.stage.brand = 'fire';
       this.physics.beam(aim.origin, aim.dir, len, b.radius, 14, 9 + 9 * b.k, 5);
       for (const t of stage.world.trees) {
         if (!t.alive) continue;
@@ -786,6 +794,7 @@ export class Spellbook {
   private impact(at: THREE.Vector3) {
     const stage = this.stage;
     const hot = COLOR.meteor;
+    stage.brand = 'fire';
     stage.hitStop(0.22);
     stage.slowMo(0.4, 1.5);
     stage.blast(at, { radius: 27, strength: 18, breakRadius: 10.5, maxBreak: 60, damage: 450, fx: 0, crater: 10, depth: 2.4, burn: 17, trees: 28, lift: 0.75, vaporize: 6.5 });
@@ -845,6 +854,7 @@ export class Spellbook {
         const p = start.clone().addScaledVector(dir, i * 2.1).addScaledVector(side, (Math.random() - 0.5) * 1.2);
         p.y = stage.ground(p.x, p.z);
         // throw whatever is here up and out of the way, then the ice comes through
+        stage.brand = 'ice';
         this.physics.explode(p.clone().setY(p.y + 0.4), last ? 6 : 3, last ? 9 : 6.5, { breakRadius: last ? 2 : 0.9, maxBreak: last ? 8 : 2, damage: last ? 60 : 28, lift: 1.4, spare: TILE.ice });
         for (const t of stage.targets) if (t.alive && t.pos.distanceTo(p) < (last ? 6 : 3.2) + t.radius) t.freeze?.(4.5);
         for (const t of stage.world.blast(p, last ? 3 : 1.4)) this.physics.removeTree(t);

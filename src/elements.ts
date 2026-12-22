@@ -398,6 +398,17 @@ export class Bending {
     }
   }
 
+  /** Tells whatever is hit next what hit it. */
+  private brand(el: Element, n: P) { this.stage.brand = el === 'earth' ? 'stone' : el === 'water' && n.freeze ? 'ice' : el; }
+
+  /** Fire caught in a wind: a burning whirl where someone was alight. */
+  firestorm(at: THREE.Vector3) {
+    const move = MOVES.find((m) => m.kind === 'vortex' && m.element === 'fire');
+    if (!move || this.vortices.length > 3) return;
+    const a = Math.random() * 6.28;
+    this.spin(at.clone().setY(this.stage.ground(at.x, at.z)), new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), 'fire', { ...move.n, radius: 5, dur: 3.2, speed: 1.5, dmg: 34, rip: 1 });
+  }
+
   private freeze(at: THREE.Vector3, radius: number, seconds: number) {
     for (const t of this.stage.targets) if (t.alive && t.pos.distanceTo(at) < radius + t.radius) t.freeze?.(seconds);
   }
@@ -442,7 +453,9 @@ export class Bending {
     } else if (mv.kind === 'slash' && this.draw) this.slash(aim, el, n);
     else if (mv.kind === 'hurl') this.hurl(aim);
     else if (mv.kind === 'pull' && this.heldT > 0.15) {
+      this.stage.brand = 'air';
       this.physics.push(aim.origin, aim.dir, 24, 32, 17, 40);
+      this.stage.brand = '';
       this.stage.onRepulse(aim.origin, 24, aim.dir);
       for (let i = 0; i < 4; i++) this.stage.after(i * 0.04, () => this.hoop('air', aim.origin.clone().addScaledVector(aim.dir, 1 + i * 3.5), 2 + i * 2, 0.45, 0.12 + i * 0.05, aim.dir));
       this.fx.sfx.whoosh();
@@ -550,6 +563,7 @@ export class Bending {
   }
 
   private impact(at: THREE.Vector3, el: Element, n: P, scale: number) {
+    this.brand(el, n);
     const c = COLOR[el], fx = this.fx;
     const o: BlastOpts = {
       radius: n.radius * scale, strength: n.strength * (0.6 + 0.4 * scale), breakRadius: n.brk * scale, maxBreak: Math.round((n.maxBreak ?? 8) * scale), damage: n.dmg * scale,
@@ -681,6 +695,7 @@ export class Bending {
     // the flame pushes back: point it down to rise, up to sink, sideways to slide away from it
     if (n.thrust && (aim.dir.y < -0.25 || this.flight.flying)) this.flight.thrust(this.v.copy(aim.dir).multiplyScalar(-n.thrust));
     if (!tickNow) return;
+    this.brand(el, n);
     this.physics.push(aim.origin, aim.dir, n.range, n.cone, n.push, n.dmg);
     // whatever an enemy has in the air inside the stream: wind turns it back, the rest break it
     this.stage.counters?.sweep(aim.origin, aim.dir, n.range, Math.cos(THREE.MathUtils.degToRad(n.cone * 0.5 + 6)), el === 'air' ? 'turn' : 'break');
@@ -742,6 +757,7 @@ export class Bending {
     // a hair-thin white line at full reach, so a long cut still reads at the horizon
     const white = new THREE.Color('#ffffff');
     for (let i = 1; i < 16; i++) this.fx.segs.timedLine(o.clone().addScaledVector(dirs[i - 1], n.range), o.clone().addScaledVector(dirs[i], n.range), n.range * 0.002 + 0.006, white, 0.3);
+    this.brand(el, n);
     const res = n.range > 100 ? this.stage.cleave(wedge, n.range, n.budget) : (this.stage.counters?.split(wedge, n.range), this.physics.cutPlane(wedge, n.range, n.budget));
     res.cuts.slice(0, 40).forEach((at, i) => {
       this.fx.sparks(at, c, 5, 4);
@@ -785,6 +801,7 @@ export class Bending {
     if (el === 'water' && !n.spike) stage.nature.flood(1.5, 9); // the wave is the lake itself, heaved over its banks
     for (let i = 1; i <= count; i++) {
       stage.after(i * 0.045, () => {
+        this.brand(el, n);
         const grow = 0.6 + (i / count) * 0.7;
         const mid = start.clone().addScaledVector(dir, 1 + i * stepLen);
         mid.y = stage.ground(mid.x, mid.z);
@@ -965,6 +982,7 @@ export class Bending {
       z.tick -= dt;
       if (z.tick <= 0) {
         z.tick = 0.12;
+        this.brand(z.el, n);
         this.physics.explode(at, R, 5, { lift: n.lift, damage: (n.dmg * 0.12) / z.dur, release: R * 0.8, spare: n.column ? ROCK : undefined });
         if (z.el === 'fire') { this.stage.terrain.burn(z.pos, R * 0.8, 0.3); this.fx.flash(at, COLOR.fire, 0.7); }
       }
@@ -983,6 +1001,7 @@ export class Bending {
     const at = stage.feet.clone().setY(stage.feet.y + 1);
     const floor = stage.feet.clone().setY(stage.feet.y + 0.25);
     stage.hitStop(0.07);
+    this.brand(el, n);
     this.physics.explode(at, n.radius, n.strength, { release: n.radius * (el === 'earth' ? 0.62 : 0.5), damage: n.dmg, lift: n.lift, breakRadius: n.brk, maxBreak: 12 });
     stage.onRepulse(at, n.radius, null);
     this.fellTrees(at, n.radius * 0.5);
@@ -1109,6 +1128,10 @@ export class Bending {
 
   private vortex(aim: Aim, el: Element, n: P) {
     const { point, dir } = this.groundPoint(aim, n.radius + 3, 70);
+    this.spin(point, dir, el, n);
+  }
+
+  private spin(point: THREE.Vector3, dir: THREE.Vector3, el: Element, n: P) {
     const ribs: Ribbon[] = [];
     const count = n.radius > 12 ? 7 : 5;
     for (let i = 0; i < count; i++) ribs.push(this.flows.ribbon(el === 'fire' ? 'fire' : 'air', 26, 6));
@@ -1127,6 +1150,7 @@ export class Bending {
     for (let i = this.vortices.length - 1; i >= 0; i--) {
       const vx = this.vortices[i], n = vx.n, R = n.radius;
       vx.t += dt;
+      this.brand(vx.el, n);
       vx.ang += dt * 5;
       vx.pos.addScaledVector(vx.dir, n.speed * dt);
       vx.pos.y = stage.ground(vx.pos.x, vx.pos.z);
@@ -1293,6 +1317,8 @@ export class Bending {
     this.hoop('ember', hit, 4, 0.35, 0.05);
     this.arcs('ember', hit, 7, 5, 5, 9, 0.02, 0.6);
     stage.hitStop(0.05);
+    stage.brand = 'spark';
+    stage.nature.shock(hit);
     stage.blast(hit, { radius: 5.5, strength: 9, breakRadius: 1.7, maxBreak: 8, damage: n.dmg, fx: 0.9, color: c, burn: 1.6, trees: 1.5 });
     // it jumps to whoever stands nearest, then on from there
     const done = new Set<unknown>();

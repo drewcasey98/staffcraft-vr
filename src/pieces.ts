@@ -720,6 +720,9 @@ export class Physics {
   // ---------------------------------------------------------------- stepping
 
   /** Enemy parts are moved by hand, not by forces. */
+  /** How brightly a piece glows. */
+  setGlow(p: Piece, glow: number) { p.glow = glow; p.pool?.setGlow(p, glow); }
+
   moveKinematic(p: Piece, pos: THREE.Vector3, quat: THREE.Quaternion) {
     if (p.gone || p.kind !== 'kinematic') return;
     p.pos.copy(pos);

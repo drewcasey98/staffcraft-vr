@@ -14,6 +14,9 @@ import { Bending, MOVES } from './elements';
 import { WIZARD, ELEMENTS, type Loadout, type Group } from './abilities';
 import { Horde } from './enemies';
 import './colossus';
+import './cinder';
+import './serpent';
+import './dragon';
 import './rival';
 import { Game, MAX_HP } from './game';
 import { UI } from './ui';
@@ -220,7 +223,8 @@ async function start() {
     end() { this.held = false; spells.end(); bending.end(); },
   };
 
-  const pushMenu = () => ui.setState({ best: game.best, difficulty: game.difficulty, powers: battlePowers === 'elements' ? 'Elements' : 'Spells', room: roomMode });
+  const earFwd = new THREE.Vector3(), earUp = new THREE.Vector3(), earTurn = new THREE.Quaternion();
+  const pushMenu = () => ui.setState({ best: game.best, difficulty: game.difficulty, powers: battlePowers === 'elements' ? 'Elements' : 'Spells', room: roomMode, boss: game.pick });
   let roomMode = false;
 
   // --- wildfire, water and wind
@@ -244,6 +248,7 @@ async function start() {
     },
     rebuild: () => { rebuild(); ui.hide(); },
     toggleTurn: () => (locomotion.snapTurn = !locomotion.snapTurn),
+    boss: () => { game.cycleBoss(); pushMenu(); },
     difficulty: (mode) => { game.cycleDifficulty(mode); pushMenu(); },
     powers: () => {
       battlePowers = battlePowers === 'elements' ? 'spells' : 'elements';
@@ -253,6 +258,7 @@ async function start() {
     },
     close: () => ui.hide(),
   });
+  horde.onFirestorm = (at) => bending.firestorm(at);
   const game = new Game(stage, horde, {
     banner: (title, sub, color, seconds) => ui.say(title, sub, color, seconds),
     rebuild: (keep) => { rebuild(); if (keep) clearOfHouses(); },
@@ -605,6 +611,8 @@ async function start() {
     }
     room.update(stage.head, hands);
 
+    fx.sfx.listen(stage.head, camera.getWorldDirection(earFwd), earUp.set(0, 1, 0).applyQuaternion(camera.getWorldQuaternion(earTurn)));
+    stage.brand = '';
     game.update(worldDt, realDt);
     horde.update(worldDt);
     nature.update(worldDt);

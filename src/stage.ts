@@ -32,8 +32,11 @@ export interface BlastOpts {
   vaporize?: number;
 }
 
+/** What a blow is made of, for elements that do more together. */
+export type Brand = '' | 'fire' | 'water' | 'ice' | 'spark' | 'air' | 'stone';
+
 /** An enemy, as spells see it: something to seek, chain to, freeze or strike directly. */
-export interface Target { pos: THREE.Vector3; radius: number; alive: boolean; damage(amount: number, kind: string, from?: THREE.Vector3): void; freeze?(seconds: number): void }
+export interface Target { pos: THREE.Vector3; radius: number; alive: boolean; damage(amount: number, kind: string, from?: THREE.Vector3): void; freeze?(seconds: number): void; soak?(seconds: number): void }
 
 /**
  * The shared stage every system acts on: the world, its physics and effects,
@@ -60,6 +63,8 @@ export class Stage {
   rigY = -Infinity;
   /** A raised floor (the real room in mixed reality): inside the circle, the ground is at `y`. */
   platform: { x: number; z: number; r: number; y: number } | null = null;
+  /** What the player's power in hand is made of right now. Set by the power just before it strikes, cleared straight after. */
+  brand: Brand = '';
   private stop = 0;
   private slow = 0;
   private slowScale = 1;
@@ -94,8 +99,9 @@ export class Stage {
     for (let i = this.later.length - 1; i >= 0; i--) {
       const l = this.later[i];
       l.t -= dt;
-      if (l.t <= 0) { this.later.splice(i, 1); l.fn(); }
+      if (l.t <= 0) { this.later.splice(i, 1); this.brand = ''; l.fn(); }
     }
+    this.brand = '';
     return dt;
   }
 

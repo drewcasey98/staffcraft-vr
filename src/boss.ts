@@ -18,6 +18,7 @@ export abstract class Boss extends Enemy {
   private queue: string[] = [];
   private chain = 0;
   private gap = 0;
+  protected colossal = true;
   protected cd = 3;
   /** How many last-instant counters it has taken since it last reeled. */
   private poise = 0;
@@ -52,6 +53,8 @@ export abstract class Boss extends Enemy {
     if (this.poise >= 3) { this.poise = 0; this.stagger(this.nightmare ? 3.2 : 4); }
     else this.stage.fx.shock(this.pos, new THREE.Color('#ffd24a'), this.radius * 1.6, 0.4, 0.5);
   }
+
+  protected jolt() { this.stage.fx.shock(this.pos, new THREE.Color('#9fd8ff'), this.radius * 1.4, 0.35, 0.6); }
 
   protected reeling() { this.queue = []; this.move = ''; this.t = -1; this.strikeIn = Infinity; this.cd = 1.2; }
 

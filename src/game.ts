@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Stage } from './stage';
-import type { Enemy, Horde } from './enemies';
+import type { BossKind, Enemy, Horde } from './enemies';
 import { PLAY_RADIUS } from './terrain';
 
 export type Mode = 'free' | 'siege' | 'duel' | 'colossus';
@@ -9,7 +9,15 @@ export const MODES: { id: Mode; name: string; blurb: string }[] = [
   { id: 'free', name: 'Free Play', blurb: 'The village is yours. Nothing fights back.' },
   { id: 'siege', name: 'Golem Siege', blurb: 'Waves of stone golems. How long can you last?' },
   { id: 'duel', name: 'Rival Duel', blurb: 'Three rounds against another mage.' },
-  { id: 'colossus', name: 'Colossus', blurb: 'Break its armor, take its arms, find the core.' },
+  { id: 'colossus', name: 'Boss Fight', blurb: '' },
+];
+
+/** The bosses: where each one appears, where you stand, and what to know about it. */
+export const BOSSES: { id: BossKind; name: string; blurb: string; color: string; intro: string; hp: number; at: [number, number]; you: [number, number, number]; end: string }[] = [
+  { id: 'colossus', name: 'Colossus', blurb: 'Break its armor, take its arms, find the core.', color: '#ff5a3a', intro: 'Something is waking beyond the chapel', hp: 4200, at: [0, -42], you: [0, 22, 0], end: 'The Colossus falls' },
+  { id: 'serpent', name: 'Lake Serpent', blurb: 'Always soaked: lightning. The gem is on its brow.', color: '#4fc8ff', intro: 'The lake is moving', hp: 3900, at: [-39, 66], you: [-14, 40, 0.75 * Math.PI], end: 'The lake is still' },
+  { id: 'dragon', name: 'Storm Dragon', blurb: 'Meet it in the air. Tear a wing and it falls.', color: '#b8a0ff', intro: 'Look up', hp: 3600, at: [0, -74], you: [0, 30, 0], end: 'The sky clears' },
+  { id: 'cinder', name: 'Cinder King', blurb: 'Put its fire out with water, then break it.', color: '#ff9a3a', intro: 'The grass is starting to smoke', hp: 4400, at: [0, -42], you: [0, 22, 0], end: 'The fire dies' },
 ];
 
 export interface GameHooks {
@@ -49,10 +57,12 @@ export class Game {
   best: Record<string, number> = {};
   /** Difficulty level (an index into DIFFICULTY) for each battle mode. */
   difficulty: Record<string, number> = { siege: 1, duel: 1, colossus: 1 };
+  /** Which boss the boss fight is against (an index into BOSSES). */
+  pick = 0;
   private state: 'idle' | 'fight' | 'pause' | 'over' = 'idle';
   private timer = 0;
   private sinceHurt = 99;
-  private toSpawn: { kind: 'golem' | 'brute' | 'colossus'; at: number }[] = [];
+  private toSpawn: { kind: 'golem' | 'brute' | BossKind; at: number }[] = [];
   private clock = 0;
   private addTimer = 0;
   private boss: Enemy | null = null;
@@ -63,10 +73,20 @@ export class Game {
       const saved = JSON.parse(localStorage.getItem('staffcraft.difficulty') ?? '{}');
       for (const k of Object.keys(this.difficulty)) if (Number.isInteger(saved[k]) && DIFFICULTY[saved[k]]) this.difficulty[k] = saved[k];
     } catch { /* keep the defaults */ }
+    try { const n = Number(localStorage.getItem('staffcraft.boss') ?? 0); if (BOSSES[n]) this.pick = n; } catch { /* the first one, then */ }
     horde.onKill = (e) => this.killed(e);
     horde.onPerfect = () => { if (this.playing) this.score += Math.round(100 * this.level.score); };
     horde.announce = (text, color) => hooks.banner(text, '', color, 2.2);
     stage.onHurt = (amount, from) => this.hurt(amount, from);
+  }
+
+  get foe() { return BOSSES[this.pick]; }
+  /** Best scores are kept for every boss separately. */
+  scoreKey(mode: Mode = this.mode) { return mode === 'colossus' ? this.foe.id : mode; }
+
+  cycleBoss() {
+    this.pick = (this.pick + 1) % BOSSES.length;
+    try { localStorage.setItem('staffcraft.boss', String(this.pick)); } catch { /* private browsing */ }
   }
 
   get playing() { return this.mode !== 'free'; }
@@ -125,7 +145,7 @@ export class Game {
     fx.sfx.fanfare(true);
     if (mode === 'siege') { this.hooks.place(0, 12, 0); this.hooks.banner('Golem Siege', 'They are coming out of the ground', '#ffb040', 2.6); }
     if (mode === 'duel') { this.hooks.place(0, 14, 0); this.hooks.banner('Rival Duel', 'Best the other mage three times', '#c060ff', 2.6); }
-    if (mode === 'colossus') { this.hooks.place(0, 22, 0); this.hooks.banner('Colossus', 'Something is waking beyond the chapel', '#ff5a3a', 2.8); }
+    if (mode === 'colossus') { const f = this.foe; this.hooks.place(...f.you); this.hooks.banner(f.name, f.intro, f.color, 2.8); }
   }
 
   /** Back to free play, keeping whatever is left of the village. */
@@ -141,8 +161,8 @@ export class Game {
   }
 
   private record() {
-    if (this.score > (this.best[this.mode] ?? 0)) {
-      this.best[this.mode] = this.score;
+    if (this.score > (this.best[this.scoreKey()] ?? 0)) {
+      this.best[this.scoreKey()] = this.score;
       try { localStorage.setItem('staffcraft.best', JSON.stringify(this.best)); } catch { /* private browsing */ }
       return true;
     }
@@ -167,7 +187,7 @@ export class Game {
       this.stage.slowMo(0.3, 1.5);
       this.stage.fx.sfx.fanfare(false);
       const best = this.record();
-      const sub = this.mode === 'siege' ? `You reached wave ${this.wave} with ${this.score} points${best ? '. A new best' : ''}` : this.mode === 'duel' ? `The Rival wins round ${this.round}` : 'The Colossus stands';
+      const sub = this.mode === 'siege' ? `You reached wave ${this.wave} with ${this.score} points${best ? '. A new best' : ''}` : this.mode === 'duel' ? `The Rival wins round ${this.round}` : `The ${this.foe.name} still stands`;
       this.hooks.banner('Defeated', sub, '#ff5a4a', 4.2);
     }
   }
@@ -204,7 +224,7 @@ export class Game {
     let at = 0;
     for (let i = 0; i < n; i++) { this.toSpawn.push({ kind: 'golem', at }); at += 0.7; }
     if (this.wave % 3 === 0) this.toSpawn.push({ kind: 'brute', at: at + 0.5 });
-    if (this.wave % 5 === 0) this.toSpawn.push({ kind: 'colossus', at: at + 2 });
+    if (this.wave % 5 === 0) this.toSpawn.push({ kind: this.wave % 10 === 0 ? BOSSES[1 + Math.floor(Math.random() * 3)].id : 'colossus', at: at + 2 });
     this.hooks.banner(`Wave ${this.wave}`, this.wave % 5 === 0 ? 'The ground is shaking' : this.wave % 3 === 0 ? 'Something bigger is with them' : '', '#ffb040', 2.2);
     this.stage.fx.sfx.warn();
     this.clock = 0;
@@ -238,7 +258,7 @@ export class Game {
       if (this.mode === 'siege') this.nextWave();
       else if (this.mode === 'duel') this.nextRound();
       else {
-        this.boss = this.horde.spawn('colossus', 0, -42, 4200);
+        this.boss = this.horde.spawn(this.foe.id, ...this.foe.at, this.foe.hp);
         this.addTimer = 22;
       }
       return;
@@ -250,9 +270,10 @@ export class Game {
       const s = this.toSpawn[i];
       if (s.at > this.clock) continue;
       this.toSpawn.splice(i, 1);
-      const [x, z] = s.kind === 'colossus' ? this.spawnPoint(38, 48) : this.spawnPoint(18, 34);
-      const e = this.horde.spawn(s.kind, x, z, s.kind === 'colossus' ? 1800 : undefined);
-      if (s.kind === 'colossus') this.boss = e;
+      const big = s.kind !== 'golem' && s.kind !== 'brute';
+      const [x, z] = big ? this.spawnPoint(38, 48) : this.spawnPoint(18, 34);
+      const e = this.horde.spawn(s.kind, x, z, big ? 1800 : undefined);
+      if (big) this.boss = e;
     }
 
     if (this.mode === 'siege') {
@@ -274,10 +295,10 @@ export class Game {
     } else if (this.mode === 'colossus') {
       if (!this.boss) {
         for (const e of [...this.horde.list]) e.die();
-        this.win('The Colossus falls', `In ${Math.floor(this.clock / 60)}:${String(Math.floor(this.clock % 60)).padStart(2, '0')}`, Math.max(500, 6000 - Math.floor(this.clock) * 12));
+        this.win(this.foe.end, `In ${Math.floor(this.clock / 60)}:${String(Math.floor(this.clock % 60)).padStart(2, '0')}`, Math.max(500, 6000 - Math.floor(this.clock) * 12));
       } else {
         this.addTimer -= dt;
-        if (this.addTimer <= 0 && this.horde.alive < 4) {
+        if (this.addTimer <= 0 && this.horde.alive < 4 && this.foe.id === 'colossus') {
           this.addTimer = 20;
           for (let i = 0; i < 2; i++) { const [x, z] = this.spawnPoint(16, 30); this.horde.spawn('golem', x, z); }
         }

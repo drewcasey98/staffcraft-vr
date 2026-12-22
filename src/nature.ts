@@ -128,7 +128,21 @@ export class Nature {
   /** Rain and thrown water: the ground is wet, and what burned there is out. */
   wet(center: THREE.Vector3, radius: number) {
     this.stage.terrain.soak(center, radius, 0.8);
+    for (const t of this.stage.targets) if (t.alive && Math.hypot(t.pos.x - center.x, t.pos.z - center.z) < radius + t.radius) t.soak?.(12);
     return this.douse(center, radius);
+  }
+
+  /** Lightning came down here: if it is in water, everything standing in that water feels it. */
+  shock(at: THREE.Vector3) {
+    const { terrain, fx, targets } = this.stage;
+    if (terrain.waterDepth(at.x, at.z) < 0.12) return;
+    const y = terrain.waterLevel + 0.05, c = this.c.set('#a8d8ff').clone();
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * 6.28 + Math.random() * 0.5, r = 5 + Math.random() * 9;
+      const to = new THREE.Vector3(at.x + Math.cos(a) * r, y, at.z + Math.sin(a) * r);
+      if (terrain.waterDepth(to.x, to.z) > 0.05) fx.segs.bolt(new THREE.Vector3(at.x, y, at.z), to, c, 0.4, 0.03);
+    }
+    for (const t of targets) if (t.alive && t.pos.distanceTo(at) < 24 && terrain.waterDepth(t.pos.x, t.pos.z) > 0.12) { t.soak?.(6); fx.segs.bolt(new THREE.Vector3(at.x, y, at.z), t.pos, c, 0.35, 0.05); t.damage(45, 'bolt', at); }
   }
 
   // ---------------------------------------------------------------- fire

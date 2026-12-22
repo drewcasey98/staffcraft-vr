@@ -22,6 +22,8 @@ export interface PartDef {
   core?: boolean;
   /** Armour: this part belongs to a plate that has to be broken before what is under it can really be hurt. */
   plate?: string;
+  /** For bodies that aren't people (serpents, dragons): which bone it rides on, in place of a pivot and a swing. */
+  bone?: number;
 }
 interface Part { piece: Piece; def: PartDef; tint: THREE.Color; turn: THREE.Quaternion | null }
 /** A piece of armour: soaks up hits until it cracks and flies off. */
@@ -32,6 +34,7 @@ const X = new THREE.Vector3(1, 0, 0);
 const WHITE = new THREE.Color('#ffffff');
 const GOLD = new THREE.Color('#ffd24a');
 const EMBER = new THREE.Color('#ff7a3a');
+const SPARK = new THREE.Color('#9fd8ff'), DROP = new THREE.Color('#8fd0ff');
 const FROST = new THREE.Color('#9fe0ff');
 const HIP = 0.8; // of the unscaled body
 const HURT = new THREE.Color('#ff8a70');
@@ -56,6 +59,7 @@ export function golemParts(eye: string, heavy: boolean): PartDef[] {
       { size: [0.7, 0.3, 0.3], pivot: [0, 0.8, 0], offset: [0, 0.75, -0.42], tile: TILE.stone, swing: 'none' },
     );
   }
+  for (const p of parts) if (p.tile === TILE.golem) p.bright = 1.5;
   return parts;
 }
 
@@ -87,7 +91,10 @@ export const MAGE_PARTS: PartDef[] = [
   { size: [0.05, 0.3, 0.05], pivot: [0.4, 1.62, 0], offset: [0.16, 0.52, 0.3], tile: TILE.plate, tint: '#ffcf70', swing: 'armR', rot: [0, 0, -0.3] },
 ];
 
-export type EnemyKind = 'golem' | 'brute' | 'colossus' | 'rival';
+export type BossKind = 'colossus' | 'serpent' | 'dragon' | 'cinder';
+export type EnemyKind = 'golem' | 'brute' | 'rival' | BossKind;
+/** Where a bone is in the world this frame. */
+export interface Bone { p: THREE.Vector3; q: THREE.Quaternion }
 
 export abstract class Enemy implements PieceOwner, Target, Thrower {
   /** Centre of the body (what spells aim at). */
@@ -105,8 +112,17 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   strikeIn = Infinity;
   /** How far away that blow can be countered from. */
   strikeReach = 4;
+  /** Seconds left soaked, and alight. What each does depends on what hits it next. */
+  wet = 0;
+  lit = 0;
+  private burnT = 0;
+  /** Seconds before the same combination can go off on it again. */
+  private spent = 0;
   protected parts: Part[] = [];
   readonly plates = new Map<string, Plate>();
+  protected readonly bones: Bone[] = [];
+  /** The plates that hide the weak point. */
+  protected cover: string[] = [];
   protected limbs: Partial<Record<Swing, number>> = {};
   /** Leaning forward from the hips (radians). */
   protected lean = 0;
@@ -173,6 +189,9 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
     this.cutProof = 0.8;
     const hit = parts.map((p) => this.parts.find((q) => q.piece === p)).filter((p): p is Part => !!p);
     let guarded = false;
+    // a blade through ice does what a stone does
+    const ice = this.frozen > 0;
+    if (ice) { this.bleed((this.react(20, 'impact')) * this.horde.might, 'impact', at); if (!this.alive) return; }
     for (const id of new Set(hit.map((p) => p.def.plate))) if (id && this.plates.has(id)) { guarded = true; this.crack(id, this.cutDamage * this.horde.might); }
     for (const swing of new Set(hit.map((p) => p.def.swing))) if (this.limbs[swing] !== undefined) this.wound(swing, this.cutDamage * 1.2 * this.horde.might);
     this.bleed(this.cutDamage * this.horde.might * (guarded ? 0.5 : 1) * (this.stun > 0 ? 2 : 1), 'cut', at);
@@ -187,7 +206,8 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   private take(part: Part | undefined, amount: number, kind: string, from?: THREE.Vector3) {
     if (!this.alive || amount <= 0) return;
     if (kind === 'cut') { if (part) this.cut([part.piece], from ?? this.pos); return; }
-    amount *= this.horde.might;
+    amount = this.react(amount, kind) * this.horde.might * this.resist(this.stage.brand || kind);
+    if (!this.alive) return;
     if (this.stun > 0) amount *= 2;
     const plate = part?.def.plate;
     if (plate && this.plates.has(plate)) { this.crack(plate, amount); amount *= 0.35; }
@@ -195,6 +215,86 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
     if (part && this.limbs[part.def.swing] !== undefined) this.wound(part.def.swing, amount);
     this.bleed(amount, kind, from);
   }
+
+  /**
+   * Elements that do more together. Soaked and struck by lightning, alight and
+   * caught in a wind, frozen and hit by stone... Returns the damage after that.
+   */
+  private react(amount: number, kind: string): number {
+    const stage = this.stage, fx = stage.fx;
+    const brand = stage.brand || (kind === 'bolt' ? 'spark' : kind === 'fire' ? 'fire' : kind === 'impact' ? 'stone' : '');
+    const top = () => this.pos.clone().setY(this.root.y + this.lift + this.height * 0.8);
+    switch (brand) {
+      case 'fire':
+        if (this.wet > 0) {
+          // the water boils off it
+          this.wet = 0;
+          if (this.spent > 0) break;
+          this.spent = 1;
+          this.steam();
+          return amount * 1.3 + 15;
+        }
+        this.lit = Math.max(this.lit, 6);
+        break;
+      case 'water':
+        if (this.lit > 0) { this.lit = 0; this.steam(); amount += 15; }
+        this.soak(12);
+        break;
+      case 'ice': this.lit = 0; break;
+      case 'spark': {
+        if (this.wet <= 0 || this.spent > 0) break;
+        this.spent = 1.6;
+        this.wet = Math.max(0, this.wet - 5);
+        this.horde.shots.say('ELECTRIFIED', top(), '#a8e0ff', 0.4, 1.4);
+        fx.sfx.at(this.pos).thunder();
+        for (let i = 0; i < 7; i++) fx.segs.bolt(this.pos.clone().add(new THREE.Vector3().randomDirection().multiplyScalar(this.radius)), this.pos.clone().add(new THREE.Vector3().randomDirection().multiplyScalar(this.radius * 1.2)), SPARK, 0.35, 0.03);
+        // it leaps to everyone else who is wet
+        const from = this.pos.clone();
+        this.horde.list.filter((e) => e !== this && e.alive && e.wet > 0 && e.pos.distanceTo(from) < 16).slice(0, 5).forEach((e, i) => stage.after(0.09 * (i + 1), () => {
+          if (!e.alive) return;
+          fx.segs.bolt(from, e.pos, SPARK, 0.35, 0.05);
+          e.damage(amount * 0.8, 'bolt', from);
+        }));
+        this.jolt(1.3);
+        return amount * 2.2;
+      }
+      case 'air':
+        if (this.lit <= 0 || this.spent > 0) break;
+        this.spent = 4;
+        this.horde.shots.say('FIRESTORM', top(), '#ffb060', 0.4, 1.4);
+        this.horde.onFirestorm(this.pos);
+        return amount + 20;
+      case 'stone':
+        if (this.frozen <= 0) break;
+        this.frozen = 0;
+        this.horde.shots.say('SHATTERED', top(), '#dff6ff', 0.4, 1.5);
+        fx.sfx.at(this.pos).ice(); fx.sfx.at(this.pos).clang();
+        fx.debris(this.pos, 26, 9, '#cfefff', 0.14 * Math.sqrt(this.scale), 0.9);
+        fx.shock(this.pos, FROST, 2.4 * this.scale, 0.35, 0.8);
+        stage.hitStop(0.07);
+        return amount * 3 + 70;
+    }
+    return amount;
+  }
+
+  /** Small things are thrown off balance by a jolt; bosses shrug it off. */
+  protected jolt(seconds: number) { this.stun = Math.max(this.stun, seconds); this.reeling(); }
+
+  private steam() {
+    const fx = this.stage.fx;
+    this.horde.shots.say('SCALDED', this.pos.clone().setY(this.root.y + this.lift + this.height * 0.8), '#f0f6ff', 0.4, 1.2);
+    fx.sfx.at(this.pos).whoosh();
+    for (let i = 0; i < 16; i++) fx.smoke.emit(this.pos.clone().add(new THREE.Vector3().randomDirection().multiplyScalar(this.radius * 0.7)), new THREE.Vector3().randomDirection().multiplyScalar(2).setY(2 + Math.random() * 3), WHITE, 1.2 + Math.random() * 0.8, { size: 0.5 * this.scale, grow: 1.8, alpha: 0.3, drag: 1 });
+  }
+
+  /** Drenched: lightning will hurt, and cold will hold for longer. */
+  soak(seconds: number) { if (this.alive) { this.wet = Math.max(this.wet, seconds); this.lit = 0; } }
+
+  /** How much a kind of damage counts against it. */
+  protected resist(_kind: string) { return 1; }
+
+  /** Too big to be held still for long. */
+  protected colossal = false;
 
   /** True for enemies that wear plates at all. */
   protected armored = false;
@@ -242,12 +342,15 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
     at.divideScalar(n);
     fx.sfx.at(at).clang();
     if (!earned) return;
-    const bare = this.parts.some((p) => p.def.core) && ![...this.plates.keys()].some((k) => k.startsWith('chest'));
-    this.horde.shots.say(id.startsWith('chest') && bare ? 'CORE EXPOSED' : 'ARMOR BROKEN', at, '#ffb070', 0.6, 1.3);
+    const bare = this.cover.includes(id) && this.bare;
+    this.horde.shots.say(bare ? 'CORE EXPOSED' : 'ARMOR BROKEN', at, '#ffb070', 0.6, 1.3);
     this.stage.hitStop(0.05);
     this.stage.shake(at, 2);
     this.plateBroken(id);
   }
+
+  /** Nothing covers the weak point any more. */
+  protected get bare() { return this.armored && !this.cover.some((k) => this.plates.has(k)); }
 
   protected plateBroken(_id: string) {}
 
@@ -309,7 +412,10 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   }
 
   freeze(seconds: number) {
-    if (!this.alive || this.kind === 'colossus') { if (this.alive) this.frozen = Math.max(this.frozen, seconds * 0.3); return; }
+    if (this.wet > 0 && this.frozen <= 0) { seconds *= 1.8; this.wet = 0; this.horde.shots.say('FROZEN SOLID', this.pos.clone().setY(this.root.y + this.height), '#bfeaff', 0.4, 1.2); }
+    this.lit = 0;
+    if (!this.alive) return;
+    if (this.colossal) seconds *= 0.3; // cold barely holds the biggest
     this.frozen = Math.max(this.frozen, seconds);
   }
 
@@ -369,6 +475,9 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
     if (!this.alive) return;
     this.time += dt;
     this.cutProof -= dt;
+    this.spent -= dt;
+    this.elements(dt);
+    if (!this.alive) return;
     if (this.frozen > 0) {
       this.frozen -= dt;
       if (Math.random() < dt * 8) this.stage.fx.glow.emit(this.pos.clone().add(new THREE.Vector3().randomDirection().multiplyScalar(this.radius)), new THREE.Vector3(0, -0.4, 0), FROST, 0.8, { size: 0.06 });
@@ -394,7 +503,24 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
     this.pose(dt);
   }
 
-  private pose(dt: number) {
+  /** What being wet or on fire looks like, and what fire costs it. */
+  private elements(dt: number) {
+    const { fx, terrain } = this.stage;
+    if (this.wet <= 0 && terrain.waterDepth(this.root.x, this.root.z) > 0.25 && this.lift < 1) this.soak(3);
+    const spot = () => this.pos.clone().add(this.off.randomDirection().multiplyScalar(this.radius * 0.8));
+    if (this.wet > 0) {
+      this.wet -= dt;
+      if (Math.random() < dt * 12) fx.glow.emit(spot(), new THREE.Vector3(0, -0.5, 0), DROP, 0.7, { size: 0.05 + 0.01 * this.scale, gravity: -7 });
+    }
+    if (this.lit > 0) {
+      this.lit -= dt;
+      if (Math.random() < dt * 26) fx.flame.emit(spot(), new THREE.Vector3((Math.random() - 0.5) * 0.6, 1.8, (Math.random() - 0.5) * 0.6), EMBER, 0.6, { size: 0.16 * this.scale, grow: 1.2 });
+      this.burnT -= dt;
+      if (this.burnT <= 0) { this.burnT = 0.5; this.bleed(4 * this.horde.might * (this.stun > 0 ? 2 : 1), 'burn'); }
+    }
+  }
+
+  protected pose(dt: number) {
     const ph = this.stage.physics;
     this.q.setFromAxisAngle(UP, this.yaw);
     const s = this.scale;
@@ -404,30 +530,38 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
     const retint = tintNow !== this.tinted;
     this.tinted = tintNow;
     this.leanQ.setFromAxisAngle(X, this.lean);
-    const bare = this.armored && ![...this.plates.keys()].some((k) => k.startsWith('chest'));
+    const bare = this.bare;
     for (const { piece, def, tint, turn } of this.parts) {
       if (piece.gone || piece.owner !== this) continue;
-      const a = this.angles[def.swing];
-      this.pq.setFromAxisAngle(X, a);
-      this.off.set(def.offset[0], def.offset[1], def.offset[2]).applyQuaternion(this.pq).add(this.pp.set(def.pivot[0], def.pivot[1], def.pivot[2]));
-      if (def.swing !== 'legL' && def.swing !== 'legR') {
-        // everything above the hips leans together
-        this.off.y -= HIP; this.off.applyQuaternion(this.leanQ).y += HIP;
-        this.pq.premultiply(this.leanQ);
+      if (def.bone !== undefined) {
+        const bone = this.bones[def.bone];
+        this.off.set(def.offset[0], def.offset[1], def.offset[2]);
+        if (def.core && bare) this.off.y += 0.04 + 0.02 * Math.sin(this.time * 7);
+        this.pp.copy(this.off.multiplyScalar(s).applyQuaternion(bone.q)).add(bone.p);
+        this.pq.copy(bone.q);
+        if (turn) this.pq.multiply(turn);
+      } else {
+        const a = this.angles[def.swing];
+        this.pq.setFromAxisAngle(X, a);
+        this.off.set(def.offset[0], def.offset[1], def.offset[2]).applyQuaternion(this.pq).add(this.pp.set(def.pivot[0], def.pivot[1], def.pivot[2]));
+        if (def.swing !== 'legL' && def.swing !== 'legR') {
+          // everything above the hips leans together
+          this.off.y -= HIP; this.off.applyQuaternion(this.leanQ).y += HIP;
+          this.pq.premultiply(this.leanQ);
+        }
+        if (def.core && bare) this.off.z += 0.05 + 0.02 * Math.sin(this.time * 7);
+        this.off.multiplyScalar(s).applyQuaternion(this.q);
+        if (turn) this.pq.multiply(turn);
+        this.pp.copy(this.root).add(this.off);
+        this.pp.y += this.lift;
+        this.pq.premultiply(this.q);
       }
-      if (def.core && bare) this.off.z += 0.05 + 0.02 * Math.sin(this.time * 7);
-      this.off.multiplyScalar(s).applyQuaternion(this.q);
-      if (turn) this.pq.multiply(turn);
-      this.pp.copy(this.root).add(this.off);
-      this.pp.y += this.lift;
-      this.pq.premultiply(this.q);
       ph.moveKinematic(piece, this.pp, this.pq);
       if (retint) ph.tint(piece, tintNow && !def.glow ? tintNow : tint);
     }
-    this.pos.copy(this.root);
-    this.pos.y += this.lift + this.height * 0.55;
+    this.centre(this.pos);
     if (this.bar && this.barCanvas) {
-      this.bar.position.copy(this.root).setY(this.root.y + this.lift + this.height + 1.1 * Math.sqrt(s));
+      this.barSpot(this.bar.position);
       const shown = Math.round((Math.max(0, this.hp) / this.maxHp) * 100);
       if (shown !== this.barShown) {
         this.barShown = shown;
@@ -441,6 +575,11 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   }
 
   protected say(text: string, color: string) { this.horde.announce(text, color); }
+
+  /** Where the middle of it is, for things that aim at it. */
+  protected centre(out: THREE.Vector3) { out.copy(this.root).y += this.lift + this.height * 0.55; }
+  /** Where its health bar hangs. */
+  protected barSpot(out: THREE.Vector3) { out.copy(this.root).y += this.lift + this.height + 1.1 * Math.sqrt(this.scale); }
 
   /** Walk toward a point, turning to face it. Returns the distance left. */
   protected walkTo(target: THREE.Vector3, speed: number, dt: number) {
@@ -574,6 +713,8 @@ export class Horde {
   readonly shots: Shots;
   onKill: (e: Enemy) => void = () => {};
   onPerfect: (at: THREE.Vector3) => void = () => {};
+  /** Someone alight was caught in a wind. */
+  onFirestorm: (at: THREE.Vector3) => void = () => {};
   announce: (text: string, color: string) => void = () => {};
   private marks: Mark[] = [];
   private ringGeo = new THREE.RingGeometry(0.94, 1, 56).rotateX(-Math.PI / 2);

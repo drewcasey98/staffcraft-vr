@@ -1,6 +1,6 @@
 # Staffcraft VR
 
-A wizard game for the Meta Quest (built for the Quest 3S) that runs in the Quest browser with WebXR. You arrive at the old gate of Emberfall, a river town under snow-capped mountains with a castle, a guild quarter, an arena, an aqueduct, a harbour, farms and a west bank over the bridges, with eleven powers on the ring at your wrist, or the four elements with ten moves each. Every building, wall, tree and mountain can be destroyed, three battle modes send golems, a rival mage and a colossus against you, and a mixed-reality mode lets you break your own room.
+A wizard game for the Meta Quest (built for the Quest 3S) that runs in the Quest browser with WebXR. You arrive at the old gate of Emberfall, a river town under snow-capped mountains with a castle, a guild quarter, an arena, an aqueduct, a harbour, farms and a west bank over the bridges, with eleven powers on the ring at your wrist, or the four elements with ten moves each. Every building, wall, tree and mountain can be destroyed, the battle modes send golems, a rival mage and four great bosses against you, and a mixed-reality mode lets you break your own room.
 
 Inspired by the idea of browser wizard games like Small Magic, with its own code, art and name.
 
@@ -13,13 +13,26 @@ Open the menu with **Y**, from the bottom slot of the power wheel, or by touchin
 | Mode | What happens |
 |---|---|
 | Free Play | The village is yours. Nothing fights back. |
-| Golem Siege | Waves of stone golems dig out of the ground and march on you. A brute joins every third wave and a colossus every fifth. Your best score is kept. |
+| Golem Siege | Waves of stone golems dig out of the ground and march on you. A brute joins every third wave and a boss every fifth. Your best score is kept. |
 | Rival Duel | Three rounds against another mage who blinks, fires hex bolts, calls down fire and summons golems. |
-| Colossus | One armored giant, taller than the chapel. Break its plates, cut off its arms so it can't throw, and hit the core behind its breastplate. Taking both greaves brings it down for a moment. |
+| Boss Fight | One great enemy. Touch its name on the menu to choose which. See below. |
 | The Elements | Free play with fire, water, earth and air instead of spells: ten moves per element. |
 | Your Room | Mixed reality. Your real room becomes breakable. See below. |
 
 Each battle mode has its own difficulty switch on its row of the menu (Easy, Normal, Hard, Brutal, Nightmare). It changes enemy health, how hard they hit and how fast they move, and it scales the score. Nightmare adds attacks nobody else sees: strings of blows that each want their own answer, a third phase, and no healing. Finishing a long string leaves a boss winded, which is the time to hit it.
+
+### The four bosses
+
+| Boss | How it fights | How to beat it |
+|---|---|---|
+| The Colossus | Taller than the chapel: fists, boulders, a beam from its core, leaps. | Break its plates, cut off its arms so it can't throw, hit the core behind the breastplate. Taking both greaves brings it down for a moment. |
+| The Lake Serpent | Comes out of the lake and swims through the ground. Lunges, bites up from below, floods the town and coils round you. | It is always soaked, so lightning runs through it. The crest covers a gem on its brow. |
+| The Storm Dragon | Circles in the air above you, however high you fly. Dives, breathes lightning, throws orbs that follow you, calls down the storm. | Tear a wing and it falls. Turn a dive aside at the last instant and it hits the ground. Lightning only feeds it. |
+| The Cinder King | A burning giant with a hammer. The meadow burns round it. | Water puts its fire out. While it is out, everything hurts it far more. |
+
+Breaking armor drops what it covered; blasts hurt a boss less through armor than through the gap where it was.
+
+**Combining elements.** Lightning on something wet electrifies it and jumps to everything wet nearby. Wind on something burning makes a firestorm. Fire on something wet scalds it in steam. Something frozen shatters when stone, a blade or a blast hits it.
 
 **Perfect counters.** Everything thrown at you can be cut, broken, turned or caught. A ring closes on it as it arrives; counter it as the ring turns gold and time slows, whoever threw it reels (everything hurts them twice as much) and your damage is half again as high for six seconds. The same works on a fist or a blade about to land (cut or Repulse), and on shockwaves rolling along the ground, which you can also fly over.
 
@@ -153,7 +166,9 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/enemies.ts` | What every enemy shares (a body of pieces, armor plates, limbs, reeling) and the golems |
 | `src/shots.ts` | Projectiles, shockwaves, counters |
 | `src/boss.ts` | Phases and strings of moves, shared by the bosses |
-| `src/colossus.ts`, `src/rival.ts` | The Colossus and the other mage |
+| `src/giant.ts`, `src/colossus.ts`, `src/cinder.ts` | What the two giants share, the Colossus, the Cinder King |
+| `src/serpent.ts`, `src/dragon.ts` | The Lake Serpent and the Storm Dragon |
+| `src/rival.ts` | The other mage |
 | `src/game.ts` | Game modes, health, waves, scoring |
 | `src/ui.ts` | The in-world menu, banners and the damage vignette |
 | `src/hud.ts` | The power card that flashes up in the middle of the view, and the health bar |

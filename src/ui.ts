@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Aim } from './spells';
-import { MODES, DIFFICULTY, type Mode } from './game';
+import { BOSSES, MODES, DIFFICULTY, type Mode } from './game';
 
 /**
  * Everything the player reads in the world: the menu that floats in front of
@@ -15,12 +15,14 @@ export interface MenuActions {
   toggleTurn(): boolean; // returns true when snap turning is now on
   /** Step a battle mode's difficulty to the next level. */
   difficulty(mode: Mode): void;
+  /** Step the boss fight to the next boss. */
+  boss(): void;
   /** Switch the powers used in battles between spells and elements. */
   powers(): void;
   close(): void;
 }
 /** What the menu shows that the game decides. */
-export interface MenuState { best: Record<string, number>; difficulty: Record<string, number>; powers: string; room: boolean }
+export interface MenuState { best: Record<string, number>; difficulty: Record<string, number>; powers: string; room: boolean; boss: number }
 
 interface Button { id: string; x: number; y: number; w: number; h: number; title: string; sub: string; color: string }
 
@@ -43,7 +45,7 @@ export class UI {
   private page: 'main' | 'help' = 'main';
   /** Which column of the controls page to light up. */
   usingHands = false;
-  private state: MenuState = { best: {}, difficulty: {}, powers: 'Spells', room: false };
+  private state: MenuState = { best: {}, difficulty: {}, powers: 'Spells', room: false, boss: 0 };
   private banner: THREE.Mesh;
   private bannerCanvas = document.createElement('canvas');
   private bannerTex: THREE.CanvasTexture;
@@ -112,6 +114,7 @@ export class UI {
       b(m.id, 62, y, 900, 94, m.name, m.blurb, m.color);
       // battle modes carry their own difficulty switch at the right-hand end
       if (m.id === 'siege' || m.id === 'duel' || m.id === 'colossus') b(`diff:${m.id}`, 62 + 900 - 196, y + 46, 180, 40, '');
+      if (m.id === 'colossus') b('boss', 62 + 262, y + 10, 262, 44, '');
     });
     b('help', 62, 740, 172, 84, 'How to play', '', '#ffe07a');
     b('powers', 244, 740, 172, 84, '');
@@ -161,17 +164,27 @@ export class UI {
         g.fillText(`${lvl.name}  ›`, b.x + b.w / 2, b.y + b.h / 2 + 1);
         continue;
       }
+      const foe = BOSSES[this.state.boss];
+      if (b.id === 'boss') {
+        g.fillStyle = on ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.35)';
+        g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 14); g.fill();
+        g.strokeStyle = foe.color; g.lineWidth = on ? 4 : 2; g.stroke();
+        g.fillStyle = foe.color; g.font = 'bold 28px system-ui, sans-serif';
+        g.fillText(`${foe.name}  ›`, b.x + b.w / 2, b.y + b.h / 2 + 1);
+        continue;
+      }
       g.fillStyle = on ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.05)';
       g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 20); g.fill();
       g.strokeStyle = b.color; g.lineWidth = on ? 6 : 2.5; g.stroke();
       const title = b.id === 'turn' ? `Turning: ${this.snap ? 'snap' : 'smooth'}` : b.id === 'powers' ? `Powers: ${this.state.powers}` : b.title;
-      if (b.sub) {
+      const sub = b.id === 'colossus' ? foe.blurb : b.sub;
+      if (sub) {
         g.textAlign = 'left';
         g.fillStyle = b.color; g.font = 'bold 42px system-ui, sans-serif';
         g.fillText(title, b.x + 28, b.y + 33);
         g.fillStyle = '#d0d4e0'; g.font = '24px system-ui, sans-serif';
-        g.fillText(b.sub, b.x + 28, b.y + 71, 660);
-        const best = this.state.best[b.id];
+        g.fillText(sub, b.x + 28, b.y + 71, 660);
+        const best = this.state.best[b.id === 'colossus' ? foe.id : b.id];
         if (best) { g.textAlign = 'right'; g.fillStyle = '#ffe07a'; g.font = 'bold 26px system-ui, sans-serif'; g.fillText(`Best ${best}`, b.x + b.w - 24, b.y + 26); }
         g.textAlign = 'center';
       } else {
@@ -298,6 +311,7 @@ export class UI {
     else if (id === 'rebuild') this.actions.rebuild();
     else if (id === 'turn') { this.snap = this.actions.toggleTurn(); this.paint(); }
     else if (id === 'powers') this.actions.powers();
+    else if (id === 'boss') this.actions.boss();
     else if (id.startsWith('diff:')) this.actions.difficulty(id.slice(5) as Mode);
     else if (id === 'close') this.actions.close();
     else this.actions.start(id as MenuChoice);
