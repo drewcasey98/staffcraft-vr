@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Sliceable, Wedge } from './slice';
-import { hillHeight, shoreDistance, type Keepout, type Terrain } from './terrain';
+import { hillHeight, PLAY_RADIUS, shoreDistance, SIZE, type Keepout, type Terrain } from './terrain';
 
 /** Sky, light, mountains, clouds and trees: everything in the scene that isn't the ground or the village. */
 
@@ -110,9 +110,9 @@ function pineGeometry() {
 
 /** A far-off tree: a couple of cones, for the forests on the hills. */
 function farTreeGeometry() {
-  const a = shade(new THREE.ConeGeometry(1.7, 3.6, 7).translate(0, 2.4, 0), '#3f8a4c', '#0d3626', 0.6, 3.6, 0.15, 0.5);
-  const b = shade(new THREE.ConeGeometry(1.3, 3.2, 7).translate(0, 4.4, 0), '#43904e', '#103a28', 2.8, 5.6, 0.15, 0.5);
-  const c = shade(new THREE.ConeGeometry(0.85, 2.8, 7).translate(0, 6.2, 0), '#479452', '#134030', 4.8, 7.4, 0.15, 0.5);
+  const a = shade(new THREE.ConeGeometry(1.7, 3.6, 7, 1, true).translate(0, 2.4, 0), '#3f8a4c', '#0d3626', 0.6, 3.6, 0.15, 0.5);
+  const b = shade(new THREE.ConeGeometry(1.3, 3.2, 7, 1, true).translate(0, 4.4, 0), '#43904e', '#103a28', 2.8, 5.6, 0.15, 0.5);
+  const c = shade(new THREE.ConeGeometry(0.85, 2.8, 7, 1, true).translate(0, 6.2, 0), '#479452', '#134030', 4.8, 7.4, 0.15, 0.5);
   return mergeGeometries([a, b, c])!;
 }
 
@@ -224,32 +224,46 @@ export function painterly(
   return mat;
 }
 
-/** A scatter of one small thing (bushes, rocks, reeds) that blasts can clear away. */
+/** Beyond this many metres trees are drawn as simple shapes, and small clutter not at all. */
+const NEAR_TREES = LITE ? 46 : 70;
+const NEAR_CLUTTER = LITE ? 52 : 80;
+/** How tall the simple pine and the simple broadleaf are at scale 1. */
+const FAR_HEIGHT = [7.6, 5.4];
+
+/** A scatter of one small thing (bushes, rocks, reeds) that blasts can clear away. Only what is near the player is drawn. */
 class Scatter {
   readonly mesh: THREE.InstancedMesh;
-  private at: THREE.Vector3[] = [];
-  private home!: Float32Array;
-  constructor(scene: THREE.Scene, geo: THREE.BufferGeometry, mat: THREE.Material, max: number) {
+  private at: { p: THREE.Vector3; m: THREE.Matrix4; c: THREE.Color; gone: boolean }[] = [];
+  private x = 1e9;
+  private z = 1e9;
+  constructor(scene: THREE.Scene, geo: THREE.BufferGeometry, mat: THREE.Material, readonly max: number) {
     this.mesh = new THREE.InstancedMesh(geo, mat, max);
     this.mesh.count = 0;
     this.mesh.castShadow = true;
     this.mesh.frustumCulled = false;
+    this.mesh.setColorAt(0, new THREE.Color('#fff'));
     scene.add(this.mesh);
   }
-  add(m: THREE.Matrix4, color: THREE.Color) {
-    const i = this.mesh.count++;
-    this.mesh.setMatrixAt(i, m);
-    this.mesh.setColorAt(i, color);
-    this.at.push(new THREE.Vector3().setFromMatrixPosition(m));
+  get size() { return this.at.length; }
+  add(m: THREE.Matrix4, color: THREE.Color) { this.at.push({ p: new THREE.Vector3().setFromMatrixPosition(m), m: m.clone(), c: color.clone(), gone: false }); }
+  /** Lays out what stands near a point. */
+  show(x = this.x, z = this.z) {
+    this.x = x; this.z = z;
+    let n = 0;
+    for (const b of this.at) {
+      if (b.gone || (b.p.x - x) ** 2 + (b.p.z - z) ** 2 > NEAR_CLUTTER * NEAR_CLUTTER) continue;
+      this.mesh.setMatrixAt(n, b.m);
+      this.mesh.setColorAt(n++, b.c);
+    }
+    this.mesh.count = n;
+    this.mesh.instanceMatrix.needsUpdate = this.mesh.instanceColor!.needsUpdate = true;
   }
-  done() { this.home = (this.mesh.instanceMatrix.array as Float32Array).slice(); }
   clear(center: THREE.Vector3, radius: number) {
-    const arr = this.mesh.instanceMatrix.array as Float32Array;
     let dirty = false;
-    this.at.forEach((b, i) => { if (arr[i * 16] !== 0 && Math.hypot(b.x - center.x, b.z - center.z) < radius) { arr.fill(0, i * 16, i * 16 + 15); dirty = true; } });
-    if (dirty) this.mesh.instanceMatrix.needsUpdate = true;
+    for (const b of this.at) if (!b.gone && Math.hypot(b.p.x - center.x, b.p.z - center.z) < radius) b.gone = dirty = true;
+    if (dirty) this.show();
   }
-  restore() { (this.mesh.instanceMatrix.array as Float32Array).set(this.home); this.mesh.instanceMatrix.needsUpdate = true; }
+  restore() { for (const b of this.at) b.gone = false; this.show(); }
 }
 
 export class World {
@@ -264,6 +278,10 @@ export class World {
   private mountains: Sliceable[] = [];
   private clouds: { s: Sliceable; speed: number }[] = [];
   private treeMeshes: THREE.InstancedMesh[] = [];
+  /** The same trees from afar: one simple pine, one simple broadleaf. */
+  private farTrees: THREE.InstancedMesh[] = [];
+  private treesAt = new THREE.Vector2(1e9, 1e9);
+  private treesDirty = true;
   private treeGeos: THREE.BufferGeometry[];
   private treeMat: THREE.MeshLambertMaterial;
   private cutTrees: { tree: Tree; s: Sliceable }[] = [];
@@ -349,21 +367,21 @@ export class World {
     const count = 11;
     for (let i = 0; i < count; i++) {
       const ang = (i / count) * Math.PI * 2 + (r() - 0.5) * 0.3;
-      const dist = 360 + r() * 140;
-      const baseR = 130 + r() * 90;
+      const dist = 450 + r() * 150;
+      const baseR = 155 + r() * 105;
       // the tallest peaks sit straight ahead of where the player starts
       const front = Math.max(0, -Math.sin(ang));
-      const height = 130 + r() * 80 + front * 120;
+      const height = 160 + r() * 95 + front * 145;
       const x = Math.cos(ang) * dist, z = Math.sin(ang) * dist;
       this.m.makeTranslation(x, hillHeight(x, z) * 0.4, z);
       this.mountains.push(new Sliceable(scene, mountainGeometry(100 + i, baseR, height), mountainMat, this.m.clone(), '#4a433d', 'slide', { glow: true }));
     }
     for (let i = 0; i < 9; i++) {
       const ang = (i / 9) * Math.PI * 2 + 0.35 + (r() - 0.5) * 0.3;
-      const dist = 215 + r() * 60;
+      const dist = 330 + r() * 60;
       const x = Math.cos(ang) * dist, z = Math.sin(ang) * dist;
       this.m.makeTranslation(x, hillHeight(x, z) * 0.5 - 4, z);
-      this.mountains.push(new Sliceable(scene, mountainGeometry(300 + i, 70 + r() * 45, 42 + r() * 36, true), mountainMat, this.m.clone(), '#4a433d', 'slide', { glow: true }));
+      this.mountains.push(new Sliceable(scene, mountainGeometry(300 + i, 90 + r() * 55, 54 + r() * 44, true), mountainMat, this.m.clone(), '#4a433d', 'slide', { glow: true }));
     }
 
     // --- Clouds
@@ -395,25 +413,23 @@ export class World {
     });
     const spots: Tree[] = [];
     const speciesHeight = [5.4, 7.4, 6.2, 5.4];
-    for (let tries = 0; spots.length < 150 && tries < 6000; tries++) {
+    for (let tries = 0; spots.length < 460 && tries < 16000; tries++) {
       // sparse inside the village, a thick ring of forest around it
-      const inner = Math.random() < 0.26;
-      const rad = inner ? 10 + Math.random() * 40 : 46 + Math.pow(Math.random(), 0.7) * 80;
+      const inner = Math.random() < 0.36;
+      const rad = inner ? 8 + Math.sqrt(Math.random()) * 96 : PLAY_RADIUS - 2 + Math.pow(Math.random(), 0.8) * 62;
       const a = Math.random() * Math.PI * 2;
       const x = Math.cos(a) * rad, z = Math.sin(a) * rad;
+      if (Math.max(Math.abs(x), Math.abs(z)) > SIZE / 2 - 2 && Math.random() < 0.5) continue;
       if (!terrain.plantable(x, z, 1.6) || keepouts.some((k) => Math.hypot(x - k.x, z - k.z) < k.radius + 2.2)) continue;
       if (Math.hypot(x, z - 40) < 7) continue; // keep the first view open
       if (spots.some((t) => Math.hypot(t.x - x, t.z - z) < 3.6)) continue;
       const roll = Math.random();
-      const species = rad > 56 ? (roll < 0.6 ? 1 : roll < 0.8 ? 0 : 2) : inner ? (roll < 0.12 ? 3 : roll < 0.3 ? 2 : 0) : (roll < 0.25 ? 1 : roll < 0.5 ? 2 : 0);
+      const species = rad > PLAY_RADIUS - 6 ? (roll < 0.6 ? 1 : roll < 0.8 ? 0 : 2) : inner ? (roll < 0.12 ? 3 : roll < 0.3 ? 2 : 0) : (roll < 0.25 ? 1 : roll < 0.5 ? 2 : 0);
       const scale = 1 + Math.random() * 0.75 + (species === 1 ? 0.3 : 0);
       spots.push({ x, y: terrain.height(x, z) - 0.05, z, scale, rot: Math.random() * 6.28, species, alive: true, index: 0, height: speciesHeight[species] * scale });
     }
     for (let sp = 0; sp < this.treeGeos.length; sp++) {
-      const list = spots.filter((t) => t.species === sp);
-      const mesh = new THREE.InstancedMesh(this.treeGeos[sp], this.treeMat, Math.max(1, list.length));
-      mesh.count = list.length;
-      list.forEach((t, i) => { t.index = i; mesh.setMatrixAt(i, this.treeMatrix(t)); });
+      const mesh = new THREE.InstancedMesh(this.treeGeos[sp], this.treeMat, Math.max(1, spots.filter((t) => t.species === sp).length));
       mesh.castShadow = true;
       mesh.frustumCulled = false;
       scene.add(mesh);
@@ -428,10 +444,11 @@ export class World {
       const c = new THREE.Color(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
       let n = 0, nl = 0;
       for (let tries = 0; n < 2600 && tries < 30000; tries++) {
-        const rad = 64 + Math.pow(Math.random(), 1.5) * 330, a = Math.random() * 6.283;
+        const rad = 128 + Math.pow(Math.random(), 1.5) * 330, a = Math.random() * 6.283;
         const x = Math.cos(a) * rad, z = Math.sin(a) * rad;
+        if (Math.max(Math.abs(x), Math.abs(z)) < SIZE / 2 + 1) continue;
         // woods and clearings
-        const woods = Math.sin(x * 0.021 + 1) * Math.cos(z * 0.024) + 0.6 * Math.sin(x * 0.05 + z * 0.043) + (rad - 60) / 260;
+        const woods = Math.sin(x * 0.021 + 1) * Math.cos(z * 0.024) + 0.6 * Math.sin(x * 0.05 + z * 0.043) + (rad - 120) / 260;
         if (woods < 0.05 + Math.random() * 0.3) continue;
         const s = (1 + Math.random() * 0.9) * (1 + rad / 500);
         this.m.compose(new THREE.Vector3(x, hillHeight(x, z) - 0.3, z), q.setFromAxisAngle(up, Math.random() * 6.28), new THREE.Vector3(s, s * (0.85 + Math.random() * 0.4), s));
@@ -450,12 +467,20 @@ export class World {
       scene.add(farLeaf);
       far.frustumCulled = false;
       scene.add(far);
+      // the valley's own trees, seen from a distance, borrow the same two shapes
+      for (const geo of [far.geometry, farLeaf.geometry]) {
+        const mesh = new THREE.InstancedMesh(geo, far.material, spots.length);
+        mesh.setColorAt(0, c);
+        mesh.frustumCulled = false;
+        scene.add(mesh);
+        this.farTrees.push(mesh);
+      }
     }
 
     // --- Bushes, boulders and reeds for ground clutter
     const leafMat = painterly(new THREE.MeshLambertMaterial({ vertexColors: true }), terrain.detailTex, 'bush', { scale: 0.3, mottle: 0.24, rim: 0.3, thin: 0.18 });
-    const bushes = new Scatter(scene, shade(puff(0.6, 2, 3, 0.2, 0.8), '#1f5a24', '#9ccc44', -0.4, 0.5, 0.1, 0.35), leafMat, 150);
-    const rocks = new Scatter(scene, shade(puff(0.6, 1, 8, 0.24, 0.7).toNonIndexed(), '#6d675f', '#a9a59c', -0.4, 0.45, 0.14, 0.3), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 90);
+    const bushes = new Scatter(scene, shade(puff(0.6, 2, 3, 0.2, 0.8), '#1f5a24', '#9ccc44', -0.4, 0.5, 0.1, 0.35), leafMat, 380);
+    const rocks = new Scatter(scene, shade(puff(0.6, 1, 8, 0.24, 0.7).toNonIndexed(), '#6d675f', '#a9a59c', -0.4, 0.45, 0.14, 0.3), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 220);
     const reedGeo = (() => {
       const parts: THREE.BufferGeometry[] = [];
       for (let i = 0; i < 6; i++) {
@@ -469,19 +494,19 @@ export class World {
       g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
       return g;
     })();
-    const reeds = new Scatter(scene, reedGeo, leafMat, 140);
+    const reeds = new Scatter(scene, reedGeo, leafMat, 330);
     const c = new THREE.Color(), q = new THREE.Quaternion();
-    for (let tries = 0; bushes.mesh.count < 150 && tries < 4000; tries++) {
-      const rad = 6 + Math.random() * 74, a = Math.random() * 6.28;
+    for (let tries = 0; bushes.size < bushes.max && tries < 9000; tries++) {
+      const rad = 6 + Math.sqrt(Math.random()) * 118, a = Math.random() * 6.28;
       const x = Math.cos(a) * rad, z = Math.sin(a) * rad;
       if (!terrain.plantable(x, z, 0.8) || keepouts.some((k) => Math.hypot(x - k.x, z - k.z) < k.radius + 0.6)) continue;
       const s = 0.7 + Math.random() * 1.2;
       this.m.compose(new THREE.Vector3(x, terrain.height(x, z) + s * 0.3, z), q.setFromEuler(new THREE.Euler(0, Math.random() * 6, 0)), new THREE.Vector3(s, s, s));
       bushes.add(this.m, c.setHSL(0.26 + Math.random() * 0.08, 0.2, 0.75 + Math.random() * 0.25));
     }
-    for (let tries = 0; rocks.mesh.count < 90 && tries < 4000; tries++) {
+    for (let tries = 0; rocks.size < rocks.max && tries < 12000; tries++) {
       // boulders gather along the water and thin out across the meadow
-      const rad = 8 + Math.random() * 72, a = Math.random() * 6.28;
+      const rad = 8 + Math.sqrt(Math.random()) * 116, a = Math.random() * 6.28;
       const x = Math.cos(a) * rad, z = Math.sin(a) * rad, sd = shoreDistance(x, z);
       if (terrain.isPaved(x, z) || keepouts.some((k) => Math.hypot(x - k.x, z - k.z) < k.radius + 0.6)) continue;
       if (sd > 3 && Math.random() < 0.7) continue;
@@ -489,15 +514,14 @@ export class World {
       this.m.compose(new THREE.Vector3(x, terrain.height(x, z) + s * 0.12, z), q.setFromEuler(new THREE.Euler(Math.random() * 0.5, Math.random() * 6, Math.random() * 0.5)), new THREE.Vector3(s, s * 0.85, s));
       rocks.add(this.m, c.setHSL(0.08 + Math.random() * 0.05, 0.05, 0.8 + Math.random() * 0.2));
     }
-    for (let tries = 0; reeds.mesh.count < 140 && tries < 20000; tries++) {
-      const x = (Math.random() - 0.5) * 110, z = (Math.random() - 0.5) * 110, sd = shoreDistance(x, z);
+    for (let tries = 0; reeds.size < reeds.max && tries < 60000; tries++) {
+      const x = -75 + Math.random() * 65, z = -124 + Math.random() * 210, sd = shoreDistance(x, z);
       if (sd < -0.9 || sd > 0.9) continue;
       const s = 0.8 + Math.random() * 0.6;
       this.m.compose(new THREE.Vector3(x, terrain.height(x, z) - 0.05, z), q.setFromEuler(new THREE.Euler(0, Math.random() * 6, 0)), new THREE.Vector3(s, s, s));
       reeds.add(this.m, c.setHSL(0.24, 0.1, 0.8 + Math.random() * 0.2));
     }
     this.scatters.push(bushes, rocks, reeds);
-    for (const s of this.scatters) s.done();
     reeds.mesh.castShadow = false;
   }
 
@@ -507,9 +531,24 @@ export class World {
 
   private hideTree(t: Tree) {
     t.alive = false;
-    const mesh = this.treeMeshes[t.species];
-    mesh.setMatrixAt(t.index, this.m.makeScale(0, 0, 0));
-    mesh.instanceMatrix.needsUpdate = true;
+    this.treesDirty = true;
+  }
+
+  /** Sorts the trees into near ones, drawn in full, and far ones, drawn simply. */
+  private layoutTrees() {
+    const { x, y: z } = this.treesAt, near = [0, 0, 0, 0], far = [0, 0], c = new THREE.Color();
+    for (const t of this.trees) {
+      if (!t.alive) continue;
+      if ((t.x - x) ** 2 + (t.z - z) ** 2 < NEAR_TREES * NEAR_TREES) this.treeMeshes[t.species].setMatrixAt(near[t.species]++, this.treeMatrix(t));
+      else {
+        const k = t.species === 1 ? 0 : 1, i = far[k]++, s = t.height / FAR_HEIGHT[k];
+        this.farTrees[k].setMatrixAt(i, this.m.compose(new THREE.Vector3(t.x, t.y, t.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.rot), new THREE.Vector3(s * (k ? 0.66 : 0.8), s, s * (k ? 0.66 : 0.8))));
+        this.farTrees[k].setColorAt(i, t.species === 3 ? c.set('#ff9fc8') : k ? c.setHSL(0.24 + (t.rot % 1) * 0.06, 0.5, 0.56) : c.setHSL(0.34, 0.45, 0.48));
+      }
+    }
+    this.treeMeshes.forEach((m, i) => { m.count = near[i]; m.instanceMatrix.needsUpdate = true; });
+    this.farTrees.forEach((m, i) => { m.count = far[i]; m.instanceMatrix.needsUpdate = m.instanceColor!.needsUpdate = true; });
+    this.treesDirty = false;
   }
 
   /** Tint the whole sky and dim the sun (a meteor coming in, time stopping...). Pass 0 to clear. */
@@ -581,8 +620,7 @@ export class World {
     for (const t of this.trees) {
       if (t.alive) continue;
       t.alive = true;
-      this.treeMeshes[t.species].setMatrixAt(t.index, this.treeMatrix(t));
-      this.treeMeshes[t.species].instanceMatrix.needsUpdate = true;
+      this.treesDirty = true;
     }
     for (const s of this.scatters) s.restore();
   }
@@ -592,6 +630,10 @@ export class World {
    * Returns true when the shadow map needs redrawing.
    */
   follow(x: number, z: number): boolean {
+    // the ring of detail moves with the player too, in steps
+    const moved = Math.hypot(x - this.treesAt.x, z - this.treesAt.y) > 5;
+    if (moved) { this.treesAt.set(x, z); for (const s of this.scatters) s.show(x, z); }
+    if (moved || this.treesDirty) this.layoutTrees();
     const tx = Math.round(x / 6) * 6, tz = Math.round(z / 6) * 6;
     const t = this.sun.target.position;
     if (t.x === tx && t.z === tz) return false;

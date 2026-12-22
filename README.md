@@ -1,6 +1,6 @@
 # Staffcraft VR
 
-A wizard game for the Meta Quest (built for the Quest 3S) that runs in the Quest browser with WebXR. You arrive at the gate of Emberfall, a walled village under snow-capped mountains, with eleven powers on the ring at your wrist, or the four elements with ten moves each. Every building, wall, tree and mountain can be destroyed, three battle modes send golems, a rival mage and a colossus against you, and a mixed-reality mode lets you break your own room.
+A wizard game for the Meta Quest (built for the Quest 3S) that runs in the Quest browser with WebXR. You arrive at the old gate of Emberfall, a river town under snow-capped mountains with a castle, a guild quarter, an arena, an aqueduct, a harbour, farms and a west bank over the bridges, with eleven powers on the ring at your wrist, or the four elements with ten moves each. Every building, wall, tree and mountain can be destroyed, three battle modes send golems, a rival mage and a colossus against you, and a mixed-reality mode lets you break your own room.
 
 Inspired by the idea of browser wizard games like Small Magic, with its own code, art and name.
 
@@ -118,7 +118,9 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 
 - **Three.js** (WebGL2) for rendering, because the Quest browser can't yet render WebGPU into a WebXR session.
 - **Rapier** (WASM) for physics.
-- The whole village is about 2,500 "pieces" (textured boxes) drawn as one `InstancedMesh` with one material and a texture atlas painted in code. A piece is a fixed body until something hits it or the pieces holding it up are gone, so a standing village costs nothing and a cut wall brings down what rested on it.
+- The whole town is about 15,800 "pieces" (textured boxes) sharing one material and a texture atlas painted in code. They are drawn as one `InstancedMesh` per 40 m block of the map, so blocks out of view (and out of reach of the shadow map) cost nothing. A piece stands still until something hits it or the pieces holding it up are gone, so a cut wall brings down what rested on it.
+- The physics engine pays for every collider on every step, so it only knows about pieces near the player or near moving rubble (`stream` in `pieces.ts`). Aiming at anything further away uses a small ray test of its own.
+- The land is 272 m square in 8 x 8 tiles; only tiles whose shape changed are rebuilt, and distant ones are drawn with a sixth of the triangles. Trees beyond about 50 m are drawn as simple shapes.
 - Cleave splits pieces along the cut plane; mountains, trees and clouds are split with clipping planes instead of re-meshing.
 - The ground is a height field, so big blasts dig real craters. Its shape and its state (scorched, frozen, grass cover, soaked) are also kept in two small textures, which the grass, the flowers and the water read in their shaders (`terrain.ts`, `field.ts`): about 100,000 blades and thousands of flowers are placed on the GPU and follow every crater, burn and flood at no extra cost.
 - Everything that grows shares one "painterly" shader hook (`world.ts` `painterly`): brushwork from a noise texture, warm light against cool shade, a rim of sky light, and sun glowing through leaves. It stands in for the bloom and colour grading a desktop game would do as full-screen passes, which a headset can't afford.
@@ -134,7 +136,9 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/main.ts` | Renderer, game loop, quality levels, desktop controls |
 | `src/atlas.ts` | The texture atlas and the shared piece material |
 | `src/pieces.ts` | Rapier world, pieces, support and collapse, fracture, cutting, forces, the player capsule |
-| `src/village.ts` | The village: cottages, inn, chapel, barn, smithy, windmill, watchtower, gate and walls, props |
+| `src/village.ts` | The map of roads, and the old town: cottages, inn, chapel, barn, smithy, windmill, watchtower, gate and walls |
+| `src/town.ts` | The districts: castle, guild quarter, arena, aqueduct, south road, harbour, farms, west bank, observatory, standing stones |
+| `src/build.ts` | Building tools: walls, roofs, towers, houses, props, turning sails and wheels |
 | `src/terrain.ts` | Height-field ground, roads, grass, craters and scorch marks |
 | `src/world.ts` | Sky, lighting, mountains, clouds, trees |
 | `src/slice.ts` | Cutting scenery with clipping planes, and the Cleave wedge |

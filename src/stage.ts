@@ -118,10 +118,7 @@ export class Stage {
     if (o.crater) {
       this.terrain.crater(c, o.crater, o.depth ?? o.crater * 0.18);
       // whatever stood on the ground that just vanished comes loose
-      const r2 = (o.crater * 1.15) ** 2;
-      for (const p of this.physics.live) {
-        if (p.kind === 'fixed' && (p.pos.x - c.x) ** 2 + (p.pos.z - c.z) ** 2 < r2) this.physics.release(p);
-      }
+      for (const p of this.physics.around(c.x, c.z, o.crater * 1.15)) if (p.kind === 'fixed') this.physics.release(p);
     }
     if (!o.hurtPlayer) this.counters?.disrupt(c, Math.max(1.6, o.radius * 0.75));
     this.physics.throwing = !o.hurtPlayer; // rubble from an enemy's own attack doesn't hurt enemies

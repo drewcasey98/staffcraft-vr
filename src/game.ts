@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Stage } from './stage';
 import type { Enemy, Horde } from './enemies';
+import { PLAY_RADIUS } from './terrain';
 
 export type Mode = 'free' | 'siege' | 'duel' | 'colossus';
 
@@ -168,14 +169,18 @@ export class Game {
     if (e === this.boss) this.boss = null;
   }
 
-  private spawnPoint(minFromPlayer: number, rMin = 26, rMax = 40): [number, number] {
+  /** Somewhere around the player for an enemy to appear: inside the valley, on dry land, and not in the middle of a house if that can be helped. */
+  private spawnPoint(rMin: number, rMax: number): [number, number] {
     const f = this.stage.feet;
-    for (let i = 0; i < 30; i++) {
+    let fallback: [number, number] = [-f.x * 0.5, -f.z * 0.5];
+    for (let i = 0; i < 40; i++) {
       const a = Math.random() * Math.PI * 2, r = rMin + Math.random() * (rMax - rMin);
-      const x = Math.cos(a) * r, z = Math.sin(a) * r;
-      if (Math.hypot(x - f.x, z - f.z) > minFromPlayer) return [x, z];
+      const x = f.x + Math.cos(a) * r, z = f.z + Math.sin(a) * r;
+      if (Math.hypot(x, z) > PLAY_RADIUS || this.stage.terrain.waterDepth(x, z) > 0) continue;
+      if (this.stage.physics.around(x, z, 2.2).length === 0) return [x, z];
+      fallback = [x, z];
     }
-    return [-f.x * 0.8, -f.z * 0.8];
+    return fallback;
   }
 
   /** Between rounds the village stands again and every scar on the land is gone. The player's wounds stay. */
@@ -198,7 +203,7 @@ export class Game {
 
   private nextRound() {
     this.round++;
-    const [x, z] = this.spawnPoint(14, 14, 22);
+    const [x, z] = this.spawnPoint(14, 22);
     this.boss = this.horde.spawn('rival', x, z, 280 + 90 * this.round, 0.85 + this.round * 0.15);
     this.hooks.banner(`Round ${this.round}`, this.round === 3 ? 'The Rival is done holding back' : '', '#c060ff', 2);
     this.stage.fx.sfx.warn();
@@ -236,7 +241,7 @@ export class Game {
       const s = this.toSpawn[i];
       if (s.at > this.clock) continue;
       this.toSpawn.splice(i, 1);
-      const [x, z] = s.kind === 'colossus' ? this.spawnPoint(30, 38, 44) : this.spawnPoint(13);
+      const [x, z] = s.kind === 'colossus' ? this.spawnPoint(38, 48) : this.spawnPoint(18, 34);
       const e = this.horde.spawn(s.kind, x, z, s.kind === 'colossus' ? 1800 : undefined);
       if (s.kind === 'colossus') this.boss = e;
     }
@@ -265,7 +270,7 @@ export class Game {
         this.addTimer -= dt;
         if (this.addTimer <= 0 && this.horde.alive < 4) {
           this.addTimer = 20;
-          for (let i = 0; i < 2; i++) { const [x, z] = this.spawnPoint(12); this.horde.spawn('golem', x, z); }
+          for (let i = 0; i < 2; i++) { const [x, z] = this.spawnPoint(16, 30); this.horde.spawn('golem', x, z); }
         }
       }
     }

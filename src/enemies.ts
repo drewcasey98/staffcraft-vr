@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Wedge } from './slice';
 import type { HitKind, Piece, PieceOwner } from './pieces';
 import type { Stage, Target } from './stage';
+import { PLAY_RADIUS } from './terrain';
 import { TILE } from './atlas';
 
 /**
@@ -204,7 +205,7 @@ export abstract class Enemy implements PieceOwner, Target {
       this.root.addScaledVector(this.knock, dt);
       this.knock.multiplyScalar(Math.max(0, 1 - 5 * dt));
     }
-    const lim = 52;
+    const lim = PLAY_RADIUS + 8;
     const r = Math.hypot(this.root.x, this.root.z);
     if (r > lim) { this.root.x *= lim / r; this.root.z *= lim / r; }
     this.pose(dt);
@@ -528,8 +529,10 @@ export class Rival extends Enemy {
     this.blinkFx();
     const player = this.stage.feet;
     const a = Math.random() * Math.PI * 2, r = 14 + Math.random() * 9;
-    this.root.x = THREE.MathUtils.clamp(player.x + Math.cos(a) * r, -40, 40);
-    this.root.z = THREE.MathUtils.clamp(player.z + Math.sin(a) * r, -40, 40);
+    this.root.x = player.x + Math.cos(a) * r;
+    this.root.z = player.z + Math.sin(a) * r;
+    const out = Math.hypot(this.root.x, this.root.z) / (PLAY_RADIUS - 2);
+    if (out > 1) { this.root.x /= out; this.root.z /= out; }
     this.root.y = this.stage.ground(this.root.x, this.root.z);
     this.orbit = Math.random() < 0.5 ? 1 : -1;
     this.blinkCd = 3.5 + Math.random() * 3;

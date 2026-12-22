@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Stage } from './stage';
 import type { Tree } from './world';
-import { WATER_Y } from './terrain';
+import { SIZE, WATER_Y } from './terrain';
 
 /**
  * The parts of the valley that powers feed on and leave changed.
@@ -14,7 +14,7 @@ import { WATER_Y } from './terrain';
  * meadow and fans the flames.
  */
 const CELL = 1.6;
-const OFF = 100; // metres added so cell indices stay positive
+const OFF = SIZE / 2 + 8; // metres added so cell indices stay positive
 const MAX_BURNS = 260;
 const SPREAD: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
@@ -137,7 +137,7 @@ export class Nature {
 
   private fuel(x: number, z: number) {
     const t = this.stage.terrain;
-    if (Math.abs(x) > 58 || Math.abs(z) > 58) return false;
+    if (Math.abs(x) > SIZE / 2 - 2 || Math.abs(z) > SIZE / 2 - 2) return false;
     const p = this.stage.platform;
     if (p && (x - p.x) ** 2 + (z - p.z) ** 2 < (p.r + 1) ** 2) return false;
     return t.grassAt(x, z) > 0.3 && t.waterDepth(x, z) <= 0 && t.frozen(x, z) < 0.35 && t.wetAt(x, z) < 0.45 && t.scorched(x, z) < 0.8;

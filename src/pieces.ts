@@ -3,6 +3,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { pieceMaterial, TILE, TILE_M } from './atlas';
 import type { Wedge } from './slice';
 import type { Tree } from './world';
+import { SIZE as LAND } from './terrain';
 
 export { RAPIER };
 
@@ -21,8 +22,14 @@ export interface PieceOwner {
 }
 
 export interface Piece {
+  /** Only there while the piece is loose or animated: a standing piece has at most a collider. */
   body: RAPIER.RigidBody;
-  index: number; // slot in the instanced mesh
+  collider: RAPIER.Collider | null;
+  /** Which instanced mesh draws it (none until the village is finished), and its slot there. */
+  pool: Pool | null;
+  index: number;
+  /** Cell of the lookup grid it was built in (standing pieces only). */
+  bucket: Bucket | null;
   size: THREE.Vector3;
   radius: number;
   /** Where the piece is right now (kept up to date so nothing has to ask the physics engine). */
@@ -82,7 +89,9 @@ export interface PieceSpec {
 export interface Impact { point: THREE.Vector3; strength: number }
 export interface ExplodeOpts { breakRadius?: number; maxBreak?: number; damage?: number; release?: number; lift?: number; /** Pieces this close are destroyed outright. */ vaporize?: number; /** Pieces with this tile are left alone. */ spare?: number }
 
-const CAP = 6400;
+const CAP = 3800; // slots for everything that is not part of the village: rubble, enemies, the real room
+const SECTOR = 40; // metres: the village is drawn in blocks this big, and blocks out of view are skipped
+const BUCKET = 8; // metres: cell size of the lookup grid for standing pieces
 const BREAK_ACCEL = 700; // impact deceleration (m/s²) above which a loose piece shatters
 const RELEASE_ACCEL = 260; // ...above which a frozen piece is knocked loose
 const PLAYER_HALF = 0.55;
@@ -92,8 +101,118 @@ const IDENTITY = new THREE.Quaternion();
 const WHITE = new THREE.Color('#ffffff');
 const ZERO = { x: 0, y: 0, z: 0 };
 
+/**
+ * A small square of the map and the pieces standing in it. The physics engine
+ * pays for every collider on every step, so only squares where something is
+ * going on (the player is near, or rubble is moving) have theirs; the rest are
+ * just numbers here, which is enough to aim at and to blow up from afar.
+ */
+class Bucket {
+  readonly list: Piece[] = [];
+  readonly lo = new THREE.Vector3(1e9, 1e9, 1e9);
+  readonly hi = new THREE.Vector3(-1e9, -1e9, -1e9);
+  solid = false;
+  /** When it was last needed. */
+  used = -99;
+  constructor(readonly cx: number, readonly cz: number) {}
+  add(p: Piece) {
+    this.list.push(p);
+    this.lo.min(TMP.copy(p.pos).subScalar(p.radius));
+    this.hi.max(TMP.copy(p.pos).addScalar(p.radius));
+  }
+  /** Where a ray enters the square's bounds, or -1. */
+  enter(o: THREE.Vector3, d: THREE.Vector3, max: number) {
+    let t0 = 0, t1 = max;
+    for (const k of ['x', 'y', 'z'] as const) {
+      const inv = 1 / (d[k] || 1e-9), a = (this.lo[k] - o[k]) * inv, b = (this.hi[k] - o[k]) * inv;
+      t0 = Math.max(t0, Math.min(a, b));
+      t1 = Math.min(t1, Math.max(a, b));
+    }
+    return t0 <= t1 ? t0 : -1;
+  }
+}
+const TMP = new THREE.Vector3();
+const NEAR = 24; // metres around the player where everything is solid
+
+/** One draw call's worth of pieces. */
+class Pool {
+  readonly mesh: THREE.InstancedMesh;
+  readonly aTile: THREE.InstancedBufferAttribute;
+  readonly aUvOff: THREE.InstancedBufferAttribute;
+  readonly free: number[] = [];
+  high = 0;
+  /** How far the pieces reach from the middle when everything stands where it was built. */
+  homeRadius = 0;
+  private lo = Infinity;
+  private hi = -1;
+  private attrs = false;
+  private colors = false;
+
+  constructor(scene: THREE.Scene, box: THREE.BufferGeometry, material: THREE.Material, readonly cap: number, readonly sphere: THREE.Sphere | null) {
+    const geo = new THREE.BufferGeometry();
+    geo.setIndex(box.index);
+    for (const name of ['position', 'normal', 'uv']) geo.setAttribute(name, box.attributes[name]);
+    this.aTile = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+    this.aUvOff = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+    geo.setAttribute('aTile', this.aTile);
+    geo.setAttribute('aUvOff', this.aUvOff);
+    this.mesh = new THREE.InstancedMesh(geo, material, cap);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    (this.mesh.instanceMatrix.array as Float32Array).fill(0);
+    this.mesh.setColorAt(0, WHITE);
+    this.mesh.count = 0;
+    this.mesh.castShadow = this.mesh.receiveShadow = true;
+    this.mesh.frustumCulled = !!sphere;
+    this.mesh.boundingSphere = sphere;
+    scene.add(this.mesh);
+  }
+
+  /** Give a piece a slot here. */
+  take(p: Piece) {
+    p.pool = this;
+    p.index = this.free.length ? this.free.pop()! : Math.min(this.high++, this.cap - 1);
+    this.aTile.setXYZ(p.index, p.tile, p.fit ? 1 : 0, p.window ? -1 : p.glow);
+    this.aUvOff.setXYZ(p.index, p.uvOff.x, p.uvOff.y, p.uvOff.z);
+    this.mesh.setColorAt(p.index, p.tint);
+    this.attrs = this.colors = true;
+    if (p.index >= this.mesh.count) this.mesh.count = p.index + 1;
+  }
+
+  get full() { return this.free.length === 0 && this.high >= this.cap; }
+
+  setGlow(p: Piece, glow: number) { this.aTile.setZ(p.index, glow); this.attrs = true; }
+  setTint(p: Piece, color: THREE.Color) { this.mesh.setColorAt(p.index, color); this.colors = true; }
+
+  write(p: Piece, m: THREE.Matrix4) {
+    m.compose(p.pos, p.quat, p.size).toArray(this.mesh.instanceMatrix.array as Float32Array, p.index * 16);
+    // rubble that leaves its block takes the block's bounds with it, so it is never skipped while in view
+    if (this.sphere && p.pos.y > -20) { const r = p.pos.distanceTo(this.sphere.center) + p.radius; if (r > this.sphere.radius) this.sphere.radius = r; }
+    this.touch(p.index);
+  }
+
+  hide(p: Piece) {
+    (this.mesh.instanceMatrix.array as Float32Array).fill(0, p.index * 16, p.index * 16 + 16);
+    this.touch(p.index);
+  }
+
+  private touch(i: number) { if (i < this.lo) this.lo = i; if (i > this.hi) this.hi = i; }
+
+  /** Sends changed instance data to the GPU. */
+  flush() {
+    if (this.hi >= 0) {
+      this.mesh.instanceMatrix.addUpdateRange(this.lo * 16, (this.hi - this.lo + 1) * 16);
+      this.mesh.instanceMatrix.needsUpdate = true;
+      this.lo = Infinity;
+      this.hi = -1;
+    }
+    if (this.attrs) { this.aTile.needsUpdate = this.aUvOff.needsUpdate = true; this.attrs = false; }
+    if (this.colors) { this.mesh.instanceColor!.needsUpdate = true; this.colors = false; }
+  }
+}
+
 export class Physics {
   world!: RAPIER.World;
+  /** Rubble, enemies and the real room's blocks. The village has meshes of its own, one per block of the map. */
   mesh!: THREE.InstancedMesh;
   /** The pieces the village was built from (they come back on restore). */
   readonly pieces: Piece[] = [];
@@ -116,8 +235,15 @@ export class Physics {
   private byCollider = new Map<number, Piece>();
   private byStructure = new Map<number, Piece[]>();
   private nextStructure = 0;
-  private free: number[] = [];
-  private high = 0;
+  private pools: Pool[] = [];
+  private main!: Pool;
+  private makePool!: (cap: number, sphere: THREE.Sphere | null) => Pool;
+  /** Pieces of the village under construction, waiting for `finishVillage` to hand them to a block of the map. */
+  private waiting: Piece[] | null = null;
+  /** Standing pieces by where they stand, so powers only look at what is near them. */
+  private buckets = new Map<number, Bucket>();
+  /** Village pieces that have been moved or destroyed since the last restore. */
+  private disturbed = new Set<Piece>();
   private fifo: Piece[] = [];
   private fifoHead = 0;
   private tempCount = 0;
@@ -126,14 +252,8 @@ export class Physics {
   private controller!: RAPIER.KinematicCharacterController;
   private playerCollider!: RAPIER.Collider;
   private groundBody!: RAPIER.RigidBody;
-  private groundCollider: RAPIER.Collider | null = null;
+  private groundTiles = new Map<number, RAPIER.Collider>();
   private treeColliders = new Map<Tree, RAPIER.Collider>();
-  private aTile!: THREE.InstancedBufferAttribute;
-  private aUvOff!: THREE.InstancedBufferAttribute;
-  private dirtyLo = Infinity;
-  private dirtyHi = -1;
-  private attrDirty = false;
-  private colorDirty = false;
   private frameNo = 0;
   private tmpM = new THREE.Matrix4();
   private v = new THREE.Vector3();
@@ -150,25 +270,16 @@ export class Physics {
     // The middle of the map gets a height field (so craters are real); around it, flat slabs,
     // and far below, a floor that catches anything that slips through.
     this.groundBody = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-    for (const [x, z, hx, hz] of [[0, 160, 260, 100], [0, -160, 260, 100], [160, 0, 100, 60], [-160, 0, 100, 60]]) {
+    const H = LAND / 2;
+    for (const [x, z, hx, hz] of [[0, H + 150, H + 300, 150], [0, -H - 150, H + 300, 150], [H + 150, 0, 150, H], [-H - 150, 0, 150, H]]) {
       this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(x, -0.5, z).setFriction(0.9), this.groundBody);
     }
-    this.world.createCollider(RAPIER.ColliderDesc.cuboid(300, 0.5, 300).setTranslation(0, -4.2, 0).setFriction(0.9), this.groundBody);
+    this.world.createCollider(RAPIER.ColliderDesc.cuboid(H + 300, 0.5, H + 300).setTranslation(0, -8.2, 0).setFriction(0.9), this.groundBody);
 
-    const geo = new THREE.BoxGeometry(1, 1, 1);
-    this.aTile = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3);
-    this.aUvOff = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3);
-    geo.setAttribute('aTile', this.aTile);
-    geo.setAttribute('aUvOff', this.aUvOff);
-    this.mesh = new THREE.InstancedMesh(geo, pieceMaterial(atlas), CAP);
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.mesh.frustumCulled = false;
-    this.mesh.castShadow = true;
-    this.mesh.receiveShadow = true;
-    (this.mesh.instanceMatrix.array as Float32Array).fill(0);
-    this.mesh.setColorAt(0, WHITE);
-    this.mesh.count = 0;
-    scene.add(this.mesh);
+    const box = new THREE.BoxGeometry(1, 1, 1), material = pieceMaterial(atlas);
+    this.makePool = (cap, sphere) => { const pool = new Pool(scene, box, material, cap, sphere); this.pools.push(pool); return pool; };
+    this.main = this.makePool(CAP, null);
+    this.mesh = this.main.mesh;
 
     // The player: a capsule that is blocked by the world but never shoves it around.
     this.playerCollider = this.world.createCollider(
@@ -182,13 +293,14 @@ export class Physics {
 
   // ---------------------------------------------------------------- ground and trees
 
-  /** Replace the ground collider (called at start and whenever a crater changes the terrain). */
-  setGround(heights: Float32Array, cells: number, size: number) {
-    if (this.groundCollider) this.world.removeCollider(this.groundCollider, true);
-    this.groundCollider = this.world.createCollider(
-      RAPIER.ColliderDesc.heightfield(cells, cells, heights, { x: size, y: 1, z: size }).setFriction(0.9),
+  /** Replace one square tile of the ground (at start, and whenever a crater or a wall of earth changes its shape). */
+  setGround(id: number, heights: Float32Array, cells: number, size: number, x: number, z: number) {
+    const old = this.groundTiles.get(id);
+    if (old) this.world.removeCollider(old, true);
+    this.groundTiles.set(id, this.world.createCollider(
+      RAPIER.ColliderDesc.heightfield(cells, cells, heights, { x: size, y: 1, z: size }).setTranslation(x, 0, z).setFriction(0.9),
       this.groundBody,
-    );
+    ));
   }
 
   addTree(t: Tree) {
@@ -208,6 +320,130 @@ export class Physics {
 
   newStructure() { return this.nextStructure++; }
 
+  /** From here on permanent pieces belong to the village... */
+  startVillage() { this.waiting = []; }
+
+  /** ...until here, when they are shared out between the blocks of the map that will draw them. */
+  finishVillage() {
+    const blocks = new Map<string, Piece[]>();
+    for (const p of this.waiting!) {
+      const key = `${Math.floor(p.pos.x / SECTOR + 0.5)},${Math.floor(p.pos.z / SECTOR + 0.5)}`;
+      let list = blocks.get(key);
+      if (!list) blocks.set(key, (list = []));
+      list.push(p);
+    }
+    this.waiting = null;
+    for (const list of blocks.values()) {
+      const box = new THREE.Box3();
+      for (const p of list) box.expandByPoint(p.pos);
+      const sphere = new THREE.Sphere(box.getCenter(new THREE.Vector3()), 0);
+      const pool = this.makePool(list.length, sphere);
+      for (const p of list) { pool.take(p); pool.write(p, this.tmpM); }
+      pool.homeRadius = sphere.radius;
+      pool.flush();
+    }
+    this.buildSupports();
+  }
+
+  private makeCollider(p: Piece, body?: RAPIER.RigidBody) {
+    const shrink = 0.004, d = RAPIER.ColliderDesc
+      .cuboid(Math.max(0.012, p.size.x / 2 - shrink), Math.max(0.012, p.size.y / 2 - shrink), Math.max(0.012, p.size.z / 2 - shrink))
+      .setDensity(p.density).setFriction(0.7).setRestitution(0.04)
+      .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
+      .setContactForceEventThreshold(p.owner ? 40 : p.mass * 200);
+    if (!body) d.setTranslation(p.pos.x, p.pos.y, p.pos.z).setRotation(p.quat);
+    p.collider = this.world.createCollider(d, body);
+    this.byCollider.set(p.collider.handle, p);
+  }
+
+  private makeBody(p: Piece, kinematic = false) {
+    this.dropBody(p);
+    const desc = kinematic ? RAPIER.RigidBodyDesc.kinematicPositionBased() : RAPIER.RigidBodyDesc.dynamic();
+    p.body = this.world.createRigidBody(desc.setTranslation(p.pos.x, p.pos.y, p.pos.z).setRotation(p.quat).setLinearDamping(0.04).setAngularDamping(0.3));
+    this.makeCollider(p, p.body);
+  }
+
+  /** Takes a piece out of the physics engine (it may still stand there as far as the game is concerned). */
+  private dropBody(p: Piece) {
+    if (p.collider) this.byCollider.delete(p.collider.handle);
+    if (p.body) this.world.removeRigidBody(p.body);
+    else if (p.collider) this.world.removeCollider(p.collider, true);
+    p.collider = null;
+    p.body = null!;
+  }
+
+  private harden(b: Bucket) {
+    b.used = this.time;
+    if (b.solid) return;
+    b.solid = true;
+    for (const p of b.list) if (p.kind === 'fixed' && !p.gone && !p.collider) this.makeCollider(p);
+  }
+
+  /** Decides which squares of the map the physics engine needs to know about right now. */
+  private stream() {
+    if (this.frameNo % 3 === 0) {
+      const { x, z } = this.focus, want = (bx: number, bz: number, near: boolean) => {
+        const b = this.buckets.get((bx + 512) * 1024 + bz + 512);
+        if (!b) return;
+        b.used = this.time;
+        if (!b.solid) { if (near) this.harden(b); else if (!this.queue.includes(b)) this.queue.push(b); }
+      };
+      const r = Math.ceil(NEAR / BUCKET), px = Math.floor(x / BUCKET), pz = Math.floor(z / BUCKET);
+      for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) {
+        const d = Math.hypot(Math.max(0, Math.abs(i) - 0.5), Math.max(0, Math.abs(j) - 0.5)) * BUCKET;
+        if (d < NEAR) want(px + i, pz + j, d < 9);
+      }
+      // rubble needs something to land on, whichever way it is flying
+      this.seen.clear();
+      for (const p of this.loose) {
+        if (p.kind !== 'dynamic') continue;
+        const bx = Math.floor(p.pos.x / BUCKET - 0.5), bz = Math.floor(p.pos.z / BUCKET - 0.5), k = (bx + 512) * 1024 + bz + 512;
+        if (this.seen.has(k)) continue;
+        this.seen.add(k);
+        for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) want(bx + i, bz + j, true);
+      }
+    }
+    // the rest a little at a time, so walking down a street never costs a frame
+    const t0 = performance.now();
+    while (this.queue.length && performance.now() - t0 < 0.7) this.harden(this.queue.shift()!);
+    if (this.frameNo % 20 === 0) {
+      let n = 0;
+      for (const b of this.buckets.values()) {
+        if (!b.solid || this.time - b.used < 3) continue;
+        b.solid = false;
+        for (const p of b.list) if (p.kind === 'fixed' && p.collider) this.dropBody(p);
+        if (++n >= 3) break;
+      }
+    }
+  }
+  private queue: Bucket[] = [];
+  private seen = new Set<number>();
+
+  /** Every piece whose middle is within `r` of a point, seen from above. A copy, so callers may change things as they go. */
+  around(x: number, z: number, r: number): Piece[] {
+    const out: Piece[] = [], r2 = r * r;
+    if (r > 90) {
+      // a cut across the whole valley: quicker to look at everything
+      for (const p of this.live) if ((p.pos.x - x) ** 2 + (p.pos.z - z) ** 2 <= r2) out.push(p);
+      return out;
+    }
+    const x0 = Math.floor((x - r) / BUCKET), x1 = Math.floor((x + r) / BUCKET), z0 = Math.floor((z - r) / BUCKET), z1 = Math.floor((z + r) / BUCKET);
+    for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) {
+      const b = this.buckets.get((i + 512) * 1024 + j + 512);
+      if (b) for (const p of b.list) if (p.kind === 'fixed' && !p.gone && (p.pos.x - x) ** 2 + (p.pos.z - z) ** 2 <= r2) out.push(p);
+    }
+    for (const p of this.loose) if ((p.pos.x - x) ** 2 + (p.pos.z - z) ** 2 <= r2) out.push(p);
+    return out;
+  }
+
+  /** How many of the pieces a structure was built from still stand, and how many there were. */
+  standing(structure: number) {
+    const list = this.byStructure.get(structure);
+    let up = 0;
+    if (list) for (const p of list) if (!p.gone && p.kind !== 'dynamic') up++;
+    return { up, of: list?.length ?? 0 };
+  }
+
   /** Ground level used when deciding which pieces stand on the ground (the room in mixed reality sits on a slope). */
   floorY = 0;
 
@@ -216,8 +452,7 @@ export class Physics {
     if (p.window === on) return;
     p.window = on;
     if (!on) this.ghost(p);
-    this.aTile.setZ(p.index, on ? -1 : p.glow);
-    this.attrDirty = true;
+    p.pool?.setGlow(p, on ? -1 : p.glow);
   }
 
   /**
@@ -236,48 +471,40 @@ export class Physics {
         p.gone = true;
         this.live.delete(p);
         this.loose.delete(p);
-        (this.mesh.instanceMatrix.array as Float32Array).fill(0, p.index * 16, p.index * 16 + 16);
-        this.touch(p.index);
+        p.pool?.hide(p);
       }
-      for (let c = 0; c < p.body.numColliders(); c++) this.byCollider.delete(p.body.collider(c).handle);
-      this.world.removeRigidBody(p.body);
-      this.free.push(p.index);
+      this.unbucket(p);
+      this.disturbed.delete(p);
+      this.dropBody(p);
+      p.pool?.free.push(p.index);
       this.byStructure.delete(p.structure);
     }
     for (let i = this.pieces.length - 1; i >= 0; i--) if (set.has(this.pieces[i])) this.pieces.splice(i, 1);
     this.flush();
   }
 
+  private unbucket(p: Piece) {
+    const list = p.bucket?.list, i = list ? list.indexOf(p) : -1;
+    if (i >= 0) { list![i] = list![list!.length - 1]; list!.pop(); }
+  }
+
   add(s: PieceSpec): Piece {
     const kind = s.kind ?? 'fixed';
     const temp = s.temp ?? false;
-    if (this.free.length === 0 && this.high >= CAP) this.recycle(8);
-    const index = this.free.length ? this.free.pop()! : Math.min(this.high++, CAP - 1);
+    const later = !temp && this.waiting;
+    if (!later && this.main.full) this.recycle(8);
     const q = s.q ?? IDENTITY;
-    const desc = kind === 'fixed' ? RAPIER.RigidBodyDesc.fixed() : kind === 'dynamic' ? RAPIER.RigidBodyDesc.dynamic() : RAPIER.RigidBodyDesc.kinematicPositionBased();
-    desc.setTranslation(s.p.x, s.p.y, s.p.z).setRotation(q).setLinearDamping(0.04).setAngularDamping(0.3);
-    const body = this.world.createRigidBody(desc);
     const density = s.density ?? 2;
     const size = s.size;
     const mass = size.x * size.y * size.z * density;
-    const shrink = 0.004;
-    const collider = this.world.createCollider(
-      RAPIER.ColliderDesc.cuboid(Math.max(0.012, size.x / 2 - shrink), Math.max(0.012, size.y / 2 - shrink), Math.max(0.012, size.z / 2 - shrink))
-        .setDensity(density)
-        .setFriction(0.7)
-        .setRestitution(0.04)
-        .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
-        .setContactForceEventThreshold(s.owner ? 40 : mass * 200),
-      body,
-    );
     const piece: Piece = {
-      body, index, size, radius: size.length() * 0.5, pos: s.p.clone(), quat: q.clone(), mass, density,
+      body: null!, collider: null, pool: null, index: -1, bucket: null, size, radius: size.length() * 0.5, pos: s.p.clone(), quat: q.clone(), mass, density,
       tile: s.tile, fit: !!s.fit, glow: s.glow ?? 0, tint: s.tint ?? WHITE, uvOff: s.uvOff ?? new THREE.Vector3(),
       home: { p: s.p.clone(), q: q.clone() }, kind, frag: s.frag ?? Math.max(size.x, size.y, size.z) < 0.5, temp, gone: false,
       supports: [], dependents: [], nSupports: 0, grounded: false, structure: s.structure ?? -1, owner: s.owner ?? null,
       born: this.time, thrown: -99, pending: false, lower: false, window: !!s.window, windowHome: !!s.window && !temp, locked: !!s.locked,
     };
-    this.byCollider.set(collider.handle, piece);
+    if (kind !== 'fixed') this.makeBody(piece, kind === 'kinematic');
     this.live.add(piece);
     if (kind !== 'fixed') this.loose.add(piece);
     if (!temp) {
@@ -288,12 +515,16 @@ export class Physics {
         list.push(piece);
       }
     } else if (kind === 'dynamic' && !piece.owner) this.enqueue(piece);
-    this.aTile.setXYZ(index, piece.tile, piece.fit ? 1 : 0, piece.window ? -1 : piece.glow);
-    this.aUvOff.setXYZ(index, piece.uvOff.x, piece.uvOff.y, piece.uvOff.z);
-    this.mesh.setColorAt(index, piece.tint);
-    this.attrDirty = true;
-    if (index >= this.mesh.count) this.mesh.count = index + 1;
-    this.write(piece);
+    if (kind === 'fixed') {
+      const cx = Math.floor(s.p.x / BUCKET), cz = Math.floor(s.p.z / BUCKET), key = (cx + 512) * 1024 + cz + 512;
+      let b = this.buckets.get(key);
+      if (!b) this.buckets.set(key, (b = new Bucket(cx, cz)));
+      b.add(piece);
+      piece.bucket = b;
+      if (b.solid) this.makeCollider(piece);
+    }
+    if (later) later.push(piece);
+    else { this.main.take(piece); this.write(piece); }
     return piece;
   }
 
@@ -321,16 +552,15 @@ export class Physics {
     if (p.window && p.kind === 'fixed') this.ghost(p);
     this.live.delete(p);
     this.loose.delete(p);
-    (this.mesh.instanceMatrix.array as Float32Array).fill(0, p.index * 16, p.index * 16 + 16);
-    this.touch(p.index);
+    p.pool?.hide(p);
+    this.dropBody(p);
     if (p.temp) {
+      this.unbucket(p);
       if (p.kind === 'dynamic' && !p.owner) this.tempCount--;
-      for (let c = 0; c < p.body.numColliders(); c++) this.byCollider.delete(p.body.collider(c).handle);
-      this.world.removeRigidBody(p.body);
-      this.free.push(p.index);
+      p.pool?.free.push(p.index);
       if (p.lower) for (const s of p.supports) { const i = s.dependents.indexOf(p); if (i >= 0) s.dependents.splice(i, 1); }
     } else {
-      p.body.setEnabled(false);
+      this.disturbed.add(p);
     }
     this.lostSupport(p);
   }
@@ -338,19 +568,10 @@ export class Physics {
   /** Recolours a piece (enemies flash when hit, turn blue when frozen). */
   tint(p: Piece, color: THREE.Color) {
     if (p.gone) return;
-    this.mesh.setColorAt(p.index, color);
-    this.colorDirty = true;
+    p.pool?.setTint(p, color);
   }
 
-  private touch(index: number) {
-    if (index < this.dirtyLo) this.dirtyLo = index;
-    if (index > this.dirtyHi) this.dirtyHi = index;
-  }
-
-  private write(p: Piece) {
-    this.tmpM.compose(p.pos, p.quat, p.size).toArray(this.mesh.instanceMatrix.array as Float32Array, p.index * 16);
-    this.touch(p.index);
-  }
+  private write(p: Piece) { p.pool?.write(p, this.tmpM); }
 
   /** Works out which pieces hold which others up. Call once after the village is built. */
   buildSupports(only?: Set<number>) {
@@ -402,10 +623,12 @@ export class Physics {
   release(p: Piece): boolean {
     if (p.gone || p.kind !== 'fixed' || p.locked) return false;
     this.setWindow(p, false);
-    p.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+    if (p.bucket) this.harden(p.bucket); // what stands beside it has to be there to fall against
+    this.makeBody(p);
     p.kind = 'dynamic';
     p.born = this.time;
     this.loose.add(p);
+    if (!p.temp) this.disturbed.add(p);
     if (p.temp && !p.owner) this.enqueue(p);
     this.lostSupport(p);
     return true;
@@ -422,14 +645,14 @@ export class Physics {
     p.born = this.time;
     this.loose.add(p);
     if (vel) p.body.setLinvel(vel, true);
-    if (p.temp) this.enqueue(p);
+    if (p.temp) this.enqueue(p); else this.disturbed.add(p);
   }
 
   /** The reverse of orphan: a broken-off part is taken back (used when the village is restored). */
   adopt(p: Piece, owner: PieceOwner) {
     if (p.gone) return;
     p.owner = owner;
-    p.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+    this.makeBody(p, true);
     p.kind = 'kinematic';
     this.loose.add(p);
   }
@@ -525,6 +748,7 @@ export class Physics {
       this.pendingList = keep;
     }
 
+    this.stream();
     this.world.timestep = Math.min(Math.max(dt, 1 / 600), 1 / 40);
     // never hand the solver more moving pieces than it can take in one go
     if (this.loose.size > this.maxAwake) {
@@ -599,26 +823,7 @@ export class Physics {
     this.awake = awake;
   }
 
-  /** Sends changed instance data to the GPU. */
-  private flush() {
-    if (this.dirtyHi >= 0) {
-      const attr = this.mesh.instanceMatrix;
-      attr.addUpdateRange(this.dirtyLo * 16, (this.dirtyHi - this.dirtyLo + 1) * 16);
-      attr.needsUpdate = true;
-      this.dirtyLo = Infinity;
-      this.dirtyHi = -1;
-    }
-    if (this.attrDirty) {
-      this.aTile.needsUpdate = true;
-      this.aUvOff.needsUpdate = true;
-      this.colorDirty = true;
-      this.attrDirty = false;
-    }
-    if (this.colorDirty) {
-      if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
-      this.colorDirty = false;
-    }
-  }
+  private flush() { for (const pool of this.pools) pool.flush(); }
 
   /** Puts the whole village back together and clears all rubble. */
   restore() {
@@ -628,25 +833,22 @@ export class Physics {
     this.fifoHead = 0;
     this.tempCount = 0;
     this.pendingList.length = 0;
-    for (const p of this.pieces) {
-      if (p.gone) { p.gone = false; p.body.setEnabled(true); this.live.add(p); }
+    for (const p of this.disturbed) {
+      if (p.gone) { p.gone = false; this.live.add(p); }
       p.pending = false;
       if (p.windowHome) this.setWindow(p, true);
       if (p.kind === 'kinematic') continue; // owned and animated by something else
-      if (p.kind !== 'fixed') {
-        p.body.setLinvel(ZERO, false);
-        p.body.setAngvel(ZERO, false);
-        p.body.setBodyType(RAPIER.RigidBodyType.Fixed, false);
-        p.kind = 'fixed';
-        this.loose.delete(p);
-      }
-      p.body.setTranslation(p.home.p, false);
-      p.body.setRotation(p.home.q, false);
+      this.dropBody(p);
+      p.kind = 'fixed';
+      this.loose.delete(p);
       p.pos.copy(p.home.p);
       p.quat.copy(p.home.q);
+      if (p.bucket?.solid) this.makeCollider(p);
       this.write(p);
     }
+    this.disturbed.clear();
     this.ghosts.length = 0;
+    for (const pool of this.pools) if (pool.sphere) pool.sphere.radius = pool.homeRadius;
     this.flush();
   }
 
@@ -655,17 +857,49 @@ export class Physics {
   /** Ray cast that reports the piece (if any), the hit point and the surface normal. */
   raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number) {
     const hit = this.world.castRayAndGetNormal(new RAPIER.Ray(origin, dir), maxDist, true, undefined, undefined, this.playerCollider);
+    const far = this.farRay(origin, dir, hit ? hit.timeOfImpact : maxDist);
+    if (far) return { point: origin.clone().addScaledVector(dir, far.t), distance: far.t, piece: far.p, normal: far.n };
     if (!hit) return null;
     const point = origin.clone().addScaledVector(dir, hit.timeOfImpact);
     const piece = this.byCollider.get(hit.collider.handle) ?? null;
     return { point, distance: hit.timeOfImpact, piece: piece && !piece.gone ? piece : null, normal: new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z) };
   }
 
+  /** The first standing piece along a ray among those the physics engine isn't holding. */
+  private farRay(origin: THREE.Vector3, dir: THREE.Vector3, max: number): { p: Piece; t: number; n: THREE.Vector3 } | null {
+    let best: Piece | null = null, bestT = max, axis = 0, sign = 1;
+    const q = new THREE.Quaternion(), o = new THREE.Vector3(), d = new THREE.Vector3();
+    for (const b of this.buckets.values()) {
+      if (b.solid) continue;
+      const e = b.enter(origin, dir, bestT);
+      if (e < 0) continue;
+      for (const p of b.list) {
+        if (p.gone || p.kind !== 'fixed') continue;
+        o.subVectors(origin, p.pos);
+        const along = -o.dot(dir);
+        if (along < -p.radius || along - p.radius > bestT || o.lengthSq() - along * along > p.radius * p.radius) continue;
+        q.copy(p.quat).invert();
+        o.applyQuaternion(q);
+        d.copy(dir).applyQuaternion(q);
+        let t0 = 0, t1 = bestT, ax = -1;
+        for (let k = 0; k < 3 && t0 <= t1; k++) {
+          const inv = 1 / (d.getComponent(k) || 1e-9), h = p.size.getComponent(k) / 2, c = o.getComponent(k);
+          const a = (-h - c) * inv, z = (h - c) * inv, near = Math.min(a, z);
+          if (near > t0) { t0 = near; ax = k; }
+          t1 = Math.min(t1, Math.max(a, z));
+        }
+        if (t0 > t1 || t0 >= bestT || ax < 0) continue;
+        best = p; bestT = t0; axis = ax; sign = -Math.sign(d.getComponent(ax));
+      }
+    }
+    return best && { p: best, t: bestT, n: new THREE.Vector3().setComponent(axis, sign).applyQuaternion(best.quat) };
+  }
+
   /** The closest pieces to a point, nearest first. */
   nearest(center: THREE.Vector3, radius: number, max: number, filter?: (p: Piece) => boolean): Piece[] {
     const found: { p: Piece; d: number }[] = [];
     const r2 = radius * radius;
-    for (const p of this.live) {
+    for (const p of this.around(center.x, center.z, radius)) {
       const d = p.pos.distanceToSquared(center);
       if (d < r2 && (!filter || filter(p))) found.push({ p, d });
     }
@@ -736,7 +970,7 @@ export class Physics {
     const near: { p: Piece; d: number }[] = [];
     const gone: Piece[] = [];
     const owners = new Map<PieceOwner, { p: Piece; d: number }>();
-    for (const p of this.live) {
+    for (const p of this.around(center.x, center.z, radius + 3)) {
       const d = p.pos.distanceTo(center) - (p.owner ? p.radius * 0.6 : 0);
       if (d > radius) continue;
       if (p.owner) {
@@ -776,7 +1010,7 @@ export class Physics {
     const cosCone = Math.cos(THREE.MathUtils.degToRad(coneDeg));
     const v = this.v;
     const owners = new Map<PieceOwner, Piece>();
-    for (const p of this.live) {
+    for (const p of this.around(origin.x, origin.z, range + 3)) {
       v.subVectors(p.pos, origin);
       const d = v.length();
       if (d > range + p.radius || d < 0.01) continue;
@@ -796,7 +1030,7 @@ export class Physics {
   smash(center: THREE.Vector3, radius: number, dir: THREE.Vector3, strength: number) {
     let n = 0;
     const v = this.v;
-    for (const p of this.live) {
+    for (const p of this.around(center.x, center.z, radius + 1.6)) {
       if (p.owner) continue;
       if (p.kind === 'kinematic' || p.pos.distanceToSquared(center) > (radius + p.radius * 0.5) ** 2) continue;
       if (p.kind === 'fixed') { this.release(p); n++; }
@@ -815,7 +1049,7 @@ export class Physics {
     if (ripRadius > 0) {
       let ripped = 0;
       const r2 = ripRadius * ripRadius;
-      for (const p of this.live) {
+      for (const p of this.around(center.x, center.z, ripRadius)) {
         if (ripped >= ripPerCall) break;
         if (p.kind !== 'fixed' || p.owner || p.pos.distanceToSquared(center) > r2) continue;
         if (Math.random() < 0.5) continue;
@@ -848,7 +1082,8 @@ export class Physics {
     let touched = 0, broken = 0;
     const owners = new Map<PieceOwner, Piece>();
     const hits: Piece[] = [];
-    for (const p of this.live) {
+    const half = length / 2;
+    for (const p of this.around(origin.x + dir.x * half, origin.z + dir.z * half, half * Math.hypot(dir.x, dir.z) + radius + 3)) {
       v.subVectors(p.pos, origin);
       const t = v.dot(dir);
       if (t < 0 || t > length) continue;
@@ -883,7 +1118,7 @@ export class Physics {
     const level = Math.abs(n.y) >= 0.3;
     const cands: { p: Piece; d: number }[] = [];
     const owners = new Map<PieceOwner, Piece>();
-    for (const p of this.live) {
+    for (const p of this.around(wedge.origin.x, wedge.origin.z, range)) {
       const dist = p.pos.distanceTo(wedge.origin);
       if (dist > range) continue;
       if (Math.abs(plane.distanceToPoint(p.pos)) > this.reach(p, n) + (p.owner ? 0.1 : -0.01)) continue;

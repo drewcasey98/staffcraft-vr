@@ -88,7 +88,7 @@ async function start() {
   await physics.init(scene, atlas);
   const village = buildVillage(physics);
   const terrain = new Terrain(scene, ROADS, PLAZAS, village.keepouts);
-  terrain.onChange = (heights, cells, size) => physics.setGround(heights, cells, size);
+  terrain.onChange = (tile, heights, cells, size, x, z) => physics.setGround(tile, heights, cells, size, x, z);
   terrain.pushToPhysics();
   const world = new World(scene, village.keepouts, terrain);
   const meadow = new Meadow(scene, terrain, standalone ? 11000 : 34000);
@@ -644,7 +644,7 @@ async function start() {
 
     if (!roomMode && !ui.open) fx.motes(stage.head, realDt);
     fx.update(dt > 0 ? dt : realDt * 0.2);
-    terrain.update(elapsed);
+    terrain.update(elapsed, stage.head);
     meadow.update(stage.head, realDt);
     water.setLight(world.daylight, world.skyColor);
     world.update(realDt);
