@@ -169,6 +169,9 @@ export class Stage {
     return { ...res, ...scenery };
   }
 
+  /** Do something with what the player's power is made of named, so whatever it touches knows. */
+  branded(brand: Brand, fn: () => void) { const was = this.brand; this.brand = brand; fn(); this.brand = was; }
+
   /** Hurt whatever target is within reach of a point (for spells that hit non-piece enemies). */
   strike(at: THREE.Vector3, radius: number, damage: number, kind: string) {
     let n = 0;

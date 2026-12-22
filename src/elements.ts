@@ -6,20 +6,30 @@ import { TILE } from './atlas';
 import { Wedge } from './slice';
 import { CLOUD, FLAME, GLINT } from './effects';
 import { Gather } from './gather';
+import { Ride } from './ride';
 import { flowMaterial, orbGeometry, type FlowStyle, type Ribbon, type Stream, type StreamOpts } from './flow';
 
 /**
- * The four elements. Each has ten moves, and every move is one of a handful
+ * The four elements. Each has ten moves (water and earth have one more, to ride), and every move is one of a handful
  * of shapes (a bolt, a stream, a wave along the ground...) dressed in its
  * element: fire burns, water shoves and freezes, earth raises stone, air throws.
  */
 export type Element = 'fire' | 'water' | 'earth' | 'air';
-type Kind = 'bolt' | 'stream' | 'slash' | 'wave' | 'wall' | 'zone' | 'nova' | 'hurl' | 'vortex' | 'rain' | 'shield' | 'fly' | 'lightning' | 'pull';
+type Kind = 'bolt' | 'stream' | 'slash' | 'wave' | 'wall' | 'zone' | 'nova' | 'hurl' | 'vortex' | 'rain' | 'shield' | 'fly' | 'lightning' | 'pull' | 'ride';
 type P = Record<string, number>;
 export interface Move { id: string; name: string; element: Element; kind: Kind; hint: string; n: P }
 
 /** What a move needs from the player's body: a push (to fly) and whether they are in the air. */
-export interface Flight { thrust(accel: THREE.Vector3, lift?: boolean, free?: boolean): void; readonly flying: boolean; readonly grounded: boolean }
+export interface Flight {
+  thrust(accel: THREE.Vector3, lift?: boolean, free?: boolean): void;
+  /** Move the player along with something for this frame. */
+  carry(vel: THREE.Vector3, grip: number, cost: number, drift?: boolean): boolean;
+  brake(k: number): void;
+  readonly velocity: THREE.Vector3;
+  readonly rideable: boolean;
+  readonly flying: boolean;
+  readonly grounded: boolean;
+}
 
 export const ELEMENT_INFO: Record<Element, { name: string; color: string; hint: string }> = {
   fire: { name: 'Fire', color: '#ff6a1a', hint: 'Burn, blast and fly' },
@@ -53,6 +63,7 @@ export const MOVES: Move[] = [
   m('water', 'bubble', 'Bubble Shield', 'shield', 'A shell of water that turns attacks away', { radius: 4.2, dur: 7, guard: 0.7 }),
   m('water', 'hail', 'Hailstorm', 'rain', 'Ice falls and freezes', { count: 18, area: 12, dur: 2.6, size: 0.22, speed: 50, radius: 4, strength: 7, brk: 1.6, maxBreak: 5, dmg: 40, freeze: 2.5 }),
   m('water', 'tidal', 'Tidal Wave', 'wave', 'Heaves the lake over its banks. The low ground floods', { len: 46, step: 3, radius: 7, strength: 15, brk: 2.2, dmg: 70, width: 3, lift: 0.9 }),
+  m('water', 'surf', 'Wave Rider', 'ride', 'Hold and point: a wave carries you. Point up and it freezes into a ramp', {}),
   // ---------------------------------------------------------------- earth
   m('earth', 'stone', 'Stone Shot', 'bolt', 'A heavy rock that breaks walls', { speed: 48, size: 0.22, radius: 4, strength: 9, brk: 2.4, maxBreak: 16, dmg: 44, grav: 3 }),
   m('earth', 'boulder', 'Boulder Hurl', 'hurl', 'Hold to tear a boulder out of the ground, let go to throw it', { size: 1.5 }),
@@ -64,6 +75,7 @@ export const MOVES: Move[] = [
   m('earth', 'sand', 'Sand Blast', 'stream', 'Hold for a blast of sand that scours the ground away', { range: 15, cone: 20, push: 7, dmg: 8 }),
   m('earth', 'rockfall', 'Rockfall', 'rain', 'Boulders drop from above', { count: 10, area: 9, dur: 2, size: 0.5, speed: 38, radius: 5, strength: 10, brk: 2.6, maxBreak: 12, dmg: 70, crater: 1.8 }),
   m('earth', 'fault', 'Faultline', 'wave', 'Splits the land open. Cut deep enough and water fills it', { len: 48, step: 4, radius: 6.5, strength: 11, brk: 3, dmg: 90, crater: 4.2, spike: 1 }),
+  m('earth', 'slab', 'Stone Rider', 'ride', 'Hold and point: the ground you stand on flies. Let go and it hangs there', {}),
   // ---------------------------------------------------------------- air
   m('air', 'abullet', 'Air Bullet', 'bolt', 'A burst of air that throws things far', { speed: 85, size: 0.16, radius: 5, strength: 13, brk: 0, dmg: 26 }),
   m('air', 'gale', 'Gale', 'stream', 'A wind that turns attacks back and fans every flame', { range: 24, cone: 22, push: 14, dmg: 5 }),
@@ -88,7 +100,7 @@ interface Shield { pits: THREE.Vector3[]; t: number; n: P; el: Element; tick: nu
 /** The flamethrower, which the grips and fists also fire directly. */
 const JET = MOVES.find((x) => x.id === 'jet')!;
 /** What each water move takes (the bender carries 100; the fountain holds 120). Streams are per second. */
-const WATER_COST: Record<string, number> = { bullet: 4, torrent: 14, wwhip: 7, spikes: 14, icewall: 16, geyser: 14, frost: 9, bubble: 16, hail: 26, tidal: 48 };
+const WATER_COST: Record<string, number> = { bullet: 4, torrent: 14, wwhip: 7, spikes: 14, icewall: 16, geyser: 14, frost: 9, bubble: 16, hail: 26, tidal: 48, surf: 7 };
 const UP = new THREE.Vector3(0, 1, 0);
 const COLOR: Record<Element, THREE.Color> = {
   fire: new THREE.Color(ELEMENT_INFO.fire.color), water: new THREE.Color(ELEMENT_INFO.water.color),
@@ -155,6 +167,8 @@ export class Bending {
   private rocks = [rockGeometry(1), rockGeometry(2), rockGeometry(3)];
   /** Everything that happens before a move: where its substance comes from. */
   readonly gather: Gather;
+  /** Being carried by a wave or a slab. */
+  readonly ride: Ride;
   private rockMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   private coreMat = { fire: new THREE.MeshBasicMaterial({ color: '#fff0c2', fog: false }), water: new THREE.MeshBasicMaterial({ color: '#c9eeff', transparent: true, opacity: 0.55, fog: false }) };
   private bubbleMat: THREE.ShaderMaterial;
@@ -166,6 +180,7 @@ export class Bending {
 
   constructor(private stage: Stage, private flight: Flight) {
     this.gather = new Gather(stage);
+    this.ride = new Ride(stage, flight, this.gather);
     this.chargeOrb = new THREE.Group();
     this.chargeShell = new THREE.Mesh(this.orbGeo, flowMaterial('fire'));
     this.chargeShell.scale.set(1.25, 1.25, 1.5);
@@ -457,6 +472,7 @@ export class Bending {
       } return;
       case 'shield': if (this.ready(n.dur)) this.raiseShield(el, n); return;
       case 'lightning': if (this.ready(0.5)) this.lightning(aim, n); return;
+      case 'ride': if (this.ride.waiting && el === 'earth' || this.feed(mv)) this.ride.begin(el as 'water' | 'earth', aim); else this.held = false; return;
       default: return; // stream, fly and pull work while held
     }
   }
@@ -467,6 +483,7 @@ export class Bending {
     const was = this.held;
     this.held = false;
     this.chargeOrb.visible = false;
+    if (was && mv.kind === 'ride') this.ride.end();
     if (!was || !aim) { this.draw = null; return; }
     if (mv.kind === 'bolt' && n.charge && this.ready(0.5)) {
       const k = THREE.MathUtils.clamp((this.heldT - 0.25) / 1.2, 0, 1);
@@ -525,6 +542,7 @@ export class Bending {
     this.dropShield();
     this.dropAura();
     this.gather.reset();
+    this.ride.reset();
     this.flows.clearClips();
     this.cooldown = {};
   }
@@ -1633,6 +1651,9 @@ export class Bending {
       this.stage.onHaptic(0.1 + k * 0.4, 20);
     }
 
+    // fire from both hands, or a wind, takes over from whatever you were standing on
+    if (this.ride.waiting && ((this.grips.R && this.grips.L) || (this.held && mv.kind === 'fly'))) this.ride.drop();
+    this.ride.update(dt, this.held && mv.kind === 'ride' ? aim : null, (share) => this.feed(mv, share));
     this.updateAura(dt > 0 || this.aura ? aim : null);
     this.gather.update(dt, this.active ? el : null, this.flight.flying, this.time);
     this.updateBoulder(dt, aim);

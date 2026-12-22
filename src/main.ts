@@ -112,7 +112,8 @@ async function start() {
   stage.boons = boons;
   const horde = new Horde(stage);
   const guide = new AimGuide(scene, physics, fx.segs);
-  const locomotion = new Locomotion(player, camera, physics, (x, z) => terrain.height(x, z), () => fx.sfx.jump());
+  const locomotion = new Locomotion(player, camera, physics, (x, z) => terrain.height(x, z), () => fx.sfx.jump(),
+    (x, y, z) => Math.max(terrain.frozen(x, z) * (y - terrain.height(x, z) < 0.4 ? 1 : 0), bending.ride.icy(x, y, z) ? 1 : 0));
   const bending = new Bending(stage, locomotion);
   const hud = new Hud(camera);
   const boundary = new Boundary();
@@ -285,6 +286,7 @@ async function start() {
     finished: () => { casting.end(); pushMenu(); ui.show(); },
     guard: () => bending.guard,
   }, folk);
+  locomotion.onHopOff = () => bending.ride.drop();
   locomotion.onSpent = () => { ui.say('Out of lift', 'Touch down to catch your breath', '#8fdcff', 2.2); fx.sfx.whoosh(); stage.onHaptic(0.5, 150); };
   nature.onNote = (title, sub, color) => ui.say(title, sub, color, 3.5);
   const toggleMenu = () => {
@@ -301,7 +303,7 @@ async function start() {
     palmPush: (aim) => { if (!ui.open && loadout === WIZARD) spells.palmPush(aim); },
     cycleSpell: (step) => { cycle(step); xr.haptic(0.3, 30); },
     menu: toggleMenu,
-    teleport: (target) => { tips.done[0] = true; locomotion.dashTo(target); },
+    teleport: (target) => { tips.done[0] = true; bending.ride.drop(); locomotion.dashTo(target); },
     groundY: (x, z) => terrain.height(x, z),
   });
   stage.onHaptic = (s, ms) => xr.haptic(s, ms);

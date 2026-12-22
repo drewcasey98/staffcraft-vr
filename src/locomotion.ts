@@ -46,6 +46,7 @@ export class Locomotion {
   private push = new THREE.Vector3(); // thrust asked for since the last update
   private forceLift = false;
   private carried = false;
+  private ferry: { vel: THREE.Vector3; grip: number; cost: number; drift: boolean } | null = null;
   private snapLatch = false;
   private vel = new THREE.Vector3();
   private vy = 0;
@@ -55,7 +56,9 @@ export class Locomotion {
   private head = new THREE.Vector3();
   private fwd = new THREE.Vector3();
 
-  constructor(private player: THREE.Group, private camera: THREE.Camera, private physics: Physics, private groundY: (x: number, z: number) => number, private onJump: () => void = () => {}) {}
+  constructor(private player: THREE.Group, private camera: THREE.Camera, private physics: Physics, private groundY: (x: number, z: number) => number, private onJump: () => void = () => {},
+    /** How slippery it is underfoot there, 0 to 1. */
+    private slip: (x: number, y: number, z: number) => number = () => 0) {}
 
   /**
    * Push the player (m/s²) for this frame: flame from the hands, a carrying wind.
@@ -69,12 +72,38 @@ export class Locomotion {
     if (lift) this.forceLift = true;
   }
 
+  /** There is ground to leave: not in a real room. */
+  get rideable() { return this.enabled; }
+  /** How fast the player is moving. */
+  get velocity() { return this.now.set(this.vel.x, this.vy, this.vel.z); }
+  private now = new THREE.Vector3();
+  /** Called when the player jumps off whatever is carrying them. */
+  onHopOff: () => void = () => {};
+  /** Being carried by something (a wave, a slab, a dragon) this frame. */
+  riding = false;
+
+  /**
+   * Something has the player and moves them at `vel` this frame. `grip` is how
+   * quickly it gets them up to speed, `cost` how fast it tires them in a battle
+   * (0 for not at all). With `drift`, the stick still nudges them about.
+   * False when they are too tired to hold on.
+   */
+  carry(vel: THREE.Vector3, grip: number, cost: number, drift = false) {
+    if (!this.enabled || (this.spent && cost > 0)) return false;
+    this.ferry = { vel: vel.clone(), grip, cost, drift };
+    return true;
+  }
+
+  /** Lose some of the speed (having just gone through a wall). */
+  brake(k: number) { this.vel.multiplyScalar(k); }
+
   /** How far the feet are above the ground. */
   get altitude() { return this.floorY - this.groundY(this.head.x, this.head.z); }
 
   /** Put the player somewhere at once (start of a mode, respawn). `yaw` turns them to face that way. */
   place(x: number, z: number, yaw: number) {
     this.dash = null;
+    this.ferry = null;
     this.flying = this.spent = false;
     this.lift = 1;
     this.push.set(0, 0, 0);
@@ -92,6 +121,7 @@ export class Locomotion {
   /** Glide to a spot on the ground (used by teleport). */
   dashTo(target: THREE.Vector3) {
     if (!this.enabled) return;
+    this.ferry = null;
     this.flying = false;
     this.camera.getWorldPosition(this.head);
     const to = this.player.position.clone();
@@ -104,6 +134,9 @@ export class Locomotion {
   }
 
   update(dt: number, input: MoveInput, allowTurn: boolean) {
+    const ferry = this.ferry;
+    this.ferry = null;
+    this.riding = !!ferry;
     if (!this.enabled) { this.push.set(0, 0, 0); this.forceLift = false; this.camera.getWorldPosition(this.head); return; }
     if (this.dash) {
       this.push.set(0, 0, 0);
@@ -140,6 +173,7 @@ export class Locomotion {
     this.camera.getWorldDirection(this.fwd).setY(0);
     if (this.fwd.lengthSq() < 1e-4) this.fwd.set(0, 0, -1);
     this.fwd.normalize();
+    if (ferry) { this.push.set(0, 0, 0); this.flying = false; if (input.jump) this.onHopOff(); }
     const thrusting = this.push.lengthSq() > 0.01;
     if (thrusting && !this.flying && (this.forceLift ? this.push.y > 0 : this.push.y > (this.grounded ? LIFT_OFF : 3))) {
       this.flying = true;
@@ -150,7 +184,13 @@ export class Locomotion {
     const mag = Math.min(1, Math.hypot(input.x, input.y));
     const wishX = (this.fwd.x * -input.y + -this.fwd.z * input.x) * speed;
     const wishZ = (this.fwd.z * -input.y + this.fwd.x * input.x) * speed;
-    if (this.flying) {
+    if (ferry) {
+      const ease = 1 - Math.exp(-ferry.grip * dt), k = ferry.drift ? 1 : 0;
+      this.vel.x += (ferry.vel.x + wishX * k - this.vel.x) * ease;
+      this.vel.z += (ferry.vel.z + wishZ * k - this.vel.z) * ease;
+      this.vy += (ferry.vel.y - this.vy) * (1 - Math.exp(-ferry.grip * 1.6 * dt));
+      if (this.floorY > (this.limit === null ? CEILING : BATTLE_CEILING) && this.vy > 0) this.vy = 0;
+    } else if (this.flying) {
       if (thrusting) {
         // under power: the push carries you, with a little drag so speed tops out
         const drag = Math.exp(-0.9 * dt);
@@ -170,7 +210,9 @@ export class Locomotion {
       if (this.floorY > (this.limit === null ? CEILING : BATTLE_CEILING) && this.vy > 0) this.vy = 0;
       if (input.jump) this.flying = false; // let go and fall
     } else {
-      const ease = 1 - Math.exp(-(mag > 0.01 ? ACCEL : ACCEL * 1.3) * dt);
+      // ice underfoot keeps you sliding, and so does a fall at speed
+      const hold = this.grounded ? 1 - 0.88 * this.slip(this.head.x, this.floorY, this.head.z) : Math.hypot(this.vel.x, this.vel.z) > SPRINT * 1.1 ? 0.06 : 1;
+      const ease = 1 - Math.exp(-(mag > 0.01 ? ACCEL : ACCEL * 1.3) * hold * dt);
       this.vel.x += (wishX - this.vel.x) * ease;
       this.vel.z += (wishZ - this.vel.z) * ease;
       if (input.jump && this.grounded) { this.vy = JUMP; this.grounded = false; this.onJump(); }
@@ -178,7 +220,10 @@ export class Locomotion {
       if (this.spent) this.vy = Math.max(this.vy, -GLIDE);
     }
     // in a battle flight is a leap, not a place to live: it tires, and only solid footing brings it back
-    if (this.limit === null) { this.lift = 1; this.spent = false; } else if (this.flying) {
+    if (this.limit === null) { this.lift = 1; this.spent = false; } else if (ferry && ferry.cost > 0) {
+      this.lift -= (dt * ferry.cost) / this.limit;
+      if (this.lift <= 0) { this.lift = 0; this.spent = true; this.onSpent(); }
+    } else if (this.flying) {
       if (!this.carried) this.lift -= (dt * (thrusting ? 1 : HOVER_COST)) / this.limit;
       if (this.lift <= 0) { this.lift = 0; this.flying = false; this.spent = true; this.onSpent(); }
     } else if (this.grounded) {
