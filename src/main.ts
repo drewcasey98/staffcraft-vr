@@ -19,6 +19,7 @@ import './serpent';
 import './dragon';
 import './rival';
 import { Game, MAX_HP } from './game';
+import { Music } from './music';
 import { UI } from './ui';
 import { Hud } from './hud';
 import { XRInput } from './xrInput';
@@ -224,7 +225,7 @@ async function start() {
   };
 
   const earFwd = new THREE.Vector3(), earUp = new THREE.Vector3(), earTurn = new THREE.Quaternion();
-  const pushMenu = () => ui.setState({ best: game.best, difficulty: game.difficulty, powers: battlePowers === 'elements' ? 'Elements' : 'Spells', room: roomMode, boss: game.pick });
+  const pushMenu = () => ui.setState({ best: game.best, difficulty: game.difficulty, powers: battlePowers === 'elements' ? 'Elements' : 'Spells', room: roomMode, boss: game.pick, music: music.label });
   let roomMode = false;
 
   // --- wildfire, water and wind
@@ -233,6 +234,7 @@ async function start() {
   terrain.onBurn = (c, r, strength) => nature.ignite(c, r * 0.85, Math.min(1, strength + 0.15));
   nature.onWind = (w) => { const l = Math.hypot(w.x, w.z), k = l > 0.01 ? Math.min(0.3, l * 0.035) / l : 0; meadow.wind.set(w.x * k, w.z * k, Math.min(3, l * 0.5)); };
 
+  const music = new Music(fx.sfx);
   const ui = new UI(scene, camera, {
     start: (choice) => {
       ui.hide();
@@ -249,6 +251,7 @@ async function start() {
     rebuild: () => { rebuild(); ui.hide(); },
     toggleTurn: () => (locomotion.snapTurn = !locomotion.snapTurn),
     boss: () => { game.cycleBoss(); pushMenu(); },
+    music: () => { music.cycle(); pushMenu(); },
     difficulty: (mode) => { game.cycleDifficulty(mode); pushMenu(); },
     powers: () => {
       battlePowers = battlePowers === 'elements' ? 'spells' : 'elements';
@@ -614,6 +617,8 @@ async function start() {
     fx.sfx.listen(stage.head, camera.getWorldDirection(earFwd), earUp.set(0, 1, 0).applyQuaternion(camera.getWorldQuaternion(earTurn)));
     stage.brand = '';
     game.update(worldDt, realDt);
+    music.play(game.tune, game.heat);
+    music.update(realDt, stage.frozen || worldDt < realDt * 0.6);
     horde.update(worldDt);
     nature.update(worldDt);
     village.update(worldDt);
@@ -699,6 +704,7 @@ async function start() {
   if (import.meta.env.DEV) {
     Object.assign(window, {
       __game: {
+        music,
         THREE, scene, physics, spells, bending, camera, player, renderer, fx, locomotion, ring, wheel, openWheel, deskWheel, xr, frame, rebuild, SPELLS, MOVES, stage, horde, game, ui, hud, terrain, world, village, boundary, room, Room,
         selectSpell: (i: number) => { setLoadout(WIZARD, false); equip(0, i); },
         equip, equipGroup, cycle, casting,

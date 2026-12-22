@@ -96,6 +96,19 @@ export class Game {
 
   get nightmare() { return this.playing && this.level.name === 'Nightmare'; }
 
+  /** The piece of music that fits what is going on. */
+  get tune() { return !this.playing || this.state === 'over' ? 'valley' : this.boss && BOSSES.some((b) => b.id === this.boss!.kind) ? this.boss.kind : this.mode === 'colossus' ? this.foe.id : this.mode; }
+
+  /** How much of the band should be playing, 0 to 1. */
+  get heat() {
+    if (!this.playing) return 0;
+    if (this.state !== 'fight') return 0.3;
+    const danger = this.hp < 40 ? 0.15 : 0, boss = this.boss ? 1 - this.boss.hp / this.boss.maxHp : 0;
+    if (this.mode === 'duel') return 0.5 + this.round * 0.1 + boss * 0.2 + danger;
+    if (this.boss) return 0.6 + boss * 0.4 + danger;
+    return 0.32 + Math.min(0.4, this.horde.alive * 0.06) + Math.min(0.2, this.wave * 0.02) + danger;
+  }
+
   /** Steps a mode's difficulty to the next level (wrapping round) and remembers it. */
   cycleDifficulty(mode: Mode) {
     if (!(mode in this.difficulty)) return;

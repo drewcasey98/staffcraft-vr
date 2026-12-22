@@ -36,6 +36,8 @@ Breaking armor drops what it covered; blasts hurt a boss less through armor than
 
 **Perfect counters.** Everything thrown at you can be cut, broken, turned or caught. A ring closes on it as it arrives; counter it as the ring turns gold and time slows, whoever threw it reels (everything hurts them twice as much) and your damage is half again as high for six seconds. The same works on a fist or a blade about to land (cut or Repulse), and on shockwaves rolling along the ground, which you can also fly over.
 
+**Music.** Calm in the valley, and in a fight it builds: low strings, then drums, brass and finally a choir as things get worse. Every boss has a piece of its own. The menu turns it on, soft or off.
+
 **Powers** on the menu chooses whether battles are fought with spells or with the elements. In a battle your health bar sits low in your view.
 
 ## Your Room (mixed reality)
@@ -173,6 +175,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/ui.ts` | The in-world menu, banners and the damage vignette |
 | `src/hud.ts` | The power card that flashes up in the middle of the view, and the health bar |
 | `src/effects.ts` | Particles (dots, smoke, flame, glints), beams and lightning, explosions, domes, debris, firelight, sound |
+| `src/music.ts` | The score: a small synthesized orchestra, a sequencer, nine pieces in layers that follow the fight |
 | `src/flow.ts` | Flowing ribbons for fire, water, air, sand, frost and steam: streams, trails and timed shapes |
 | `src/wheel.ts` | The power wheel |
 | `src/aim.ts` | Aiming laser and reticle |

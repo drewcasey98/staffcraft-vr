@@ -19,10 +19,12 @@ export interface MenuActions {
   boss(): void;
   /** Switch the powers used in battles between spells and elements. */
   powers(): void;
+  /** Music on, soft or off. */
+  music(): void;
   close(): void;
 }
 /** What the menu shows that the game decides. */
-export interface MenuState { best: Record<string, number>; difficulty: Record<string, number>; powers: string; room: boolean; boss: number }
+export interface MenuState { best: Record<string, number>; difficulty: Record<string, number>; powers: string; room: boolean; boss: number; music: string }
 
 interface Button { id: string; x: number; y: number; w: number; h: number; title: string; sub: string; color: string }
 
@@ -42,10 +44,10 @@ export class UI {
   private buttons: Button[] = [];
   private hover = '';
   private snap = false;
-  private page: 'main' | 'help' = 'main';
+  private page: 'main' | 'help' | 'fight' = 'main';
   /** Which column of the controls page to light up. */
   usingHands = false;
-  private state: MenuState = { best: {}, difficulty: {}, powers: 'Spells', room: false, boss: 0 };
+  private state: MenuState = { best: {}, difficulty: {}, powers: 'Spells', room: false, boss: 0, music: 'on' };
   private banner: THREE.Mesh;
   private bannerCanvas = document.createElement('canvas');
   private bannerTex: THREE.CanvasTexture;
@@ -100,27 +102,34 @@ export class UI {
   private layout() {
     this.buttons = [];
     const b = (id: string, x: number, y: number, w: number, h: number, title: string, sub = '', color = '#bfe8ff') => this.buttons.push({ id, x, y, w, h, title, sub, color });
-    if (this.page === 'help') { b('back', 362, 836, 300, 72, 'Back', '', '#ffffff'); return; }
-    if (this.state.room) {
-      // in mixed reality the only place to play is the room you are standing in
-      b('rebuild', 62, 470, 215, 84, 'Restore my room');
-      b('powers', 290, 470, 215, 84, '');
-      b('help', 518, 470, 215, 84, 'How to play', '', '#ffe07a');
-      b('close', 746, 470, 216, 84, 'Close', '', '#ffffff');
+    if (this.page !== 'main') {
+      if (this.page === 'help') b('fight', 206, 836, 300, 72, 'Fighting', '', '#ffb070'); else b('help', 206, 836, 300, 72, 'Controls', '', '#ffe07a');
+      b('back', 518, 836, 300, 72, 'Back', '', '#ffffff');
       return;
     }
+    if (this.state.room) {
+      // in mixed reality the only place to play is the room you are standing in
+      b('rebuild', 62, 470, 172, 84, 'Restore my room');
+      b('powers', 244, 470, 172, 84, '');
+      b('music', 426, 470, 172, 84, '');
+      b('help', 608, 470, 172, 84, 'How to play', '', '#ffe07a');
+      b('close', 790, 470, 172, 84, 'Close', '', '#ffffff');
+      return;
+    }
+    const pitch = 542 / ROWS.length, h = pitch - 11;
     ROWS.forEach((m, i) => {
-      const y = 186 + i * 106;
-      b(m.id, 62, y, 900, 94, m.name, m.blurb, m.color);
+      const y = 184 + i * pitch;
+      b(m.id, 62, y, 900, h, m.name, m.blurb, m.color);
       // battle modes carry their own difficulty switch at the right-hand end
-      if (m.id === 'siege' || m.id === 'duel' || m.id === 'colossus') b(`diff:${m.id}`, 62 + 900 - 196, y + 46, 180, 40, '');
-      if (m.id === 'colossus') b('boss', 62 + 262, y + 10, 262, 44, '');
+      if (m.id in this.state.difficulty) b(`diff:${m.id}`, 62 + 900 - 196, y + h - 47, 180, 40, '');
+      if (m.id === 'colossus') b('boss', 62 + 262, y + 6, 262, 40, '');
     });
-    b('help', 62, 740, 172, 84, 'How to play', '', '#ffe07a');
-    b('powers', 244, 740, 172, 84, '');
-    b('rebuild', 426, 740, 172, 84, 'Rebuild village');
-    b('turn', 608, 740, 172, 84, '');
-    b('close', 790, 740, 172, 84, 'Close', '', '#ffffff');
+    b('help', 62, 740, 142, 84, 'How to play', '', '#ffe07a');
+    b('powers', 213, 740, 142, 84, '');
+    b('rebuild', 364, 740, 142, 84, 'Rebuild village');
+    b('turn', 515, 740, 142, 84, '');
+    b('music', 666, 740, 142, 84, '');
+    b('close', 817, 740, 145, 84, 'Close', '', '#ffffff');
   }
 
   private paint() {
@@ -137,8 +146,10 @@ export class UI {
     g.fillText('STAFFCRAFT', W / 2, 90);
     g.fillStyle = '#b8bccc';
     g.font = 'italic 28px Georgia, serif';
-    g.fillText(this.page === 'help' ? 'How to play' : this.state.room ? 'Your own room' : 'The valley of Emberfall', W / 2, 152);
+    g.fillText(this.page === 'help' ? 'How to play' : this.page === 'fight' ? 'How to win' : this.state.room ? 'Your own room' : 'The valley of Emberfall', W / 2, 152);
     if (this.page === 'help') this.paintHelp(g);
+    if (this.page === 'fight') this.paintFight(g);
+    if (this.page !== 'main') this.paintKeys(g);
     else if (this.state.room) {
       g.fillStyle = '#e4e6f0';
       g.font = '30px system-ui, sans-serif';
@@ -153,7 +164,7 @@ export class UI {
       g.font = '24px system-ui, sans-serif';
       g.fillText('To play the village and the battles, leave and choose Enter VR instead.', W / 2, 610);
     }
-    for (const b of this.page === 'help' ? [] : this.buttons) {
+    for (const b of this.page === 'main' ? this.buttons : []) {
       const on = b.id === this.hover;
       if (b.id.startsWith('diff:')) {
         const lvl = DIFFICULTY[this.state.difficulty[b.id.slice(5)] ?? 1];
@@ -176,23 +187,23 @@ export class UI {
       g.fillStyle = on ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.05)';
       g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 20); g.fill();
       g.strokeStyle = b.color; g.lineWidth = on ? 6 : 2.5; g.stroke();
-      const title = b.id === 'turn' ? `Turning: ${this.snap ? 'snap' : 'smooth'}` : b.id === 'powers' ? `Powers: ${this.state.powers}` : b.title;
+      const title = b.id === 'turn' ? `Turning: ${this.snap ? 'snap' : 'smooth'}` : b.id === 'powers' ? `Powers: ${this.state.powers}` : b.id === 'music' ? `Music: ${this.state.music}` : b.title;
       const sub = b.id === 'colossus' ? foe.blurb : b.sub;
       if (sub) {
         g.textAlign = 'left';
-        g.fillStyle = b.color; g.font = 'bold 42px system-ui, sans-serif';
-        g.fillText(title, b.x + 28, b.y + 33);
+        g.fillStyle = b.color; g.font = 'bold 38px system-ui, sans-serif';
+        g.fillText(title, b.x + 28, b.y + b.h * 0.35);
         g.fillStyle = '#d0d4e0'; g.font = '24px system-ui, sans-serif';
-        g.fillText(sub, b.x + 28, b.y + 71, 660);
+        g.fillText(sub, b.x + 28, b.y + b.h * 0.76, 660);
         const best = this.state.best[b.id === 'colossus' ? foe.id : b.id];
-        if (best) { g.textAlign = 'right'; g.fillStyle = '#ffe07a'; g.font = 'bold 26px system-ui, sans-serif'; g.fillText(`Best ${best}`, b.x + b.w - 24, b.y + 26); }
+        if (best) { g.textAlign = 'right'; g.fillStyle = '#ffe07a'; g.font = 'bold 26px system-ui, sans-serif'; g.fillText(`Best ${best}`, b.x + b.w - 24, b.y + 19); }
         g.textAlign = 'center';
       } else {
         g.fillStyle = b.color; g.font = `bold ${b.w < 250 ? 26 : 30}px system-ui, sans-serif`;
         g.fillText(title, b.x + b.w / 2, b.y + b.h / 2 + 1, b.w - 16);
       }
     }
-    if (this.page === 'help') { this.tex.needsUpdate = true; return; }
+    if (this.page !== 'main') { this.tex.needsUpdate = true; return; }
     g.fillStyle = '#8a90a4';
     g.font = '22px system-ui, sans-serif';
     g.fillText(this.state.room
@@ -246,6 +257,38 @@ export class UI {
       wrap(r[1], cx[0] + 4, y, cw - 8);
       wrap(r[2], cx[1] + 4, y, cw - 8);
     });
+  }
+
+  /** The second page of help: what beats what. */
+  private paintFight(g: CanvasRenderingContext2D) {
+    const rows: [string, string, string][] = [
+      ['Perfect counter', '#ffe07a', 'A ring closes on everything coming at you, and on fists about to land. Cut or hit it as the ring turns gold: time slows, they reel, and you do half again the damage for a while.'],
+      ['Shockwaves', '#ffe07a', 'They roll along the ground. Fly over them, or break them.'],
+      ['Armor', '#ffb070', 'Plates take most of the blow. Keep hitting one to break it, then aim for what it was covering.'],
+      ['Limbs', '#ffb070', 'Cut an arm off and it can no longer throw. Tear a wing and the dragon falls.'],
+      ['Wet + lightning', '#8fd8ff', 'Electrifies them, and jumps to everything wet nearby.'],
+      ['Burning + wind', '#ff9a50', 'Becomes a firestorm.'],
+      ['Wet + fire', '#e8e8f4', 'Scalds them in steam. Water also puts the Cinder King out.'],
+      ['Frozen + a blow', '#b8ecff', 'Shatters: stone, a blade or a blast.'],
+      ['Winded', '#9fe39a', 'After a long string of attacks a boss stops to breathe. That is your moment.'],
+    ];
+    let y = 206;
+    for (const [name, color, text] of rows) {
+      g.textAlign = 'left'; g.textBaseline = 'middle';
+      g.fillStyle = color; g.font = 'bold 28px Georgia, serif';
+      g.fillText(name, 60, y + 4);
+      g.fillStyle = '#e8eaf2'; g.font = '23px system-ui, sans-serif';
+      let line = '';
+      for (const word of text.split(' ')) {
+        if (g.measureText(line + word).width > 640) { g.fillText(line, 316, y + 4); line = ''; y += 29; }
+        line += word + ' ';
+      }
+      g.fillText(line, 316, y + 4);
+      y += 50;
+    }
+  }
+
+  private paintKeys(g: CanvasRenderingContext2D) {
     g.textAlign = 'center';
     for (const b of this.buttons) {
       const on = b.id === this.hover;
@@ -307,11 +350,12 @@ export class UI {
   click(): boolean {
     if (!this.open || !this.hover) return false;
     const id = this.hover;
-    if (id === 'help' || id === 'back') { this.page = id === 'help' ? 'help' : 'main'; this.hover = ''; this.layout(); this.paint(); }
+    if (id === 'help' || id === 'back' || id === 'fight') { this.page = id === 'back' ? 'main' : id; this.hover = ''; this.layout(); this.paint(); }
     else if (id === 'rebuild') this.actions.rebuild();
     else if (id === 'turn') { this.snap = this.actions.toggleTurn(); this.paint(); }
     else if (id === 'powers') this.actions.powers();
     else if (id === 'boss') this.actions.boss();
+    else if (id === 'music') this.actions.music();
     else if (id.startsWith('diff:')) this.actions.difficulty(id.slice(5) as Mode);
     else if (id === 'close') this.actions.close();
     else this.actions.start(id as MenuChoice);
