@@ -27,11 +27,25 @@ From the start page, choose **Break your own room**, then **Enter Mixed Reality*
 
 The real things are of course still there. Where you have destroyed one, a red grid appears as you get close to it, so you do not walk into it. If the headset has no scan of the room it offers to make one; if that brings nothing, you get a plain room around you. You move by really walking: sticks, teleport and flight are off in this mode.
 
+## A world that powers feed on and change (version 3)
+
+The valley is a real place with things in it that powers use up and leave marked.
+
+- **Fire spreads.** Lit grass keeps burning and passes the fire from tuft to tuft, faster downwind, up into trees and on until it meets water, wet or frozen ground, or bare earth (`src/nature.ts`).
+- **Water is a quantity.** Water moves draw from the nearest lake, river, fountain or well within 30 m, and that water goes down: the fountain and the well can be emptied, and heavy use lowers the lake and the river. Away from water you have only what you carry (it refills at the water's edge). Tidal Wave heaves the lake over its banks and the low ground floods for a while.
+- **Earth is the ground itself.** A boulder leaves the hole it came out of, Stone Pillar pushes the land up into a stack you can stand on, Faultline opens a chasm that fills with water where it goes below the water table, Sand Blast scours the ground away. Earth needs the ground: it does nothing from high in the air.
+- **Air moves things.** It turns enemy attacks around, bends the whole meadow, fans every flame and throws you skyward from an Updraft.
+- Any crater deep enough reaches the water table and becomes a pond. Storm brings rain that soaks the ground and puts fires out, Glacier lays frost over land and water, Singularity tears the meadow out by the roots.
+
+**Stopping what enemies throw.** Nothing an enemy has in the air is safe. Hit it with a bolt, a blast or a stream and it breaks up harmlessly. Draw a Cleave (or any whip) through it and it falls in two halves. Repulse, Gale and the wind shields turn it back on whoever threw it. Grasp plucks it out of the sky to carry and throw, and Vacuum drags it in.
+
+**Rounds.** Between waves and between duel rounds the village and the land are restored. Your health is not: it only creeps back slowly in the middle of a fight.
+
 ## Powers
 
 ### The power wheel
 
-The quick way to change power, built for bare hands: **close your left hand into a fist** (or hold the left grip on a controller). A wheel of powers opens in the air where your hand is and stays put. Move your fist toward the power you want and **open your hand** (or let go of the grip). The world runs in slow motion while the wheel is open, so you can switch in the middle of a fight. The slot at the bottom opens the menu. Letting go in the middle changes nothing.
+The quick way to change power, built for bare hands: **close your left hand into a fist** (or hold **X** on a controller). A wheel of powers opens in the air where your hand is and stays put. Move your fist toward the power you want and **open your hand** (or let go of X). The world runs in slow motion while the wheel is open, so you can switch in the middle of a fight. The slot at the bottom opens the menu. Letting go in the middle changes nothing.
 
 With the elements, the middle of the wheel has four element tokens (fire up, water right, earth down, air left). A short flick onto one and letting go switches element and keeps the move you last used with it. Resting on one for a moment turns the outer ring into that element's ten moves, so any move of any element is one gesture away.
 
@@ -73,9 +87,10 @@ The three shields (Bubble Shield, Stone Guard, Wind Wall) turn away part of ever
 | | Controllers | Hands | Desktop |
 |---|---|---|---|
 | Cast | Right trigger (tap or hold) | Right-hand pinch | Left click |
-| Pick a power | Hold the left grip, move to a power on the wheel, let go. Also **X** next and **B** previous, or the ring | Close the left fist, move to a power on the wheel, open the hand. Also the ring | Hold C and move the mouse, or 1 to 0, F for the flamethrower, mouse wheel |
-| Pick an element | The wheel's inner tokens, **X** next element, **B** next move | The wheel's inner tokens, or a stud on the ring | Hold C, or G next element |
-| Fly | Flamethrower, both triggers, hands pointed down. **A** to drop | Both hands pinched and pointed down | Flamethrower, aim at the ground and hold. Space to drop |
+| Pick a power | Hold **X**, move to a power on the wheel, let go. **B** steps to the next, or use the ring | Close the left fist alone, move to a power on the wheel, open the hand. Also the ring | Hold C and move the mouse, or 1 to 0 |
+| Pick an element | The wheel's inner tokens | The wheel's inner tokens, or a stud on the ring | Hold C, or G next element |
+| Flamethrowers and flight | Squeeze a grip: that hand pours fire, whatever power is chosen. Both grips pointed at the ground lift you. **A** to drop | Close the right fist, or both fists, and point the knuckles | Hold F (aim at the ground to fly). Space to drop |
+| Steer in the air | You are pushed away from your own flames: aim them behind you to go forward, at the sky to come down | The same | The same |
 | Menu and game modes | **Y**, or the wheel's bottom slot | The wheel's bottom slot, or the ring's silver stud | M or Tab |
 | Walk | Left stick (click it to sprint) | | WASD, Shift to sprint |
 | Turn | Right stick (smooth, or snap from the menu) | Turn your body | Mouse |
@@ -105,7 +120,8 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 - **Rapier** (WASM) for physics.
 - The whole village is about 2,500 "pieces" (textured boxes) drawn as one `InstancedMesh` with one material and a texture atlas painted in code. A piece is a fixed body until something hits it or the pieces holding it up are gone, so a standing village costs nothing and a cut wall brings down what rested on it.
 - Cleave splits pieces along the cut plane; mountains, trees and clouds are split with clipping planes instead of re-meshing.
-- The ground is a height field, so big blasts dig real craters.
+- The ground is a height field, so big blasts dig real craters. Its shape and its state (scorched, frozen, grass cover, soaked) are also kept in two small textures, which the grass, the flowers and the water read in their shaders (`terrain.ts`, `field.ts`): about 100,000 blades and thousands of flowers are placed on the GPU and follow every crater, burn and flood at no extra cost.
+- `nature.ts` holds the wildfire (a grid of burning cells), the water table, the fountain and well, and the wind. `enemies.ts` `Shots` holds the counters (break, split, turn, catch).
 - Enemies are built from the same pieces, moved as kinematic bodies, so they shove rubble and walk through walls.
 - A physics time budget keeps the frame rate up on the headset: when too much is moving at once, the oldest rubble crumbles to dust.
 - In mixed reality the room's blocks are drawn as holes in the picture, so the camera view shows through them. A broken block leaves an unseen ghost where it stood, and wherever a ghost is in front of the real room (marked in the stencil buffer) the room is painted over with a drawn version. That is what makes a real table look cut in half. This mode has its own page address (`?room`) so that the ordinary VR page keeps its simpler renderer settings.

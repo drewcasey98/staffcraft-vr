@@ -194,7 +194,7 @@ export class Physics {
   addTree(t: Tree) {
     if (this.treeColliders.has(t)) return;
     const h = t.height * 0.32;
-    this.treeColliders.set(t, this.world.createCollider(RAPIER.ColliderDesc.cylinder(h, 0.22 * t.scale).setTranslation(t.x, h, t.z), this.groundBody));
+    this.treeColliders.set(t, this.world.createCollider(RAPIER.ColliderDesc.cylinder(h, 0.22 * t.scale).setTranslation(t.x, t.y + h, t.z), this.groundBody));
   }
 
   removeTree(t: Tree) {

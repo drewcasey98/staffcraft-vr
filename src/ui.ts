@@ -40,6 +40,9 @@ export class UI {
   private buttons: Button[] = [];
   private hover = '';
   private snap = false;
+  private page: 'main' | 'help' = 'main';
+  /** Which column of the controls page to light up. */
+  usingHands = false;
   private state: MenuState = { best: {}, difficulty: {}, powers: 'Spells', room: false };
   private banner: THREE.Mesh;
   private bannerCanvas = document.createElement('canvas');
@@ -95,11 +98,13 @@ export class UI {
   private layout() {
     this.buttons = [];
     const b = (id: string, x: number, y: number, w: number, h: number, title: string, sub = '', color = '#bfe8ff') => this.buttons.push({ id, x, y, w, h, title, sub, color });
+    if (this.page === 'help') { b('back', 362, 836, 300, 72, 'Back', '', '#ffffff'); return; }
     if (this.state.room) {
       // in mixed reality the only place to play is the room you are standing in
-      b('rebuild', 62, 470, 290, 84, 'Restore my room');
-      b('powers', 367, 470, 290, 84, '');
-      b('close', 672, 470, 290, 84, 'Close', '', '#ffffff');
+      b('rebuild', 62, 470, 215, 84, 'Restore my room');
+      b('powers', 290, 470, 215, 84, '');
+      b('help', 518, 470, 215, 84, 'How to play', '', '#ffe07a');
+      b('close', 746, 470, 216, 84, 'Close', '', '#ffffff');
       return;
     }
     ROWS.forEach((m, i) => {
@@ -108,10 +113,11 @@ export class UI {
       // battle modes carry their own difficulty switch at the right-hand end
       if (m.id === 'siege' || m.id === 'duel' || m.id === 'colossus') b(`diff:${m.id}`, 62 + 900 - 196, y + 46, 180, 40, '');
     });
-    b('powers', 62, 740, 215, 84, '');
-    b('rebuild', 290, 740, 215, 84, 'Rebuild village');
-    b('turn', 518, 740, 215, 84, '');
-    b('close', 746, 740, 216, 84, 'Close', '', '#ffffff');
+    b('help', 62, 740, 172, 84, 'How to play', '', '#ffe07a');
+    b('powers', 244, 740, 172, 84, '');
+    b('rebuild', 426, 740, 172, 84, 'Rebuild village');
+    b('turn', 608, 740, 172, 84, '');
+    b('close', 790, 740, 172, 84, 'Close', '', '#ffffff');
   }
 
   private paint() {
@@ -128,8 +134,9 @@ export class UI {
     g.fillText('STAFFCRAFT', W / 2, 90);
     g.fillStyle = '#b8bccc';
     g.font = 'italic 28px Georgia, serif';
-    g.fillText(this.state.room ? 'Your own room' : 'The valley of Emberfall', W / 2, 152);
-    if (this.state.room) {
+    g.fillText(this.page === 'help' ? 'How to play' : this.state.room ? 'Your own room' : 'The valley of Emberfall', W / 2, 152);
+    if (this.page === 'help') this.paintHelp(g);
+    else if (this.state.room) {
       g.fillStyle = '#e4e6f0';
       g.font = '30px system-ui, sans-serif';
       const lines = [
@@ -143,7 +150,7 @@ export class UI {
       g.font = '24px system-ui, sans-serif';
       g.fillText('To play the village and the battles, leave and choose Enter VR instead.', W / 2, 610);
     }
-    for (const b of this.buttons) {
+    for (const b of this.page === 'help' ? [] : this.buttons) {
       const on = b.id === this.hover;
       if (b.id.startsWith('diff:')) {
         const lvl = DIFFICULTY[this.state.difficulty[b.id.slice(5)] ?? 1];
@@ -172,6 +179,7 @@ export class UI {
         g.fillText(title, b.x + b.w / 2, b.y + b.h / 2 + 1, b.w - 16);
       }
     }
+    if (this.page === 'help') { this.tex.needsUpdate = true; return; }
     g.fillStyle = '#8a90a4';
     g.font = '22px system-ui, sans-serif';
     g.fillText(this.state.room
@@ -179,15 +187,69 @@ export class UI {
       : 'Point and pinch (or pull the trigger) to choose. Your own room: Enter Mixed Reality on the start page.', W / 2, 846, W - 60);
     g.fillStyle = '#ffe07a';
     g.font = 'bold 25px system-ui, sans-serif';
-    g.fillText('Power wheel: make a left fist (or hold the left grip),', W / 2, 880);
+    g.fillText('Power wheel: make a left fist (or hold X on the controller),', W / 2, 880);
     g.fillText('move to a power and let go. The bottom slot opens this menu.', W / 2, 911);
     this.tex.needsUpdate = true;
   }
 
-  /** Opens the menu in front of the player. */
-  show() {
+  /** The controls, side by side for bare hands and for controllers. */
+  private paintHelp(g: CanvasRenderingContext2D) {
+    const rows: [string, string, string][] = [
+      ['Walk', 'Pinch your LEFT finger and thumb and hold. An arc shows where you will go. Let go to glide there.', 'Left stick walks, right stick turns. Or hold the left trigger, aim the arc, let go.'],
+      ['Fly', 'Close BOTH fists and point your knuckles at the ground. Fire lifts you. Open your hands to hover.', 'Squeeze BOTH grips and point them at the ground. Let go to hover.'],
+      ['Steer', 'The fire pushes you the other way: aim it behind you to go forward, at the sky to come down.', 'The same: you always move away from your own flames.'],
+      ['Cast', 'Pinch your RIGHT finger and thumb. Hold to charge, or hold and draw a line for cutting powers.', 'Right trigger. Hold to charge, or hold and draw.'],
+      ['Powers', 'Close your LEFT fist alone. A wheel opens: move your fist to a power, open your hand.', 'Hold X: the wheel opens. Move to a power, let go. B steps to the next power.'],
+      ['Defend', 'Cut an incoming attack to split it, hit it to break it, or catch it with Grasp and throw it back.', 'The same. Repulse and wind turn attacks around.'],
+      ['Menu', 'Bottom slot of the power wheel.', 'Y, or the bottom slot of the wheel.'],
+    ];
+    const x0 = 44, cx = [x0 + 150, x0 + 150 + 396], cw = 384, top = 196;
+    g.textBaseline = 'middle';
+    const heads = ['BARE HANDS', 'CONTROLLERS'];
+    heads.forEach((h, i) => {
+      const mine = (i === 0) === this.usingHands;
+      g.fillStyle = mine ? 'rgba(255,224,122,0.16)' : 'rgba(255,255,255,0.04)';
+      g.beginPath(); g.roundRect(cx[i] - 8, top - 22, cw + 12, 630, 18); g.fill();
+      if (mine) { g.strokeStyle = '#ffe07a'; g.lineWidth = 3; g.stroke(); }
+      g.textAlign = 'center';
+      g.fillStyle = mine ? '#ffe07a' : '#9aa0b4'; g.font = 'bold 28px system-ui, sans-serif';
+      g.fillText(h + (mine ? '  (you, now)' : ''), cx[i] + cw / 2, top + 6);
+    });
+    const wrap = (text: string, x: number, y: number, w: number) => {
+      const words = text.split(' ');
+      let line = '', yy = y;
+      for (const word of words) {
+        if (g.measureText(line + word).width > w && line) { g.fillText(line.trim(), x, yy); line = ''; yy += 25; }
+        line += word + ' ';
+      }
+      g.fillText(line.trim(), x, yy);
+    };
+    rows.forEach((r, i) => {
+      const y = top + 54 + i * 82;
+      g.textAlign = 'left';
+      g.fillStyle = '#ffe07a'; g.font = 'bold 30px Georgia, serif';
+      g.fillText(r[0], x0, y + 12);
+      g.fillStyle = '#e8eaf2'; g.font = '21px system-ui, sans-serif';
+      wrap(r[1], cx[0] + 4, y, cw - 8);
+      wrap(r[2], cx[1] + 4, y, cw - 8);
+    });
+    g.textAlign = 'center';
+    for (const b of this.buttons) {
+      const on = b.id === this.hover;
+      g.fillStyle = on ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.05)';
+      g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 20); g.fill();
+      g.strokeStyle = b.color; g.lineWidth = on ? 6 : 2.5; g.stroke();
+      g.fillStyle = b.color; g.font = 'bold 30px system-ui, sans-serif';
+      g.fillText(b.title, b.x + b.w / 2, b.y + b.h / 2 + 1);
+    }
+  }
+
+  /** Opens the menu in front of the player (on the controls page when `help`). */
+  show(help = false) {
     this.open = true;
     this.hover = '';
+    this.page = help ? 'help' : 'main';
+    this.layout();
     this.paint();
     this.camera.getWorldPosition(this.tmp);
     this.camera.getWorldDirection(this.fwd).setY(0);
@@ -232,7 +294,8 @@ export class UI {
   click(): boolean {
     if (!this.open || !this.hover) return false;
     const id = this.hover;
-    if (id === 'rebuild') this.actions.rebuild();
+    if (id === 'help' || id === 'back') { this.page = id === 'help' ? 'help' : 'main'; this.hover = ''; this.layout(); this.paint(); }
+    else if (id === 'rebuild') this.actions.rebuild();
     else if (id === 'turn') { this.snap = this.actions.toggleTurn(); this.paint(); }
     else if (id === 'powers') this.actions.powers();
     else if (id.startsWith('diff:')) this.actions.difficulty(id.slice(5) as Mode);

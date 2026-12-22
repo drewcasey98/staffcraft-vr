@@ -4,6 +4,8 @@ import type { Fx } from './effects';
 import type { Terrain } from './terrain';
 import type { World } from './world';
 import type { Wedge } from './slice';
+import type { Shots } from './enemies';
+import type { Nature } from './nature';
 
 export interface BlastOpts {
   radius: number;
@@ -50,6 +52,10 @@ export class Stage {
   onHurt: (amount: number, from: THREE.Vector3) => void = () => {};
   /** A Repulse went off: enemy projectiles inside it are thrown back. `dir` is null for the all-round dome. */
   onRepulse: (center: THREE.Vector3, radius: number, dir: THREE.Vector3 | null) => void = () => {};
+  /** Wildfire, water and wind: what powers feed on and leave changed. */
+  nature!: Nature;
+  /** What enemies have in the air right now, for the player's powers to break, split, turn or catch. */
+  counters: Shots | null = null;
   /** Height of the player rig (their real floor): above the ground while flying. */
   rigY = -Infinity;
   /** A raised floor (the real room in mixed reality): inside the circle, the ground is at `y`. */
@@ -117,6 +123,7 @@ export class Stage {
         if (p.kind === 'fixed' && (p.pos.x - c.x) ** 2 + (p.pos.z - c.z) ** 2 < r2) this.physics.release(p);
       }
     }
+    if (!o.hurtPlayer) this.counters?.disrupt(c, Math.max(1.6, o.radius * 0.75));
     this.physics.throwing = !o.hurtPlayer; // rubble from an enemy's own attack doesn't hurt enemies
     this.physics.explode(c, o.radius, o.strength, { breakRadius: o.breakRadius, maxBreak: o.maxBreak, damage: o.damage, lift: o.lift, vaporize: o.vaporize });
     this.physics.throwing = true;
@@ -138,6 +145,7 @@ export class Stage {
 
   /** Cleave through everything: pieces, enemies, trees, clouds, mountains. Returns what was cut. */
   cleave(wedge: Wedge, range: number, budget: number) {
+    this.counters?.split(wedge, range);
     const res = this.physics.cutPlane(wedge, range, budget);
     const scenery = this.world.cut(wedge);
     for (const t of this.world.trees) if (!t.alive) this.physics.removeTree(t);
@@ -147,6 +155,7 @@ export class Stage {
   /** Hurt whatever target is within reach of a point (for spells that hit non-piece enemies). */
   strike(at: THREE.Vector3, radius: number, damage: number, kind: string) {
     let n = 0;
+    this.counters?.disrupt(at, radius);
     for (const t of this.targets) {
       if (t.alive && t.pos.distanceTo(at) < radius + t.radius) { t.damage(damage, kind, at); n++; }
     }

@@ -14,8 +14,8 @@ export const MODES: { id: Mode; name: string; blurb: string }[] = [
 export interface GameHooks {
   /** Big text in front of the player for a few seconds. */
   banner(title: string, sub: string, color: string, seconds: number): void;
-  /** Rebuild the village and clear every spell in flight. */
-  rebuild(): void;
+  /** Rebuild the village and clear every spell in flight. `keepPlayer`: between rounds, leave the player where they stand (moved only if a house would rebuild around them). */
+  rebuild(keepPlayer?: boolean): void;
   /** Put the player at a spot, facing a direction (radians, 0 = north). */
   place(x: number, z: number, yaw: number): void;
   /** The round is over and the player is back in free play: show the menu. */
@@ -178,6 +178,12 @@ export class Game {
     return [-f.x * 0.8, -f.z * 0.8];
   }
 
+  /** Between rounds the village stands again and every scar on the land is gone. The player's wounds stay. */
+  private mend() {
+    this.horde.clear();
+    this.hooks.rebuild(true);
+  }
+
   private nextWave() {
     this.wave++;
     const n = Math.min(9, 2 + this.wave);
@@ -192,7 +198,6 @@ export class Game {
 
   private nextRound() {
     this.round++;
-    this.hp = MAX_HP;
     const [x, z] = this.spawnPoint(14, 14, 22);
     this.boss = this.horde.spawn('rival', x, z, 280 + 90 * this.round, 0.85 + this.round * 0.15);
     this.hooks.banner(`Round ${this.round}`, this.round === 3 ? 'The Rival is done holding back' : '', '#c060ff', 2);
@@ -203,7 +208,8 @@ export class Game {
     this.pain = Math.max(0, this.pain - realDt * 1.6);
     if (!this.playing) return;
     this.sinceHurt += dt;
-    if (this.state !== 'over' && this.sinceHurt > 4 && this.hp < MAX_HP) this.hp = Math.min(MAX_HP, this.hp + 9 * dt);
+    // wounds close slowly, and only in the thick of a fight: nothing comes back between rounds
+    if (this.state === 'fight' && this.sinceHurt > 6 && this.hp < MAX_HP) this.hp = Math.min(MAX_HP, this.hp + 2.5 * dt);
 
     if (this.state === 'over') {
       this.timer -= realDt;
@@ -214,6 +220,7 @@ export class Game {
       this.timer -= dt;
       if (this.timer > 0) return;
       this.state = 'fight';
+      if (this.wave + this.round > 0) this.mend();
       if (this.mode === 'siege') this.nextWave();
       else if (this.mode === 'duel') this.nextRound();
       else {
@@ -237,11 +244,10 @@ export class Game {
     if (this.mode === 'siege') {
       if (this.toSpawn.length === 0 && this.horde.alive === 0) {
         this.score += Math.round(this.wave * 50 * this.level.score);
-        this.hp = Math.min(MAX_HP, this.hp + 30);
         this.record();
         this.state = 'pause';
         this.timer = 3.2;
-        this.hooks.banner(`Wave ${this.wave} cleared`, `${this.score} points`, '#9fe39a', 2.4);
+        this.hooks.banner(`Wave ${this.wave} cleared`, `${this.score} points. The village rebuilds`, '#9fe39a', 2.4);
         this.stage.fx.sfx.fanfare(true);
       }
     } else if (this.mode === 'duel') {
@@ -249,7 +255,7 @@ export class Game {
         // any golems the rival summoned crumble with it
         for (const e of [...this.horde.list]) e.die();
         if (this.round >= 3) this.win('Victory', 'The Rival yields', 3000 + Math.ceil(this.hp) * 10);
-        else { this.state = 'pause'; this.timer = 3; this.hooks.banner(`Round ${this.round} is yours`, '', '#9fe39a', 2.4); this.stage.fx.sfx.fanfare(true); }
+        else { this.state = 'pause'; this.timer = 3; this.hooks.banner(`Round ${this.round} is yours`, 'The village rebuilds. Your wounds stay', '#9fe39a', 2.4); this.stage.fx.sfx.fanfare(true); }
       }
     } else if (this.mode === 'colossus') {
       if (!this.boss) {

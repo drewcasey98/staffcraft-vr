@@ -4,6 +4,7 @@ import { CLOUD } from './effects';
 import type { Piece } from './pieces';
 import type { Stage } from './stage';
 import { Wedge } from './slice';
+import type { Caught } from './enemies';
 import { TILE } from './atlas';
 
 export type SpellId = 'blaze' | 'repulse' | 'grasp' | 'cleave' | 'storm' | 'starbeam' | 'singularity' | 'meteor' | 'glacier' | 'stasis';
@@ -48,6 +49,7 @@ export class Spellbook {
 
   private charge: { id: SpellId; t: number; sounded: boolean } | null = null;
   private orbs: Orb[] = [];
+  private caught: { shot: Caught; dist: number; prev: THREE.Vector3; vel: THREE.Vector3 } | null = null;
   private held: { pieces: Piece[]; offsets: THREE.Vector3[]; dist: number; prev: THREE.Vector3; vel: THREE.Vector3 } | null = null;
   private draw: { origin: THREE.Vector3; dirs: THREE.Vector3[]; right: THREE.Vector3 } | null = null;
   private fans: Fan[] = [];
@@ -84,7 +86,7 @@ export class Spellbook {
   get spell() { return SPELLS[this.current]; }
   get color() { return COLOR[this.spell.id]; }
   /** True while Grasp is carrying something (the aiming reticle hides then). */
-  get holding() { return !!this.held; }
+  get holding() { return !!this.held || !!this.caught; }
   get beaming() { return !!this.beam; }
   /** Radius of the landing zone to show on the ground for the selected power. */
   get area() { return this.spell.id === 'meteor' ? 11 : this.spell.id === 'storm' ? 4.5 : this.spell.id === 'singularity' ? 6 : 0; }
@@ -151,7 +153,7 @@ export class Spellbook {
       else if (ch.id === 'repulse') { if (ch.t < 0.4) this.wave(aim); else this.dome(); }
       else if (ch.id === 'starbeam') this.fireBeam(aim, ch.t);
     }
-    if (this.held) this.hurl();
+    if (this.held || this.caught) this.hurl();
     if (this.draw) this.slash();
     if (this.storm) { this.storm = null; this.stage.world.setMood('#000', 0); }
   }
@@ -165,6 +167,7 @@ export class Spellbook {
     this.draw = null;
     this.storm = null;
     this.held = null;
+    this.caught = null;
     this.chargeOrb.visible = false;
     const scene = this.stage.scene;
     for (const o of this.orbs) { scene.remove(o.mesh); o.trail.dispose(); }
@@ -277,6 +280,15 @@ export class Spellbook {
   // ------------------------------------------------------------------ Grasp
 
   private grab(aim: Aim) {
+    // something an enemy threw comes first: pluck it out of the air
+    const caught = this.stage.counters?.seize(aim.origin, aim.dir, 70, 1.6) ?? null;
+    if (caught) {
+      this.caught = { shot: caught, dist: THREE.MathUtils.clamp(caught.pos.distanceTo(aim.origin), 3, 14), prev: caught.pos.clone(), vel: new THREE.Vector3() };
+      this.fx.shock(caught.pos, COLOR.grasp, 2 + caught.size * 3, 0.3, 0.8);
+      this.fx.sfx.grab();
+      this.haptic(1, 120);
+      return;
+    }
     const hit = this.aimPoint(aim, 60);
     const pieces = this.physics.nearest(hit.point, 2.3, 16, (p) => !p.owner && p.mass < 30);
     if (pieces.length === 0) { this.haptic(0.1, 20); return; }
@@ -298,6 +310,16 @@ export class Spellbook {
   }
 
   private hurl() {
+    const cg = this.caught;
+    this.caught = null;
+    if (cg && cg.shot.alive) {
+      const dir = this.lastAim ? this.lastAim.dir : new THREE.Vector3(0, 0, -1);
+      const swing = cg.vel.clone();
+      if (swing.length() > 25) swing.setLength(25);
+      cg.shot.hurl(dir.clone().multiplyScalar(42).add(swing));
+      this.fx.bursts.ring(cg.shot.pos, dir, COLOR.grasp, 3, 0.3);
+      this.haptic(1, 120);
+    }
     const h = this.held;
     this.held = null;
     if (!h) return;
@@ -317,6 +339,21 @@ export class Spellbook {
   }
 
   private updateGrasp(dt: number, aim: Aim | null) {
+    const cg = this.caught;
+    if (cg) {
+      if (!cg.shot.alive) this.caught = null;
+      else if (!aim) this.hurl();
+      else {
+        // drawn in to arm's reach, then it follows the hand
+        cg.dist = THREE.MathUtils.clamp(cg.dist + this.reach * 12 * dt - Math.max(0, cg.dist - 4.5 - cg.shot.size * 2) * 3 * dt, 2.5, 45);
+        const to = aim.origin.clone().addScaledVector(aim.dir, cg.dist);
+        if (dt > 0) cg.vel.lerp(to.clone().sub(cg.prev).divideScalar(dt), 0.3);
+        cg.prev.copy(to);
+        cg.shot.carry(to, dt);
+        this.fx.segs.line(aim.origin, cg.shot.pos, 0.012, COLOR.grasp);
+      }
+      return;
+    }
     const h = this.held;
     if (!h) return;
     if (!aim) { this.hurl(); return; }
@@ -506,6 +543,9 @@ export class Spellbook {
     const p = new THREE.Vector3(centre.x + Math.cos(a) * r, 0, centre.z + Math.sin(a) * r);
     p.y = this.stage.ground(p.x, p.z);
     this.strike(s.count % 3 === 0 ? centre : p, false);
+    // the storm brings its rain: the ground is soaked and fires under it go out
+    this.stage.nature.wet(p, 5.5);
+    this.stage.nature.gust(new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), 8);
   }
 
   // ------------------------------------------------------------------ Starbeam
@@ -649,6 +689,10 @@ export class Spellbook {
           w.tick = 0.25;
           stage.strike(w.pos, 9, 9, 'pull');
           stage.terrain.ripple(w.pos, 0.6);
+          // the meadow is torn out by the roots and the ground sags toward it
+          stage.terrain.clearGrass(w.pos.x, w.pos.z, 2.5 + 7 * k);
+          stage.terrain.dig(new THREE.Vector3(w.pos.x, 0, w.pos.z), 3 + 5 * k, 0.12);
+          stage.nature.douse(w.pos, 3 + 6 * k, false);
           for (const t of stage.world.blast(w.pos, 2 + 5 * k)) this.physics.removeTree(t);
         }
         this.haptic(0.15 + k * 0.5, 20);
@@ -656,7 +700,7 @@ export class Spellbook {
           stage.hitStop(0.12);
           stage.slowMo(0.5, 0.7);
           this.fx.bursts.sphere(w.pos, WHITE, 5, 0.05, 0.14);
-          stage.blast(w.pos, { radius: 17, strength: 17, breakRadius: 6, maxBreak: 46, damage: 170, fx: 3.2, color: c, burn: 6, trees: 9, crater: 3.8, depth: 0.8, smoke: false });
+          stage.blast(w.pos, { radius: 17, strength: 17, breakRadius: 6, maxBreak: 46, damage: 170, fx: 3.2, color: c, trees: 9, crater: 4.6, depth: 1.6, smoke: false });
           this.fx.shock(w.pos, c, 20, 0.8, 0.9);
           this.fx.shock(w.pos, WHITE, 10, 0.4, 0.9);
           stage.world.setMood('#000', 0);
@@ -821,6 +865,9 @@ export class Spellbook {
           spike(p.clone().addScaledVector(side, 0.7), lean.clone().addScaledVector(side, 0.45), 0.5 * grow, 2.2 * grow);
           spike(p.clone().addScaledVector(side, -0.7), lean.clone().addScaledVector(side, -0.45), 0.5 * grow, 2.2 * grow);
         }
+        // frost runs out over the ground and the water, and nothing burns where it has been
+        stage.terrain.frost(p, last ? 11 : 3.6, 1);
+        stage.nature.douse(p, last ? 11 : 3.6);
         this.fx.debris(p.clone().setY(p.y + 0.5), last ? 30 : 7, last ? 9 : 5, '#cfefff', 0.14, 1.2);
         this.fx.glow.burst(p.clone().setY(p.y + 1), last ? 80 : 14, last ? 10 : 5, c, 0.7, { size: 0.08, gravity: -3 });
         for (let k = 0; k < (last ? 12 : 3); k++) {
@@ -947,8 +994,10 @@ export class Spellbook {
       const dir = step.clone().divideScalar(len);
       const r = o.power ? 0.3 + o.power * 0.7 : 0.05;
       const hit = this.physics.raycast(o.mesh.position, dir, len + r);
-      if (hit || o.age > 5) {
-        if (hit) this.blazeHit(hit.point.clone().addScaledVector(dir, -0.1), o.power);
+      const met = !hit && !!this.stage.counters?.near(o.mesh.position, r + 0.5 + len * 0.5);
+      if (hit || met || o.age > 5) {
+        if (met) this.blazeHit(o.mesh.position.clone(), o.power);
+        else if (hit) this.blazeHit(hit.point.clone().addScaledVector(dir, -0.1), o.power);
         this.stage.scene.remove(o.mesh);
         (o.mesh.material as THREE.Material).dispose();
         o.trail.stop();

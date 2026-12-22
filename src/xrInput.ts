@@ -20,6 +20,8 @@ interface HandState {
   /** This hand's pinch or trigger is holding the wrist ring instead of casting. */
   ringGrab: boolean;
   squeeze: boolean;
+  /** A bare hand closed into a fist (held for a moment, so a passing curl doesn't count). */
+  fist: boolean;
   /** How long this hand has been closed in a fist. */
   fistT: number;
   /** How long tracking of this hand has been lost while it held the wheel. */
@@ -80,8 +82,10 @@ export class XRInput {
   twist = 0;
   /** Where the wrist ring is, when it is showing (set by the game each frame). */
   ringCentre: THREE.Vector3 | null = null;
-  /** The left hand is holding the power wheel open: a closed fist, or the grip of a controller. */
+  /** The left hand is holding the power wheel open: a closed fist, or the X button of a controller. */
   wheelGrip = false;
+  private wheelButton = false;
+  private flameLatch = false;
   /** The wheel was let go because the hand went out of sight, not because it opened. */
   wheelLost = false;
   /** Off while the game menu is up. */
@@ -101,7 +105,7 @@ export class XRInput {
       grip.add(controllerModels.createControllerModel(grip));
       hand.add(handModels.createHandModel(hand, 'mesh'));
       player.add(ray, grip, hand);
-      const state: HandState = { ray, grip, hand, source: null, isHand: false, selecting: false, prevWrist: null, vel: new THREE.Vector3(), ringGrab: false, squeeze: false, fistT: 0, lostT: 0, noTeleport: false };
+      const state: HandState = { ray, grip, hand, source: null, isHand: false, selecting: false, prevWrist: null, vel: new THREE.Vector3(), ringGrab: false, squeeze: false, fistT: 0, lostT: 0, noTeleport: false, fist: false };
       this.slots.push(state);
 
       ray.addEventListener('connected', (e) => {
@@ -257,6 +261,7 @@ export class XRInput {
   private onSelect(state: HandState, down: boolean) {
     state.selecting = down;
     if (state === this.right) {
+      if (down && state.isHand && state.fist) return; // a clenched fist is not a pinch
       if (down) {
         // a pinch or trigger pull right at the wrist takes hold of the ring instead of casting
         // (not while a two-handed power is equipped: then hands held close together should both fire)
@@ -326,32 +331,75 @@ export class XRInput {
     return worst;
   }
 
-  /** Is the left hand holding the power wheel? A fist held for a moment, or the grip button. */
+  /** Reads whether a bare hand is clenched. Returns false when the hand is out of sight. */
+  private readFist(h: HandState, dt: number): boolean {
+    const c = this.curl(h);
+    if (c === null) {
+      h.lostT += dt;
+      if (h.lostT > 0.4) h.fist = false;
+      return false;
+    }
+    h.lostT = 0;
+    const closed = h.fist ? c < 1.3 : c < 1.0;
+    h.fistT = closed ? h.fistT + dt : 0;
+    h.fist = closed && (h.fist || h.fistT > 0.12);
+    return true;
+  }
+
+  /**
+   * Fists and grips. With bare hands the left fist alone holds the power wheel;
+   * the right fist, or both fists together, pour fire (see flameAim). With
+   * controllers the wheel is the X button and the grips are the flamethrowers.
+   */
   private readWheel(dt: number) {
-    const l = this.left;
+    const l = this.left, r = this.right;
     let on = false;
     this.wheelLost = false;
+    if (r && r.source && r.isHand) this.readFist(r, dt); else if (r) r.fist = false;
     if (l && l.source) {
       if (l.isHand) {
-        const c = this.curl(l);
-        if (c === null) {
-          l.lostT += dt;
-          on = this.wheelGrip && l.lostT < 0.4;
-          if (this.wheelGrip && !on) this.wheelLost = true;
-        } else {
-          l.lostT = 0;
-          const fist = this.wheelGrip ? c < 1.3 : c < 1.0;
-          l.fistT = fist ? l.fistT + dt : 0;
-          if (fist) l.noTeleport = true; else if (!l.selecting) l.noTeleport = false;
-          on = fist && (this.wheelGrip || l.fistT > 0.12);
-        }
+        const seen = this.readFist(l, dt);
+        if (!seen && this.wheelGrip && !l.fist) this.wheelLost = true;
+        if (l.fist) l.noTeleport = true; else if (!l.selecting) l.noTeleport = false;
+        // both fists at once are flamethrowers, not the wheel
+        if (!l.fist) this.flameLatch = false;
+        else if (!this.wheelGrip && !!r?.fist) this.flameLatch = true;
+        on = l.fist && !this.flameLatch;
       } else {
-        on = l.squeeze;
+        on = this.wheelButton;
         l.noTeleport = false;
+        l.fist = false;
+        this.flameLatch = false;
       }
     }
     this.wheelGrip = on && this.canWheel;
   }
+
+  /**
+   * Where a hand is pouring fire, or null. A squeezed grip on a controller; with
+   * bare hands the right fist, or the left one when both are clenched. The flame
+   * leaves along the forearm, the way the knuckles point.
+   */
+  flameAim(side: Side): Aim | null {
+    const h = this.bySide[side];
+    if (!h || !h.source) return null;
+    if (!h.isHand) {
+      if (!h.squeeze || (side === 'right' && this.gripOnRing)) return null;
+      h.ray.getWorldQuaternion(this.tmpQ);
+      const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.tmpQ).normalize();
+      return { origin: h.ray.getWorldPosition(new THREE.Vector3()).addScaledVector(dir, 0.06), dir, right: new THREE.Vector3(1, 0, 0).applyQuaternion(this.tmpQ).normalize() };
+    }
+    if (!h.fist || (side === 'left' && !this.flameLatch)) return null;
+    const wrist = h.hand.joints['wrist'], knuckle = h.hand.joints['middle-finger-phalanx-proximal'];
+    if (!wrist || !knuckle || !wrist.visible) return null;
+    const w = wrist.getWorldPosition(new THREE.Vector3()), k = knuckle.getWorldPosition(new THREE.Vector3());
+    const dir = k.clone().sub(w).normalize();
+    const right = new THREE.Vector3().crossVectors(dir, THREE.Object3D.DEFAULT_UP).normalize();
+    return { origin: k.addScaledVector(dir, 0.05), dir, right };
+  }
+
+  /** True while a bare hand is clenched (the game holds its casting while it is). */
+  fistOf(side: Side) { const h = this.bySide[side]; return !!h && h.isHand && h.fist; }
 
   /** Where the hand holding the wheel is (the knuckles of the fist, or the controller). */
   wheelPoint(): THREE.Vector3 | null {
@@ -393,11 +441,12 @@ export class XRInput {
       // click the stick to sprint; it stays on until you stop moving
       if (this.edge('LS', !!l.buttons[3]?.pressed)) this.sprintOn = true;
       if (Math.hypot(m.x, m.y) < 0.2) this.sprintOn = false;
-      if (this.edge('X', !!l.buttons[4]?.pressed)) this.cb.cycleSpell(1);
+      this.wheelButton = !!l.buttons[4]?.pressed; // hold X for the power wheel
       if (this.edge('Y', !!l.buttons[5]?.pressed)) this.cb.menu();
       this.left!.squeeze = !!l.buttons[1]?.pressed;
     } else {
       if (this.left) this.left.squeeze = false;
+      this.wheelButton = false;
       this.sprintOn = false;
     }
     m.sprint = this.sprintOn;
@@ -405,7 +454,7 @@ export class XRInput {
       m.turn = curve(r.axes[2] ?? 0);
       this.reach = -curve(r.axes[3] ?? 0);
       m.jump = this.edge('A', !!r.buttons[4]?.pressed);
-      if (this.edge('B', !!r.buttons[5]?.pressed)) this.cb.cycleSpell(-1);
+      if (this.edge('B', !!r.buttons[5]?.pressed)) this.cb.cycleSpell(1);
       this.right!.squeeze = !!r.buttons[1]?.pressed;
     } else if (this.right) this.right.squeeze = false;
   }

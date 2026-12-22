@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Wedge } from './slice';
 import type { HitKind, Piece, PieceOwner } from './pieces';
 import type { Stage, Target } from './stage';
 import { TILE } from './atlas';
@@ -616,12 +617,28 @@ export class Rival extends Enemy {
 }
 
 interface ShotOpts { damage: number; blast: number; size: number; color: string; rock?: boolean; big?: boolean }
-interface Shot { mesh: THREE.Mesh; vel: THREE.Vector3; gravity: number; life: number; o: ShotOpts; reflected: boolean }
+interface Shot { mesh: THREE.Mesh; vel: THREE.Vector3; gravity: number; life: number; o: ShotOpts; reflected: boolean; held: boolean }
+interface Half { mesh: THREE.Mesh; vel: THREE.Vector3; life: number; spin: THREE.Vector3 }
+interface Word { sprite: THREE.Sprite; t: number }
 
-/** Things enemies throw: hex bolts that fly straight and boulders that arc. Repulse sends them back. */
+/** A shot the player has taken hold of: carry it about, then throw it. */
+export interface Caught { readonly alive: boolean; readonly size: number; readonly pos: THREE.Vector3; carry(to: THREE.Vector3, dt: number): void; hurl(vel: THREE.Vector3): void }
+
+/**
+ * Things enemies throw: hex bolts that fly straight and boulders that arc.
+ * None of it is safe from the player. A blast or a stream breaks a shot in the
+ * air, a Cleave drops it in two harmless halves, Repulse and wind turn it
+ * around, and Grasp plucks it out of the sky to be thrown back.
+ */
 export class Shots {
   private list: Shot[] = [];
+  private halves: Half[] = [];
+  private words: Word[] = [];
+  private wordMats = new Map<string, THREE.SpriteMaterial>();
   private geo = new THREE.IcosahedronGeometry(1, 1);
+  private halfGeo = new THREE.SphereGeometry(1, 10, 6, 0, Math.PI);
+  /** How many shots the player has stopped this fight (for the score). */
+  countered = 0;
   constructor(private stage: Stage) {}
 
   fire(from: THREE.Vector3, to: THREE.Vector3, speed: number, o: ShotOpts) {
@@ -636,30 +653,207 @@ export class Shots {
     this.add(from, v, g, o);
   }
 
+  private material(o: ShotOpts) {
+    return o.rock ? new THREE.MeshLambertMaterial({ color: '#6a5a4c', emissive: o.color, emissiveIntensity: 0.5, flatShading: true }) : new THREE.MeshBasicMaterial({ color: o.color, fog: false });
+  }
+
   private add(from: THREE.Vector3, vel: THREE.Vector3, gravity: number, o: ShotOpts) {
-    const mat = o.rock ? new THREE.MeshLambertMaterial({ color: '#6a5a4c', emissive: o.color, emissiveIntensity: 0.5, flatShading: true }) : new THREE.MeshBasicMaterial({ color: o.color, fog: false });
-    const mesh = new THREE.Mesh(this.geo, mat);
+    const mesh = new THREE.Mesh(this.geo, this.material(o));
     mesh.position.copy(from);
     mesh.scale.setScalar(o.size);
     this.stage.scene.add(mesh);
-    this.list.push({ mesh, vel, gravity, life: 7, o, reflected: false });
+    this.list.push({ mesh, vel, gravity, life: 7, o, reflected: false, held: false });
+  }
+
+  private remove(s: Shot) {
+    this.stage.scene.remove(s.mesh);
+    (s.mesh.material as THREE.Material).dispose();
+    const i = this.list.indexOf(s);
+    if (i >= 0) this.list.splice(i, 1);
+  }
+
+  /** A word that rises from where a shot was stopped, so the player knows it was their doing. */
+  private say(word: string, at: THREE.Vector3, color: string, size: number) {
+    let mat = this.wordMats.get(word);
+    if (!mat) {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 64;
+      const g = c.getContext('2d')!;
+      g.font = '800 44px system-ui, sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.lineWidth = 8; g.strokeStyle = 'rgba(10,8,20,0.85)';
+      g.strokeText(word, 128, 34);
+      g.fillStyle = color;
+      g.fillText(word, 128, 34);
+      mat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false, fog: false });
+      this.wordMats.set(word, mat);
+    }
+    const sprite = new THREE.Sprite(mat.clone());
+    const d = Math.max(4, at.distanceTo(this.stage.head));
+    sprite.scale.set(d * 0.2, d * 0.05, 1);
+    sprite.position.copy(at).y += size + 0.4;
+    sprite.renderOrder = 20;
+    this.stage.scene.add(sprite);
+    this.words.push({ sprite, t: 0 });
+  }
+
+  private stopped(s: Shot, word: string) {
+    this.countered++;
+    this.say(word, s.mesh.position, '#fff3c0', s.o.size);
+    this.stage.onHaptic(s.o.big ? 0.9 : 0.5, s.o.big ? 140 : 70);
+    if (s.o.big) this.stage.slowMo(0.35, 0.5);
+  }
+
+  /** A shot bursts in the air and hurts nobody. */
+  private pop(s: Shot) {
+    const fx = this.stage.fx, p = s.mesh.position, c = new THREE.Color(s.o.color);
+    fx.sparks(p, c, s.o.big ? 90 : 26, s.o.big ? 9 : 5);
+    fx.shock(p, c, s.o.size * 4 + 1, 0.35, 0.7);
+    if (s.o.rock) fx.debris(p, s.o.big ? 24 : 8, 6, '#6a5a4c', s.o.size * 0.22, 0.4);
+    fx.sfx.crack();
+    this.stopped(s, 'BROKEN');
+    this.remove(s);
+  }
+
+  /** Is an enemy shot this close? (The player's own bolts go off against them.) */
+  near(p: THREE.Vector3, r: number) {
+    for (const s of this.list) if (!s.reflected && !s.held && s.mesh.position.distanceTo(p) < r + s.o.size) return true;
+    return false;
+  }
+
+  /** A blast, a strike or a zone of the player's reached here: shots inside it break up. */
+  disrupt(center: THREE.Vector3, radius: number) {
+    let n = 0;
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const s = this.list[i];
+      if (s.reflected || s.held || s.mesh.position.distanceTo(center) > radius + s.o.size) continue;
+      this.pop(s);
+      n++;
+    }
+    return n;
+  }
+
+  /**
+   * A stream poured across the sky. Fire, water and sand break what they touch;
+   * wind (`turn`) sends it back; a pull (`gather`) drags it to the hand instead.
+   */
+  sweep(origin: THREE.Vector3, dir: THREE.Vector3, range: number, cos: number, mode: 'break' | 'turn' | 'gather') {
+    let n = 0;
+    const d = new THREE.Vector3();
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const s = this.list[i];
+      if (s.reflected || s.held) continue;
+      d.subVectors(s.mesh.position, origin);
+      const dist = d.length();
+      if (dist > range + s.o.size) continue;
+      const slack = Math.min(0.5, s.o.size / Math.max(1, dist));
+      if (dist > 1.2 && d.dot(dir) / dist < cos - slack) continue;
+      n++;
+      if (mode === 'break') this.pop(s);
+      else if (mode === 'gather') {
+        // drawn in and held a little way off the palm, where it can hurt nobody
+        const to = origin.clone().addScaledVector(dir, 2.2 + s.o.size);
+        s.vel.copy(to.sub(s.mesh.position)).multiplyScalar(5);
+        if (s.vel.length() > 30) s.vel.setLength(30);
+        s.gravity = 0;
+        s.life = Math.max(s.life, 2);
+      } else {
+        this.turn(s, dir);
+        this.stopped(s, 'TURNED');
+      }
+    }
+    return n;
+  }
+
+  /** A Cleave passed through: each shot it crosses falls in two halves that fizzle out. */
+  split(wedge: Wedge, range: number) {
+    let n = 0;
+    const side = new THREE.Vector3();
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const s = this.list[i], p = s.mesh.position;
+      if (s.reflected || s.held) continue;
+      if (p.distanceTo(wedge.origin) > range || Math.abs(wedge.plane.distanceToPoint(p)) > s.o.size + 0.45 || !wedge.contains(p, s.o.size + 0.3)) continue;
+      const c = new THREE.Color(s.o.color), fx = this.stage.fx;
+      for (const sign of [1, -1]) {
+        const mesh = new THREE.Mesh(this.halfGeo, this.material(s.o));
+        (mesh.material as THREE.Material).side = THREE.DoubleSide;
+        (mesh.material as THREE.Material).transparent = true;
+        mesh.position.copy(p).addScaledVector(wedge.normal, sign * s.o.size * 0.15);
+        // the flat face of each half looks back at the cut
+        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), side.copy(wedge.normal).multiplyScalar(sign));
+        mesh.scale.setScalar(s.o.size);
+        this.stage.scene.add(mesh);
+        const vel = s.vel.clone().multiplyScalar(0.55).addScaledVector(wedge.normal, sign * (4 + s.o.size * 3));
+        this.halves.push({ mesh, vel, life: 1.3, spin: new THREE.Vector3().randomDirection().multiplyScalar(3) });
+      }
+      fx.bursts.ring(p, wedge.normal, c, s.o.size * 5 + 1.5, 0.4, 0.2, 0.9);
+      fx.sparks(p, new THREE.Color('#ffffff'), s.o.big ? 60 : 20, 6);
+      fx.sfx.slash();
+      this.stopped(s, 'SPLIT');
+      this.remove(s);
+      n++;
+    }
+    return n;
+  }
+
+  /** Take hold of the shot nearest a line of sight (Grasp). */
+  seize(origin: THREE.Vector3, dir: THREE.Vector3, range: number, slack: number): Caught | null {
+    let best: Shot | null = null, bestD = Infinity;
+    const d = new THREE.Vector3();
+    for (const s of this.list) {
+      if (s.reflected || s.held) continue;
+      d.subVectors(s.mesh.position, origin);
+      const along = d.dot(dir);
+      if (along < 0 || along > range) continue;
+      const off = Math.sqrt(Math.max(0, d.lengthSq() - along * along)) - s.o.size;
+      // a shot about to land counts for more than one far away
+      const score = off + along * 0.02;
+      if (off < slack + along * 0.06 && score < bestD) { bestD = score; best = s; }
+    }
+    if (!best) return null;
+    const s = best, list = this.list, shots = this;
+    s.held = true;
+    s.gravity = 0;
+    s.vel.set(0, 0, 0);
+    s.life = 30;
+    this.stopped(s, 'CAUGHT');
+    return {
+      get alive() { return s.held && list.includes(s); },
+      size: s.o.size,
+      pos: s.mesh.position,
+      carry(to, dt) { s.mesh.position.lerp(to, 1 - Math.exp(-dt * 10)); },
+      hurl(vel) {
+        if (!list.includes(s)) return;
+        s.held = false;
+        s.reflected = true;
+        s.life = 5;
+        s.vel.copy(vel);
+        s.gravity = s.o.rock ? 4 : 0;
+        shots.stage.fx.sfx.whoosh();
+      },
+    };
+  }
+
+  private turn(s: Shot, dir: THREE.Vector3 | null, center?: THREE.Vector3) {
+    const speed = Math.max(24, s.vel.length() * 1.6);
+    // straight back at the nearest enemy if there is one, else away
+    let target: THREE.Vector3 | null = null, best = 60;
+    for (const t of this.stage.targets) { const dd = t.pos.distanceTo(s.mesh.position); if (t.alive && dd < best) { best = dd; target = t.pos; } }
+    s.vel.copy(target ? target.clone().sub(s.mesh.position).normalize() : dir ?? s.mesh.position.clone().sub(center!).normalize()).multiplyScalar(speed);
+    s.gravity = 0;
+    s.reflected = true;
+    s.life = 4;
   }
 
   /** Repulse: turn shots around. */
   reflect(center: THREE.Vector3, radius: number, dir: THREE.Vector3 | null) {
     let n = 0;
     for (const s of this.list) {
+      if (s.held) continue;
       const d = s.mesh.position.clone().sub(center);
       if (d.length() > radius) continue;
       if (dir && d.normalize().dot(dir) < 0.6) continue;
-      const speed = Math.max(24, s.vel.length() * 1.6);
-      // straight back at the nearest enemy if there is one, else away
-      let target: THREE.Vector3 | null = null, best = 60;
-      for (const t of this.stage.targets) { const dd = t.pos.distanceTo(s.mesh.position); if (t.alive && dd < best) { best = dd; target = t.pos; } }
-      s.vel.copy(target ? target.clone().sub(s.mesh.position).normalize() : dir ?? s.mesh.position.clone().sub(center).normalize()).multiplyScalar(speed);
-      s.gravity = 0;
-      s.reflected = true;
-      s.life = 4;
+      this.turn(s, dir, center);
       n++;
     }
     if (n) this.stage.fx.sfx.zap();
@@ -667,21 +861,53 @@ export class Shots {
 
   clear() {
     for (const s of this.list) { this.stage.scene.remove(s.mesh); (s.mesh.material as THREE.Material).dispose(); }
-    this.list.length = 0;
+    for (const h of this.halves) { this.stage.scene.remove(h.mesh); (h.mesh.material as THREE.Material).dispose(); }
+    for (const w of this.words) { this.stage.scene.remove(w.sprite); w.sprite.material.dispose(); }
+    this.list.length = this.halves.length = this.words.length = 0;
   }
 
-  update(dt: number) {
-    if (dt <= 0) return;
+  update(dt: number, realDt = dt) {
     const stage = this.stage;
+    for (let i = this.words.length - 1; i >= 0; i--) {
+      const w = this.words[i];
+      w.t += realDt;
+      w.sprite.position.y += realDt * 0.9;
+      w.sprite.material.opacity = Math.min(1, (1.1 - w.t) * 3);
+      if (w.t > 1.1) { stage.scene.remove(w.sprite); w.sprite.material.dispose(); this.words.splice(i, 1); }
+    }
+    if (dt <= 0) return;
+    for (let i = this.halves.length - 1; i >= 0; i--) {
+      const h = this.halves[i];
+      h.life -= dt;
+      h.vel.y -= 6 * dt;
+      h.mesh.position.addScaledVector(h.vel, dt);
+      h.mesh.rotation.x += h.spin.x * dt; h.mesh.rotation.y += h.spin.y * dt;
+      h.mesh.scale.multiplyScalar(Math.max(0, 1 - dt * 0.9));
+      (h.mesh.material as THREE.Material).opacity = Math.min(1, h.life * 2);
+      if (Math.random() < 0.6) stage.fx.glow.emit(h.mesh.position, new THREE.Vector3().randomDirection(), new THREE.Color('#fff0d0'), 0.3, { size: 0.12 });
+      if (h.life <= 0 || h.mesh.position.y < stage.ground(h.mesh.position.x, h.mesh.position.z)) {
+        stage.fx.sparks(h.mesh.position, new THREE.Color('#ffd9a0'), 10, 3);
+        stage.scene.remove(h.mesh); (h.mesh.material as THREE.Material).dispose();
+        this.halves.splice(i, 1);
+      }
+    }
     const step = new THREE.Vector3(), dir = new THREE.Vector3();
     for (let i = this.list.length - 1; i >= 0; i--) {
       const s = this.list[i];
       s.life -= dt;
+      const p = s.mesh.position;
+      const c = new THREE.Color(s.reflected ? '#ffffff' : s.o.color);
+      if (s.held) {
+        // carried by the player: it only glows and turns
+        s.mesh.rotation.y += dt * 3;
+        stage.fx.glow.emit(p.clone().add(new THREE.Vector3().randomDirection().multiplyScalar(s.o.size)), new THREE.Vector3(0, 0.6, 0), new THREE.Color('#6dffa0'), 0.4, { size: 0.1 + s.o.size * 0.2 });
+        if (s.life <= 0) this.remove(s);
+        continue;
+      }
       s.vel.y -= s.gravity * dt;
       step.copy(s.vel).multiplyScalar(dt);
       const len = step.length();
       dir.copy(step).divideScalar(len || 1);
-      const p = s.mesh.position;
       let hit: THREE.Vector3 | null = null;
       const ray = stage.physics.raycast(p, dir, len + s.o.size);
       if (ray && (!ray.piece?.owner || s.reflected)) hit = ray.point;
@@ -695,7 +921,6 @@ export class Shots {
       if (!hit && s.reflected) {
         for (const t of stage.targets) if (t.alive && t.pos.distanceTo(p) < t.radius + s.o.size + 0.5) { hit = p.clone(); break; }
       }
-      const c = new THREE.Color(s.reflected ? '#ffffff' : s.o.color);
       if (s.o.rock) {
         s.mesh.rotation.x += dt * 4; s.mesh.rotation.z += dt * 3;
         if (s.o.big) for (let k = 0; k < 3; k++) stage.fx.glow.emit(p.clone().add(new THREE.Vector3().randomDirection().multiplyScalar(s.o.size)), new THREE.Vector3().randomDirection(), new THREE.Color().setHSL(0.04 + Math.random() * 0.06, 1, 0.55), 0.6, { size: s.o.size * 0.9, alpha: 0.6 });
@@ -703,15 +928,13 @@ export class Shots {
         for (let k = 0; k < 2; k++) stage.fx.glow.emit(p.clone().addScaledVector(step, -k / 2), new THREE.Vector3().randomDirection().multiplyScalar(0.5), c, 0.35, { size: s.o.size * 1.1 });
       }
       if (hit || s.life <= 0) {
+        this.remove(s); // first, so the blast doesn't find its own shot
         if (hit) {
           stage.blast(hit, {
             radius: s.o.blast, strength: s.o.big ? 10 : 4.5, breakRadius: s.o.big ? 2.2 : 0.7, maxBreak: s.o.big ? 10 : 2, fx: s.o.big ? 1.7 : 0.6, color: c, smoke: !!s.o.rock,
-            hurtPlayer: s.reflected ? 0 : s.o.damage * 1.25, damage: s.reflected ? 70 : 0, crater: s.o.big ? 2 : 0, depth: 0.5,
+            hurtPlayer: s.reflected ? 0 : s.o.damage * 1.25, damage: s.reflected ? (s.o.big ? 260 : 70) : 0, crater: s.o.big ? 2 : 0, depth: 0.5,
           });
         }
-        stage.scene.remove(s.mesh);
-        (s.mesh.material as THREE.Material).dispose();
-        this.list.splice(i, 1);
       }
     }
   }
@@ -733,6 +956,7 @@ export class Horde {
     this.shots = new Shots(stage);
     stage.targets = this.list;
     stage.onRepulse = (c, r, d) => this.shots.reflect(c, r, d);
+    stage.counters = this.shots;
   }
 
   get alive() { return this.list.length; }

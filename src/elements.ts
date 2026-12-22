@@ -32,9 +32,9 @@ const m = (element: Element, id: string, name: string, kind: Kind, hint: string,
 export const MOVES: Move[] = [
   // ---------------------------------------------------------------- fire
   m('fire', 'ember', 'Ember Shot', 'bolt', 'A fast bolt of fire', { speed: 60, size: 0.12, radius: 4.5, strength: 8.5, brk: 1.7, maxBreak: 10, dmg: 36 }),
-  m('fire', 'jet', 'Flamethrower', 'stream', 'Hold to pour fire. Point both hands at the ground to fly', { range: 16, cone: 13, push: 5, dmg: 9, thrust: 11, both: 1 }),
+  m('fire', 'jet', 'Flamethrower', 'stream', 'Hold to pour fire. Grass catches and the fire spreads on its own', { range: 16, cone: 13, push: 5, dmg: 9, thrust: 11, both: 1 }),
   m('fire', 'whip', 'Fire Whip', 'slash', 'Hold and draw a burning cut', { range: 26, budget: 50 }),
-  m('fire', 'trail', 'Blazing Trail', 'wave', 'A line of fire races along the ground', { len: 30, radius: 3.2, strength: 7, brk: 1, dmg: 34 }),
+  m('fire', 'trail', 'Blazing Trail', 'wave', 'A line of fire. Dry grass catches, and the wind carries it', { len: 30, radius: 3.2, strength: 7, brk: 1, dmg: 34 }),
   m('fire', 'ring', 'Ring of Fire', 'nova', 'Flames burst out all around you', { radius: 13, strength: 12, dmg: 60, lift: 0.5, brk: 2.5 }),
   m('fire', 'pillar', 'Fire Pillar', 'zone', 'A column of flame where you point', { radius: 4, dur: 2.2, lift: 2.2, dmg: 140 }),
   m('fire', 'lance', 'Lightning Lance', 'lightning', 'Instant lightning that jumps between foes', { dmg: 130, chains: 4 }),
@@ -47,28 +47,28 @@ export const MOVES: Move[] = [
   m('water', 'wwhip', 'Water Whip', 'slash', 'Hold and draw. It cuts clean', { range: 30, budget: 60 }),
   m('water', 'spikes', 'Ice Spikes', 'wave', 'Ice erupts in a line and freezes foes', { len: 28, radius: 3, strength: 6.5, brk: 0.9, dmg: 30, spike: 1, freeze: 4 }),
   m('water', 'icewall', 'Ice Wall', 'wall', 'Raise a wall of ice where you point', { cols: 7, rows: 4 }),
-  m('water', 'geyser', 'Geyser', 'zone', 'Water bursts up from the ground', { radius: 4.5, dur: 1.6, lift: 3.2, dmg: 90 }),
-  m('water', 'frost', 'Frost Breath', 'stream', 'Hold to freeze whatever you sweep', { range: 14, cone: 18, push: 2.5, dmg: 5, freeze: 3 }),
+  m('water', 'geyser', 'Geyser', 'zone', 'Water bursts up and leaves a pool behind', { radius: 4.5, dur: 1.6, lift: 3.2, dmg: 90 }),
+  m('water', 'frost', 'Frost Breath', 'stream', 'Hold to freeze the ground, the water and your foes', { range: 14, cone: 18, push: 2.5, dmg: 5, freeze: 3 }),
   m('water', 'bubble', 'Bubble Shield', 'shield', 'A shell of water that turns attacks away', { radius: 4.2, dur: 7, guard: 0.7 }),
   m('water', 'hail', 'Hailstorm', 'rain', 'Ice falls and freezes', { count: 18, area: 12, dur: 2.6, size: 0.22, speed: 50, radius: 4, strength: 7, brk: 1.6, maxBreak: 5, dmg: 40, freeze: 2.5 }),
-  m('water', 'tidal', 'Tidal Wave', 'wave', 'A wall of water sweeps the village', { len: 46, step: 3, radius: 7, strength: 15, brk: 2.2, dmg: 70, width: 3, lift: 0.9 }),
+  m('water', 'tidal', 'Tidal Wave', 'wave', 'Heaves the lake over its banks. The low ground floods', { len: 46, step: 3, radius: 7, strength: 15, brk: 2.2, dmg: 70, width: 3, lift: 0.9 }),
   // ---------------------------------------------------------------- earth
   m('earth', 'stone', 'Stone Shot', 'bolt', 'A heavy rock that breaks walls', { speed: 48, size: 0.22, radius: 4, strength: 9, brk: 2.4, maxBreak: 16, dmg: 44, grav: 3 }),
-  m('earth', 'boulder', 'Boulder Hurl', 'hurl', 'Hold to raise a boulder, let go to throw it', { size: 1.5 }),
+  m('earth', 'boulder', 'Boulder Hurl', 'hurl', 'Hold to tear a boulder out of the ground, let go to throw it', { size: 1.5 }),
   m('earth', 'rockwall', 'Rock Wall', 'wall', 'Raise a wall of stone where you point', { cols: 7, rows: 4 }),
   m('earth', 'espikes', 'Earth Spikes', 'wave', 'Stone teeth erupt in a line', { len: 28, radius: 3, strength: 7, brk: 1.2, dmg: 38, spike: 1 }),
-  m('earth', 'launch', 'Stone Pillar', 'zone', 'A pillar punches up and throws things skyward', { radius: 3.2, dur: 0.5, lift: 3.5, dmg: 80, column: 1 }),
+  m('earth', 'launch', 'Stone Pillar', 'zone', 'The land itself rises. Stand on it and it lifts you', { radius: 3.2, dur: 0.5, lift: 3.5, dmg: 80, column: 1 }),
   m('earth', 'stomp', 'Quake Stomp', 'nova', 'The ground heaves and buildings come down', { radius: 15, strength: 10, dmg: 55, lift: 1.2, brk: 0 }),
   m('earth', 'guard', 'Stone Guard', 'shield', 'Circling stone that soaks up blows', { radius: 3.4, dur: 8, guard: 0.85 }),
-  m('earth', 'sand', 'Sand Blast', 'stream', 'Hold for a scouring blast of sand', { range: 15, cone: 20, push: 7, dmg: 8 }),
-  m('earth', 'rockfall', 'Rockfall', 'rain', 'Boulders drop from above', { count: 10, area: 9, dur: 2, size: 0.5, speed: 38, radius: 5, strength: 10, brk: 2.6, maxBreak: 12, dmg: 70 }),
-  m('earth', 'fault', 'Faultline', 'wave', 'The ground splits open in a long line', { len: 48, step: 4, radius: 6.5, strength: 11, brk: 3, dmg: 90, crater: 4.2, spike: 1 }),
+  m('earth', 'sand', 'Sand Blast', 'stream', 'Hold for a blast of sand that scours the ground away', { range: 15, cone: 20, push: 7, dmg: 8 }),
+  m('earth', 'rockfall', 'Rockfall', 'rain', 'Boulders drop from above', { count: 10, area: 9, dur: 2, size: 0.5, speed: 38, radius: 5, strength: 10, brk: 2.6, maxBreak: 12, dmg: 70, crater: 1.8 }),
+  m('earth', 'fault', 'Faultline', 'wave', 'Splits the land open. Cut deep enough and water fills it', { len: 48, step: 4, radius: 6.5, strength: 11, brk: 3, dmg: 90, crater: 4.2, spike: 1 }),
   // ---------------------------------------------------------------- air
   m('air', 'abullet', 'Air Bullet', 'bolt', 'A burst of air that throws things far', { speed: 85, size: 0.16, radius: 5, strength: 13, brk: 0, dmg: 26 }),
-  m('air', 'gale', 'Gale', 'stream', 'Hold for a wind that clears everything away', { range: 24, cone: 22, push: 14, dmg: 5 }),
+  m('air', 'gale', 'Gale', 'stream', 'A wind that turns attacks back and fans every flame', { range: 24, cone: 22, push: 14, dmg: 5 }),
   m('air', 'blade', 'Wind Blade', 'slash', 'Hold and draw. It cuts to the horizon', { range: 150, budget: 120 }),
   m('air', 'rider', 'Skyrider', 'fly', 'Hold and point: the wind carries you there', { accel: 20 }),
-  m('air', 'updraft', 'Updraft', 'zone', 'A rising column that lifts everything', { radius: 5.5, dur: 2, lift: 4, dmg: 40 }),
+  m('air', 'updraft', 'Updraft', 'zone', 'A rising column. Stand in it to be thrown skyward', { radius: 5.5, dur: 2, lift: 4, dmg: 40 }),
   m('air', 'burst', 'Air Burst', 'nova', 'A blast of air in every direction', { radius: 16, strength: 17, dmg: 40, lift: 0.8, brk: 0 }),
   m('air', 'vacuum', 'Vacuum', 'pull', 'Hold to drag things in, let go to fling them', { radius: 18 }),
   m('air', 'twister', 'Twister', 'vortex', 'A whirlwind that tears up what it crosses', { radius: 7, dur: 6, speed: 6, rip: 1, dmg: 14 }),
@@ -82,6 +82,10 @@ interface Vortex { pos: THREE.Vector3; dir: THREE.Vector3; t: number; el: Elemen
 interface Rain { center: THREE.Vector3; t: number; made: number; el: Element; n: P }
 interface Shield { t: number; n: P; el: Element; tick: number; mesh: THREE.Mesh | null; ribs: Ribbon[]; rocks: THREE.Mesh[] }
 
+/** The flamethrower, which the grips and fists also fire directly. */
+const JET = MOVES.find((x) => x.id === 'jet')!;
+/** What each water move takes (the bender carries 100; the fountain holds 120). Streams are per second. */
+const WATER_COST: Record<string, number> = { bullet: 4, torrent: 14, wwhip: 7, spikes: 14, icewall: 16, geyser: 14, frost: 9, bubble: 16, hail: 26, tidal: 48 };
 const UP = new THREE.Vector3(0, 1, 0);
 const COLOR: Record<Element, THREE.Color> = {
   fire: new THREE.Color(ELEMENT_INFO.fire.color), water: new THREE.Color(ELEMENT_INFO.water.color),
@@ -177,6 +181,9 @@ export class Bending {
   /** True for moves that also fire from the left hand. */
   get both() { return !!this.move.n.both; }
 
+  /** Fire from the hands themselves, whatever power is equipped: set each frame by the grips or fists. */
+  readonly grips: { R: Aim | null; L: Aim | null } = { R: null, L: null };
+
   select(move: Move) { this.end(); this.move = move; }
 
   private get fx() { return this.stage.fx; }
@@ -186,8 +193,56 @@ export class Bending {
   private ready(seconds: number) {
     const id = this.move.id;
     if ((this.cooldown[id] ?? 0) > 0) return false;
+    if (!this.feed(this.move)) return false;
     this.cooldown[id] = seconds;
     return true;
+  }
+
+  /** How far above the ground the player is (0 standing on it). */
+  private get aloft() { const f = this.stage.feet; return f.y - this.stage.ground(f.x, f.z); }
+
+  /**
+   * What a move takes from the world before it can be made. Water has to come
+   * from somewhere: the nearest lake, river, fountain or well, which goes down,
+   * or the little the bender carries. Earth has to be within reach of the ground.
+   */
+  private feed(mv: Move, share = 1): boolean {
+    const nature = this.stage.nature;
+    if (mv.element === 'water') {
+      const src = nature.draw((WATER_COST[mv.id] ?? 8) * share);
+      if (!src) { this.fizzle(); return false; }
+      if (src.kind !== 'carried' && share === 1 && this.lastAim) this.pour(src.pos, this.lastAim.origin);
+    } else if (mv.element === 'earth' && this.aloft > 4) {
+      nature.onNote('Earth needs the ground', 'Come down within reach of it', '#d8b070');
+      this.fizzle();
+      return false;
+    }
+    return true;
+  }
+
+  /** A move that had nothing to work with: a puff of mist or dust at the hand. */
+  private fizzle() {
+    const a = this.lastAim;
+    if (!a || this.sound > 0) return;
+    this.sound = 0.4;
+    for (let i = 0; i < 6; i++) this.fx.smoke.emit(a.origin, this.v.randomDirection().multiplyScalar(0.6).addScaledVector(a.dir, 1.2), this.c.set(this.move.element === 'water' ? '#dff2ff' : '#b8a48a'), 0.6, { size: 0.3, grow: 1.5, alpha: 0.25, drag: 2 });
+    this.fx.sfx.tick();
+    this.stage.onHaptic(0.15, 30);
+  }
+
+  /** Water leaves its source and arcs through the air to the bender's hand. */
+  private pour(from: THREE.Vector3, to: THREE.Vector3) {
+    // it arrives a little in front of the hand, not in the bender's eyes
+    const a = from.clone(), b = to.clone().addScaledVector(this.lastAim?.dir ?? UP, 0.7), d = a.distanceTo(b), lift = 1.5 + d * 0.16;
+    this.flows.play({
+      style: 'water', dur: 0.5, points: 18, sides: 5,
+      path: (t, k, p) => { const u = THREE.MathUtils.clamp(k * 1.7 - (1 - t) * 0.7, 0, 1); p.lerpVectors(a, b, u); p.y += Math.sin(u * Math.PI) * lift; },
+      radius: (t, k) => (0.02 + 0.1 * Math.sin(Math.PI * t) * (1 - 0.7 * t)) * Math.min(1, (1 - k) * 4),
+      alpha: (_t, k) => Math.min(1, (1 - k) * 4),
+      age: (t) => (1 - t) * 0.3,
+    });
+    this.fx.glow.burst(a, 10, 3, this.c.set('#cfeeff'), 0.5, { size: 0.07, gravity: -6, shape: GLINT });
+    this.stage.terrain.ripple(a, 0.6);
   }
 
   private aimPoint(aim: Aim, max = 120) {
@@ -450,6 +505,13 @@ export class Bending {
   }
 
   private fire(aim: Aim, el: Element, n: P, scale: number, from?: THREE.Vector3, vel?: THREE.Vector3) {
+    if (el === 'earth' && !from) {
+      // the stone is torn out of the ground in front of the bender, and the pit stays
+      const f = this.stage.feet, pit = new THREE.Vector3(f.x + aim.dir.x * 1.3, 0, f.z + aim.dir.z * 1.3);
+      pit.y = this.stage.ground(pit.x, pit.z);
+      this.stage.terrain.dig(pit, 0.55, 0.3);
+      this.fx.debris(pit, 5, 3, '#8a7460', 0.1, 1.2);
+    }
     const r = n.size * (0.5 + scale * 0.5);
     const v = vel ?? aim.dir.clone().multiplyScalar(n.speed);
     let mesh: THREE.Object3D;
@@ -496,6 +558,9 @@ export class Bending {
     if (el === 'fire') { o.fx = (0.5 + n.radius * 0.16) * scale; o.burn = n.radius * 0.4 * scale; }
     if (n.radius >= 9 && scale > 0.7) this.stage.hitStop(0.07);
     this.stage.blast(at, o);
+    const nature = this.stage.nature;
+    if (el === 'water') { if (n.freeze) { this.stage.terrain.frost(at, n.radius * 0.7, 0.8); nature.douse(at, n.radius * 0.8); } else nature.wet(at, n.radius * 0.75); }
+    else if (el === 'air') nature.gust(this.v.subVectors(at, this.stage.feet), 5);
     const big = Math.sqrt(n.radius / 4.5) * scale;
     if (el === 'fire') {
       // flames leap up and lick outward from where it lands
@@ -546,8 +611,11 @@ export class Bending {
       const r = s.r;
       const hit = this.physics.raycast(s.mesh.position, dir, len + r);
       const ground = this.stage.ground(s.mesh.position.x, s.mesh.position.z);
-      if (hit || s.age > 5 || s.mesh.position.y < ground) {
-        if (hit) this.impact(hit.point.clone().addScaledVector(dir, -0.1), s.el, s.n, s.scale);
+      // meeting an enemy's shot in the air sets it off there
+      const met = !hit && !!this.stage.counters?.near(s.mesh.position, r + 0.5 + len * 0.5);
+      if (hit || met || s.age > 5 || s.mesh.position.y < ground) {
+        if (met) this.impact(s.mesh.position.clone(), s.el, s.n, s.scale);
+        else if (hit) this.impact(hit.point.clone().addScaledVector(dir, -0.1), s.el, s.n, s.scale);
         else if (s.age <= 5) this.impact(s.mesh.position.clone().setY(ground + 0.1), s.el, s.n, s.scale);
         this.stage.scene.remove(s.mesh);
         s.trail.stop();
@@ -576,8 +644,12 @@ export class Bending {
     }
   }
 
-  private stream(aim: Aim, el: Element, n: P, tickNow: boolean, hand: string) {
-    const id = this.move.id;
+  private stream(aim: Aim, el: Element, n: P, tickNow: boolean, hand: string, id = this.move.id) {
+    if (id !== 'jet') {
+      // a stream drinks as it runs (a tick is about a tenth of a second)
+      if (el === 'water' ? !this.stage.nature.has(2) : el === 'earth' && this.aloft > 4) { this.feed(this.move, 0.1); return; }
+      if (tickNow && !this.feed(this.move, 0.1)) return;
+    }
     let jet = this.jets.get(hand);
     if (jet && jet.id !== id) { jet.s.stop(); jet = undefined; }
     if (!jet) this.jets.set(hand, (jet = { s: this.flows.stream(this.jetOpts(id, el, n)), used: true, id }));
@@ -606,9 +678,12 @@ export class Bending {
       }
     }
     if (el === 'fire') this.fx.glowAt(this.v.copy(aim.origin).lerp(end, 0.45).setY(Math.max(g + 1, (aim.origin.y + end.y) / 2)), COLOR.fire, 2.2);
-    if (n.thrust && aim.dir.y < -0.25) this.flight.thrust(this.v.copy(aim.dir).multiplyScalar(-n.thrust));
+    // the flame pushes back: point it down to rise, up to sink, sideways to slide away from it
+    if (n.thrust && (aim.dir.y < -0.25 || this.flight.flying)) this.flight.thrust(this.v.copy(aim.dir).multiplyScalar(-n.thrust));
     if (!tickNow) return;
     this.physics.push(aim.origin, aim.dir, n.range, n.cone, n.push, n.dmg);
+    // whatever an enemy has in the air inside the stream: wind turns it back, the rest break it
+    this.stage.counters?.sweep(aim.origin, aim.dir, n.range, Math.cos(THREE.MathUtils.degToRad(n.cone * 0.5 + 6)), el === 'air' ? 'turn' : 'break');
     if (el === 'fire') {
       if (onGround) this.stage.terrain.burn(end, 1.7, 0.45);
       if (onGround && Math.random() < 0.22) this.fx.fire(end.clone().setY(Math.max(g, end.y - 0.3)), 0.8, 4);
@@ -619,6 +694,12 @@ export class Bending {
       else this.arcs('water', end, 3, 3, 3.5, 12, 0.07, 0.55, this.w.copy(aim.dir).multiplyScalar(-1.5));
     } else if (el === 'air' && Math.random() < 0.3) this.fellTrees(end, 1.6);
     if (onGround && Math.random() < 0.5) this.fx.dust(end, 1);
+    const nature = this.stage.nature;
+    if (el === 'water') {
+      if (id === 'frost') { if (onGround || hit) { this.stage.terrain.frost(end, 2.4, 0.5); nature.douse(end, 2.6); } }
+      else if (onGround || hit) nature.wet(end, 2.6);
+    } else if (el === 'earth' && onGround) this.stage.terrain.dig(end, 1.3, 0.07); // sand scours the ground away
+    else if (el === 'air') nature.gust(aim.dir, 6);
     if (n.freeze) {
       for (const t of this.stage.targets) {
         if (!t.alive) continue;
@@ -701,6 +782,7 @@ export class Bending {
     const ice = el === 'water';
     fx.sfx.whoosh();
     if (n.len > 40) { stage.hitStop(0.06); fx.sfx.rumble(2.2, 0.6); }
+    if (el === 'water' && !n.spike) stage.nature.flood(1.5, 9); // the wave is the lake itself, heaved over its banks
     for (let i = 1; i <= count; i++) {
       stage.after(i * 0.045, () => {
         const grow = 0.6 + (i / count) * 0.7;
@@ -710,7 +792,10 @@ export class Bending {
           const off = (wI - (width - 1) / 2) * stepLen * 1.7;
           const p = start.clone().addScaledVector(dir, 1 + i * stepLen).addScaledVector(side, off + (Math.random() - 0.5) * 0.8);
           p.y = stage.ground(p.x, p.z);
-          if (n.crater) stage.terrain.crater(p, n.crater, 1.5);
+          if (n.crater) stage.terrain.crater(p, n.crater, 4.4, false); // a real chasm: below the water table it floods
+          else if (el === 'earth' && n.spike) stage.terrain.raise(p, 1.5, 0.8 * grow, 0.8);
+          if (ice && n.spike) { stage.terrain.frost(p, n.radius, 0.9); stage.nature.douse(p, n.radius); }
+          else if (el === 'water') stage.nature.wet(p, n.radius * 1.1);
           const at = p.clone().setY(p.y + 0.4);
           this.physics.explode(at, n.radius, n.strength, { breakRadius: n.brk, maxBreak: n.len > 40 ? 5 : 2, damage: n.dmg, lift: n.lift ?? 1.3, spare: n.spike ? (ice ? TILE.ice : ROCK) : undefined, release: n.crater ? n.radius : undefined });
           this.fellTrees(p, n.radius * 0.5);
@@ -788,6 +873,10 @@ export class Bending {
       if (i % 2 === 0) this.arcs(ice ? 'frost' : 'sand', p, 2, 2, ice ? 5 : 7, ice ? 7 : 14, 0.14, 0.7);
       if (ice) fx.glow.burst(p.clone().setY(p.y + tall * 0.6), 6, 3, this.c.set('#e6f8ff'), 1, { size: 0.07, drag: 1.5, shape: GLINT });
     }
+    if (!ice) {
+      const a = point.clone().addScaledVector(side, -(n.cols / 2) * w).addScaledVector(dir, -1.1), b = point.clone().addScaledVector(side, (n.cols / 2) * w).addScaledVector(dir, -1.1);
+      stage.terrain.trench(a.x, a.z, b.x, b.z, 0.7, 0.9);
+    } else { stage.terrain.frost(point, n.cols * w * 0.6, 0.9); stage.nature.douse(point, n.cols * w * 0.6); }
     this.walls.push(made);
     if (this.walls.length > 3) for (const old of this.walls.shift()!) if (!old.gone) this.physics.fracture(old);
     stage.terrain.ripple(point, 1.4);
@@ -814,10 +903,9 @@ export class Bending {
     if (n.column) {
       const tall = 5.5;
       this.physics.explode(point.clone().setY(point.y + 0.3), n.radius, 9, { lift: n.lift, damage: 0, spare: ROCK });
-      this.physics.add({
-        p: point.clone().setY(point.y + tall / 2 - 0.4), size: new THREE.Vector3(1.7, tall, 1.7), tile: ROCK, tint: new THREE.Color('#dcd6cc'), density: 2.4, kind: 'fixed', temp: true, frag: false,
-        uvOff: new THREE.Vector3(Math.random(), Math.random(), Math.random()),
-      });
+      // the land itself is pushed up into a flat-topped stack: stand on it and it carries you
+      void tall;
+      for (let k = 1; k <= 8; k++) this.stage.after(k * 0.04, () => this.stage.terrain.raise(point, 2.7, 3.6 / 8, 0.25));
       this.arcs('sand', point, 7, 4, 9, 14, 0.2, 0.9);
       fx.debris(point, 20, 7, '#8a7460', 0.18, 1.3);
       fx.dust(point, 3);
@@ -825,6 +913,11 @@ export class Bending {
       fx.sfx.boom(1.3);
     } else if (el === 'fire') fx.sfx.boom(1.2);
     else fx.sfx.whoosh();
+    if (el === 'water') {
+      // the geyser breaks the ground open and leaves a pool behind
+      this.stage.terrain.dig(point, 2.4, 1.5);
+      this.stage.nature.wet(point, n.radius * 1.6);
+    }
     this.stage.onHaptic(0.8, 120);
   }
 
@@ -833,6 +926,12 @@ export class Bending {
       const z = this.zones[i], n = z.n, R = n.radius;
       z.t += dt;
       const at = z.pos.clone().setY(z.pos.y + 0.5);
+      if (z.el === 'air') {
+        // stand in an updraft and it throws you skyward
+        const f = this.stage.feet;
+        if (Math.hypot(f.x - z.pos.x, f.z - z.pos.z) < R && f.y - z.pos.y < 30) this.flight.thrust(this.v.set(0, 30, 0), true);
+        this.stage.nature.gust(this.v.set(Math.cos(this.time * 3), 0, Math.sin(this.time * 3)), 4);
+      }
       if (z.el === 'fire') this.fx.glowAt(this.v.copy(z.pos).setY(z.pos.y + 3), COLOR.fire, 3);
       if (!n.column) {
         const fade = Math.min(1, (z.dur - z.t) / 0.35), up = ease(Math.min(1, z.t / 0.3));
@@ -887,6 +986,16 @@ export class Bending {
     this.physics.explode(at, n.radius, n.strength, { release: n.radius * (el === 'earth' ? 0.62 : 0.5), damage: n.dmg, lift: n.lift, breakRadius: n.brk, maxBreak: 12 });
     stage.onRepulse(at, n.radius, null);
     this.fellTrees(at, n.radius * 0.5);
+    if (el === 'earth') {
+      // the ground really does heave: slabs thrown up and dropped all around
+      for (let k = 0; k < 14; k++) {
+        const a = Math.random() * Math.PI * 2, r = 3.5 + Math.random() * (n.radius - 4);
+        const p = new THREE.Vector3(stage.feet.x + Math.cos(a) * r, 0, stage.feet.z + Math.sin(a) * r);
+        stage.after(r * 0.03, () => { if (k % 2) stage.terrain.raise(p, 1.6 + Math.random() * 1.4, 0.5 + Math.random() * 0.7, 0.3); else stage.terrain.dig(p, 1.5 + Math.random() * 1.2, 0.4 + Math.random() * 0.6); });
+      }
+    } else if (el === 'air') {
+      for (let k = 0; k < 4; k++) stage.nature.gust(this.v.set(Math.cos(k * 1.57), 0, Math.sin(k * 1.57)), 9);
+    }
     stage.terrain.ripple(stage.feet, 2.2);
     fx.shock(at, c, n.radius, 0.7, 0.35);
     if (el === 'fire') {
@@ -935,6 +1044,7 @@ export class Bending {
       uvOff: new THREE.Vector3(Math.random(), Math.random(), Math.random()),
     });
     piece.body.setGravityScale(0, true);
+    this.stage.terrain.dig(point, s * 0.95, s * 0.8); // the hole it came out of
     this.boulder = { piece, thrown: false, t: 0, last: piece.pos.clone(), trail: null };
     this.arcs('sand', point, 6, 2.5, 6, 14, 0.14, 0.8);
     this.fx.debris(point, 14, 5, '#8a7460', 0.16, 1.2);
@@ -1020,6 +1130,7 @@ export class Bending {
       vx.ang += dt * 5;
       vx.pos.addScaledVector(vx.dir, n.speed * dt);
       vx.pos.y = stage.ground(vx.pos.x, vx.pos.z);
+      if (vx.el === 'air') stage.nature.gust(this.v.set(Math.cos(vx.ang * 0.3), 0, Math.sin(vx.ang * 0.3)), R > 12 ? 14 : 7); // the meadow thrashes, and fire runs before it
       const height = R * 2.2;
       const center = vx.pos.clone().setY(vx.pos.y + R * 0.55);
       if (vx.el === 'fire') this.fx.glowAt(center, COLOR.fire, 3.5);
@@ -1264,6 +1375,15 @@ export class Bending {
       if (this.held && aim) { this.stream(aim, el, n, tickNow, 'R'); on = true; }
       if (n.both && left) { this.stream(left, el, n, tickNow, 'L'); on = true; }
       if (on && this.sound <= 0) { this.sound = el === 'fire' ? 0.22 : 0.3; this.fx.sfx.whoosh(); }
+    }
+    // the grips (or clenched fists) are flamethrowers whatever power is chosen
+    if (dt > 0 && (this.grips.R || this.grips.L)) {
+      if (this.grips.R) this.stream(this.grips.R, 'fire', JET.n, tickNow, 'GR', 'jet');
+      if (this.grips.L) this.stream(this.grips.L, 'fire', JET.n, tickNow, 'GL', 'jet');
+      if (this.sound <= 0) { this.sound = 0.22; this.fx.sfx.whoosh(); }
+    }
+    if (dt > 0 && mv.kind === 'stream') {
+      // (handled above)
     } else if (dt > 0 && this.held && aim && mv.kind === 'slash') {
       // while you draw the cut, the element follows your hand as a whip
       whipOn = true;
@@ -1285,6 +1405,7 @@ export class Bending {
     } else if (dt > 0 && this.held && aim && mv.kind === 'pull') {
       const at = aim.origin.clone().addScaledVector(aim.dir, 2.5);
       this.physics.attract(at, n.radius, 30, dt, 0, 0);
+      this.stage.counters?.sweep(aim.origin, aim.dir, n.radius + 6, 0.8, 'gather');
       // streams of air winding in toward the hand
       pullOn = true;
       while (this.pullRibs.length < 5) this.pullRibs.push(this.flows.ribbon('air', 20, 5));
