@@ -6,6 +6,7 @@ import { buildVillage, ROADS, PLAZAS, SPAWN } from './village';
 import { Terrain } from './terrain';
 import { World } from './world';
 import { Mount } from './mount';
+import { Tabletop } from './tabletop';
 import { SKIES, Weather } from './weather';
 import { Meadow, Water } from './field';
 import { Nature } from './nature';
@@ -27,7 +28,7 @@ import { Boons } from './boons';
 import { Villagers } from './villagers';
 import { Game, TOWN_HP } from './game';
 import { Music } from './music';
-import { UI } from './ui';
+import { type MenuChoice, UI } from './ui';
 import { Hud } from './hud';
 import { XRInput } from './xrInput';
 import { Ring } from './ring';
@@ -128,6 +129,11 @@ async function start() {
   const boundary = new Boundary();
   player.add(boundary.group);
   const room = new Room(stage, player, atlas);
+  const table = new Tabletop(stage, player, horde);
+  horde.edge = (p) => (table.on ? table.edge(p) : null);
+  table.onNote = (title, sub) => ui.say(title, sub, '#ffd98a', 3.5);
+  /** The middle of what there is to see: the player, or the village on the table. */
+  const here = () => (table.on ? table.centre : stage.head);
 
   // --- Detail level
   let quality = standalone ? 1 : 2;
@@ -166,7 +172,7 @@ async function start() {
     nature.restore();
     world.restore();
     for (const t of world.trees) physics.addTree(t);
-    if (roomMode) clearSite();
+    if (table.on) table.trim(); else if (roomMode) clearSite();
     fx.clearMarks();
     fx.sfx.restore();
     renderer.shadowMap.needsUpdate = true;
@@ -245,11 +251,11 @@ async function start() {
 
   const casting = {
     held: false,
-    begin(aim: Aim) { this.held = true; if (power().move) bending.begin(aim); else spells.begin(aim); },
-    end() { this.held = false; spells.end(); bending.end(); },
+    begin(aim: Aim) { if (table.on && (xr.leftPinch || table.grab(xr.pinchPoints()[1]))) return; this.held = true; if (power().move) bending.begin(aim); else spells.begin(aim); },
+    end() { table.letGo(); this.held = false; spells.end(); bending.end(); },
   };
 
-  const earFwd = new THREE.Vector3(), earUp = new THREE.Vector3(), earTurn = new THREE.Quaternion();
+  const ear = new THREE.Vector3(), earFwd = new THREE.Vector3(), earUp = new THREE.Vector3(), earTurn = new THREE.Quaternion();
   const pushMenu = () => ui.setState({ best: game.best, difficulty: game.difficulty, powers: battlePowers === 'elements' ? 'Elements' : 'Spells', room: roomMode, picks: {
     colossus: { chip: game.foe.name, note: game.foe.blurb, color: game.foe.color, best: game.best[game.foe.id] },
     duel: { chip: game.rival.name, note: game.rival.blurb, color: game.rival.color, best: game.best[game.rival.id] },
@@ -258,6 +264,8 @@ async function start() {
     defend: { chip: `Build: ${game.works.coins} points`, note: 'Eight waves. What stands is your score', color: '#7ae0c0', best: game.best.town },
   }, works: { coins: game.works.coins, rows: game.works.rows }, fighting: game.playing, sky: SKIES[weather.pick], music: music.label });
   let roomMode = false;
+  /** What to start once the room has been read again. */
+  let roomNext: MenuChoice | null = null;
 
   // --- wildfire, water and wind
   const nature = new Nature(stage);
@@ -279,6 +287,8 @@ async function start() {
         ui.say('The Elements', 'Fire, water, earth and air', '#5fd0ff', 2.6);
         equipGroup(gi);
       } else {
+        // from the table back to the room itself
+        if (roomMode && choice !== 'table' && table.on) { table.end(); enterRoom(); roomNext = choice; return; }
         setLoadout(choice === 'free' ? WIZARD : battlePowers === 'elements' ? ELEMENTS : WIZARD, false);
         game.start(choice);
       }
@@ -308,6 +318,7 @@ async function start() {
     finished: () => { casting.end(); pushMenu(); ui.show(); },
     sky: (kind) => { if (kind) weather.set(kind, true); else weather.choose(true); },
     dragon: () => { mount.reset(); mount.call(); },
+    table: () => { if (!table.on) { room.clear(); horde.den = null; table.begin(camera.position, camera.rotation.reorder('YXZ').y); } },
     fell: (kind) => { if (kind === 'dragon' && mount.tame()) stage.after(3.5, () => ui.say('The dragon is yours', 'Hold your right arm straight up to call it', '#c8b8ff', 5)); },
     build: () => { casting.end(); pushMenu(); ui.show('works'); },
     guard: () => Math.max(bending.guard, titan.active ? 0.65 : 0),
@@ -423,6 +434,7 @@ async function start() {
     ui.say('Looking at your room', 'One moment', '#bfe8ff', 2.5);
   };
   const leaveRoom = () => {
+    table.end();
     game.start('free');
     horde.den = null;
     rebuild();
@@ -583,6 +595,7 @@ async function start() {
   const rubbleColor = new THREE.Color();
 
   let testHands: (() => (THREE.Vector3 | null)[]) | null = null; // and move them
+  let testTable: (() => [(THREE.Vector3 | null)[], (THREE.Vector3 | null)[], boolean, boolean]) | null = null; // and reach into the tabletop
   let testGrips: (() => Aim | null) | null = null; // lets a test hold the grips
   const frame = (realDt: number, aimOverride?: Aim | null) => {
     elapsed += realDt;
@@ -646,10 +659,11 @@ async function start() {
       // the real room: its edge on the floor in VR, the whole of it in mixed reality
       const xrFrame = renderer.xr.getFrame() as XRFrame | null;
       const base = renderer.xr.getReferenceSpace();
-      if (roomMode) {
+      if (table.on) table.scan(realDt, xrFrame, base, camera.position);
+      else if (roomMode) {
         const wasBuilt = room.built;
         room.scan(realDt, xrFrame, base, renderer.xr.getSession(), camera.position);
-        if (room.built && !wasBuilt) { roomNote = 9; ui.say('Your room', 'Everything in it can be broken', '#bfe8ff', 3.5); fx.sfx.fanfare(true); }
+        if (room.built && !wasBuilt) { roomNote = 9; ui.say('Your room', 'Everything in it can be broken', '#bfe8ff', 3.5); fx.sfx.fanfare(true); if (roomNext) { const next = roomNext; roomNext = null; setLoadout(battlePowers === 'elements' ? ELEMENTS : WIZARD, false); game.start(next as 'haunt'); } }
       } else {
         const local = hands.map((h) => (h ? player.worldToLocal(h.clone()) : null));
         boundary.update(realDt, xrFrame, base, camera.position, local, elapsed);
@@ -705,8 +719,11 @@ async function start() {
       guide.update(realDt, holding ? null : aim, powerColor, camera, bend ? bending.area : spells.area, bend || !spells.beaming);
     }
     room.update(stage.head, hands);
+    if (table.on && !ui.open) { const [palms, points, l, r] = testTable ? testTable() : [hands, inVR ? xr.pinchPoints() : [null, null], xr.leftPinch, xr.rightPinch] as const; table.update(realDt, dt, [...palms], [...points], l, r); }
 
-    fx.sfx.listen(stage.head, camera.getWorldDirection(earFwd), earUp.set(0, 1, 0).applyQuaternion(camera.getWorldQuaternion(earTurn)));
+    // a table full of village is heard from close by, however far off your giant ears are
+    if (table.on) ear.copy(stage.head).sub(table.centre).multiplyScalar(0.2).add(table.centre); else ear.copy(stage.head);
+    fx.sfx.listen(ear, camera.getWorldDirection(earFwd), earUp.set(0, 1, 0).applyQuaternion(camera.getWorldQuaternion(earTurn)));
     stage.brand = '';
     game.update(worldDt, realDt);
     music.play(game.tune, game.heat);
@@ -725,7 +742,7 @@ async function start() {
     village.update(worldDt);
 
     // --- physics; when a huge collapse makes a step expensive, step every other frame so the view stays smooth
-    physics.focus.copy(stage.head);
+    physics.focus.copy(here());
     physAcc += worldDt;
     if (skipPhysics && physAcc < 0.03) { skipPhysics = false; physics.step(0); }
     else {
@@ -760,23 +777,24 @@ async function start() {
 
     if (!roomMode && !ui.open) fx.motes(stage.head, realDt);
     fx.update(dt > 0 ? dt : realDt * 0.2);
-    terrain.update(elapsed, stage.head);
-    meadow.update(stage.head, realDt);
+    terrain.update(elapsed, here());
+    meadow.update(here(), realDt);
     water.setLight(world.daylight, world.skyColor);
     world.update(realDt);
     ui.update(realDt, game.pain, game.playing && game.hp < 30, elapsed);
-    hud.setVitals(!game.playing || boons.open ? null : game.mode === 'trial' ? { clock: true, hp: game.trials.part, hpText: game.trials.clock, status: game.trials.status, shield: false, lift: null, giant: null, perks: [], town: null } : {
+    hud.stand(table.on ? player : null, (bar) => table.sign(bar, camera.position));
+    hud.setVitals(!game.playing || boons.open ? null : game.mode === 'table' ? { hp: game.townHp / TOWN_HP, hpText: String(game.townHp), status: `${game.status}   ·   ${game.level.name}`, shield: false, lift: null, giant: null, perks: [], town: null } : game.mode === 'trial' ? { clock: true, hp: game.trials.part, hpText: game.trials.clock, status: game.trials.status, shield: false, lift: null, giant: null, perks: [], town: null } : {
       hp: game.hp / game.maxHp, hpText: String(Math.max(0, Math.ceil(game.hp))), status: `${game.status}   ·   ${game.level.name}`, shield: bending.guard > 0,
       lift: roomMode ? null : locomotion.lift, giant: roomMode ? null : { k: titan.meter, on: titan.active }, perks: boons.held, town: game.mode === 'defend' ? { hp: game.townHp, max: TOWN_HP } : null,
     });
 
     // --- shadows are only redrawn when something that casts one has moved
-    const moved = world.follow(stage.head.x, stage.head.z);
+    const moved = world.follow(here().x, here().z);
     if (moved || physics.awake > 0 || world.animating || frameNo % 30 === 0) renderer.shadowMap.needsUpdate = true;
 
     // --- status readouts
     roomNote = Math.max(0, roomNote - realDt);
-    const line = game.playing ? game.hud : roomMode ? (room.built ? (roomNote > 0 ? room.summary : '') : 'Looking at your room…') : locomotion.flying ? `Flying  ·  ${Math.round(locomotion.altitude)} m` : '';
+    const line = game.playing ? game.hud : table.on ? '' : roomMode ? (room.built ? (roomNote > 0 ? room.summary : '') : 'Looking at your room…') : locomotion.flying ? `Flying  ·  ${Math.round(locomotion.altitude)} m` : '';
     ring.setHud(line, game.hp < 30 ? '#ff7a6a' : '#ffffff');
     if (!inVR) {
       const p = power();
@@ -816,7 +834,7 @@ async function start() {
         setRoomMode: (on: boolean) => { if (on) { roomMode = true; enterRoom(); } else leaveRoom(); },
         setLook: (y: number, p: number) => { yaw = y; pitch = p; },
         setQuality: (q: number) => { quality = q; applyQuality(); },
-        titan, weather, mount, setHands: (f: typeof testHands) => { testHands = f; },
+        titan, weather, mount, table, setTable: (f: typeof testTable) => { testTable = f; }, setHands: (f: typeof testHands) => { testHands = f; },
         setGrips: (f: (() => Aim | null) | null) => { testGrips = f; },
         meadow, water, nature, body, bodyMove,
       },

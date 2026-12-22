@@ -146,6 +146,19 @@ export class Room implements Den {
   scan(dt: number, frame: XRFrame | null, base: XRReferenceSpace | null, session: XRSession | null, head: THREE.Vector3) {
     if (this.built || !frame || !base) return;
     this.waited += dt;
+    const { planes, boxes } = Room.read(frame, base);
+
+    if (planes.length >= 3 && this.waited > 1) { this.build(planes, boxes, head); return; }
+    if (this.waited > 3 && !this.asked) {
+      this.asked = true;
+      // no room on record: ask the headset to scan one (it shows its own room setup)
+      try { (session as unknown as { initiateRoomCapture?: () => Promise<void> })?.initiateRoomCapture?.()?.catch?.(() => {}); } catch { /* not supported */ }
+    }
+    if (this.waited > 12) this.build(Room.plain(head), [], head, 'No room scan found, so this is a plain room around you');
+  }
+
+  /** What the headset knows about the real room right now, in the play space. */
+  static read(frame: XRFrame, base: XRReferenceSpace): { planes: RoomPlane[]; boxes: RoomBox[] } {
     const f = frame as unknown as { detectedPlanes?: Set<unknown>; detectedMeshes?: Set<unknown> };
     const planes: RoomPlane[] = [];
     const boxes: RoomBox[] = [];
@@ -169,14 +182,7 @@ export class Room implements Den {
         boxes.push({ matrix: new THREE.Matrix4().fromArray(pose.transform.matrix), min, max, label });
       }
     } catch { /* a headset that reports rooms differently: fall through to the plain room */ }
-
-    if (planes.length >= 3 && this.waited > 1) { this.build(planes, boxes, head); return; }
-    if (this.waited > 3 && !this.asked) {
-      this.asked = true;
-      // no room on record: ask the headset to scan one (it shows its own room setup)
-      try { (session as unknown as { initiateRoomCapture?: () => Promise<void> })?.initiateRoomCapture?.()?.catch?.(() => {}); } catch { /* not supported */ }
-    }
-    if (this.waited > 12) this.build(Room.plain(head), [], head, 'No room scan found, so this is a plain room around you');
+    return { planes, boxes };
   }
 
   /** A simple 4.4 m room centred on the player, for when the headset has no scan of the real one. */

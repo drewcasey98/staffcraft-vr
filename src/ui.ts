@@ -152,7 +152,9 @@ export class UI {
     if (this.state.room) {
       // in mixed reality the only place to play is the room you are standing in
       b('haunt', 62, 578, 900, 96, 'Golems in the House', 'They dig up through your floor and hide behind your furniture.', '#7affd0');
-      b('diff:haunt', 62 + 900 - 196, 627, 180, 40, '');
+      b('diff:haunt', 62 + 900 - 196, 587, 180, 38, '');
+      b('table', 62, 690, 900, 96, 'Tabletop', 'The village, alive and tiny, on your real table. Defend it with your hands.', '#ffd98a');
+      b('diff:table', 62 + 900 - 196, 699, 180, 38, '');
       b('rebuild', 62, 470, 172, 84, 'Restore my room');
       b('powers', 244, 470, 172, 84, '');
       b('music', 426, 470, 172, 84, '');
@@ -207,7 +209,7 @@ export class UI {
       lines.forEach((t, i) => g.fillText(t, W / 2, 232 + i * 46));
       g.fillStyle = '#8a90a4';
       g.font = '24px system-ui, sans-serif';
-      g.fillText('To play the village and the battles, leave and choose Enter VR instead.', W / 2, 720);
+      g.fillText('To play the village and the battles, leave and choose Enter VR instead.', W / 2, 830);
     }
     for (const b of this.page === 'main' ? this.buttons : []) {
       const on = b.id === this.hover;

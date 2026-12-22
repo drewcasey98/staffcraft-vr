@@ -247,13 +247,14 @@ class Scatter {
     scene.add(this.mesh);
   }
   get size() { return this.at.length; }
+  keep: ((x: number, z: number) => boolean) | null = null;
   add(m: THREE.Matrix4, color: THREE.Color) { this.at.push({ p: new THREE.Vector3().setFromMatrixPosition(m), m: m.clone(), c: color.clone(), gone: false }); }
   /** Lays out what stands near a point. */
   show(x = this.x, z = this.z) {
     this.x = x; this.z = z;
     let n = 0;
     for (const b of this.at) {
-      if (b.gone || (b.p.x - x) ** 2 + (b.p.z - z) ** 2 > NEAR_CLUTTER * NEAR_CLUTTER) continue;
+      if (b.gone || (b.p.x - x) ** 2 + (b.p.z - z) ** 2 > NEAR_CLUTTER * NEAR_CLUTTER || (this.keep && !this.keep(b.p.x, b.p.z))) continue;
       this.mesh.setMatrixAt(n, b.m);
       this.mesh.setColorAt(n++, b.c);
     }
@@ -318,6 +319,22 @@ export class World {
   private drift = 1;
   private cloudMat!: THREE.MeshLambertMaterial;
 
+  /** Where trees and bushes are wanted, when that is not everywhere. */
+  private kept: ((x: number, z: number) => boolean) | null = null;
+  set keep(f: ((x: number, z: number) => boolean) | null) { this.kept = f; for (const s of this.scatters) { s.keep = f; s.show(); } this.treesDirty = true; }
+  private sky: THREE.Mesh | null = null;
+  private woods: THREE.InstancedMesh[] = [];
+  private plain = false;
+  /** Nothing beyond the ground itself: no sky, no mountains, no haze (for when the real room is all around). */
+  set bare(on: boolean) {
+    this.plain = on;
+    if (this.sky) this.sky.visible = !on;
+    for (const w of this.woods) w.visible = !on;
+    if (on) { for (const f of this.falling) this.scene.remove(f.mesh); this.falling.length = 0; }
+    for (const s of [...this.mountains, ...this.clouds.map((c) => c.s)]) s.visible = !on;
+    this.scene.background = on ? null : FOG.clone();
+  }
+
   constructor(private scene: THREE.Scene, keepouts: Keepout[], private terrain: Terrain) {
     scene.background = FOG.clone();
     scene.fog = new THREE.Fog(FOG.clone(), 55, 900);
@@ -379,6 +396,7 @@ export class World {
     sky.frustumCulled = false;
     sky.renderOrder = -1;
     scene.add(sky);
+    this.sky = sky;
 
     // --- Light: a warm afternoon sun with real shadows, cool fill from the sky
     this.hemi = new THREE.HemisphereLight('#c6daff', '#9a9460', 1.2);
@@ -496,6 +514,7 @@ export class World {
       far.count = n;
       farLeaf.count = nl;
       farLeaf.frustumCulled = false;
+      this.woods.push(far, farLeaf);
       scene.add(farLeaf);
       far.frustumCulled = false;
       scene.add(far);
@@ -570,7 +589,7 @@ export class World {
   private layoutTrees() {
     const { x, y: z } = this.treesAt, near = [0, 0, 0, 0], far = [0, 0], c = new THREE.Color();
     for (const t of this.trees) {
-      if (!t.alive) continue;
+      if (!t.alive || (this.kept && !this.kept(t.x, t.z))) continue;
       if ((t.x - x) ** 2 + (t.z - z) ** 2 < NEAR_TREES * NEAR_TREES) this.treeMeshes[t.species].setMatrixAt(near[t.species]++, this.treeMatrix(t));
       else {
         const k = t.species === 1 ? 0 : 1, i = far[k]++, s = t.height / FAR_HEIGHT[k];
@@ -728,6 +747,7 @@ export class World {
     this.flash = Math.max(0, this.flash - dt * 2.6);
     this.skyU.uFlash.value = this.flash;
     fog.color.copy(this.col('fog')).lerp(this.moodColor, this.mood * 0.85);
+    if (this.plain) { fog.near = 1e6; fog.far = 2e6; }
     const dim = 1 + (this.moodLight - 1) * this.mood;
     this.sun.intensity = this.num('sunK') * dim;
     this.hemi.intensity = this.num('fillK') * (0.4 + 0.6 * dim) * (1 + this.flash * 0.8);

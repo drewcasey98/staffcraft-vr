@@ -318,6 +318,18 @@ export class XRInput {
   /** The left hand is pinching (or its trigger is held), whatever for. */
   get leftPinch() { return !!this.bySide.left?.selecting; }
 
+  get rightPinch() { return !!this.bySide.right?.selecting; }
+
+  /** Where the thumb and finger meet, or the nose of the controller: left, right. */
+  pinchPoints(): (THREE.Vector3 | null)[] {
+    return [this.left, this.right].map((h) => {
+      if (!h || !h.source) return null;
+      if (!h.isHand) return h.ray.getWorldPosition(new THREE.Vector3());
+      const a = h.hand.joints['thumb-tip'], b = h.hand.joints['index-finger-tip'];
+      return a?.visible && b?.visible ? a.getWorldPosition(new THREE.Vector3()).lerp(b.getWorldPosition(new THREE.Vector3()), 0.5) : null;
+    });
+  }
+
   handPositions(): (THREE.Vector3 | null)[] {
     return [this.left, this.right].map((h) => (h && h.source ? (h.isHand ? h.hand.joints['wrist'] ?? h.ray : h.grip).getWorldPosition(new THREE.Vector3()) : null));
   }

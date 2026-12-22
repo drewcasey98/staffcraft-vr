@@ -37,6 +37,8 @@ export class Sliceable {
   private cool = new THREE.Color();
   private hot = new THREE.Color('#ff5a8c');
 
+  set visible(on: boolean) { for (const p of this.parts) { p.front.visible = on; p.back.visible = on && p.local.length > 0; } }
+
   constructor(
     private parent: THREE.Object3D,
     private geo: THREE.BufferGeometry,

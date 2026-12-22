@@ -484,6 +484,42 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
 
   protected abstract think(dt: number): void;
 
+  /** Between somebody's fingers: it goes where they do. */
+  carried = false;
+  private thrown: THREE.Vector3 | null = null;
+  get airborne() { return !!this.thrown; }
+  /** Small enough to pick up, and all the way out of the ground. */
+  get liftable() { return this.alive && !this.carried && !this.thrown && this.lift > -0.3 && this.scale < 3.2; }
+  /** Thrown, at this speed (m/s). What the landing does depends on how fast it comes down. */
+  hurl(v: THREE.Vector3) { if (!this.alive || this.scale >= 3.2) return; this.thrown = v.clone(); this.reeling(); this.strikeIn = Infinity; }
+
+  /** Arms and legs going, in somebody's hand or in the air. */
+  private flail() {
+    const A = this.angles, t = this.time * 16;
+    A.armL = -2.2 + Math.sin(t) * 0.8; A.armR = -2.2 - Math.sin(t) * 0.8; A.legL = Math.sin(t * 0.9) * 0.7; A.legR = -Math.sin(t * 0.9) * 0.7;
+    this.lift = 0;
+  }
+
+  /** One step of a throw. The land it falls on may have an edge. */
+  private soar(dt: number) {
+    const v = this.thrown!, stage = this.stage, edge = this.horde.edge?.(this.root) ?? null;
+    v.y -= 120 * dt;
+    this.root.addScaledVector(v, dt);
+    this.yaw += dt * 7;
+    if (edge !== null) { if (this.root.y < edge) { this.thrown = null; this.horde.shots.say('OVER THE EDGE', this.pos.clone().setY(edge + 6), '#ffe07a', 2.4, 1.4); this.die(); } return; }
+    const g = stage.ground(this.root.x, this.root.z);
+    if (this.root.y > g) return;
+    this.root.y = g;
+    this.thrown = null;
+    const hard = -v.y + Math.hypot(v.x, v.z) * 0.4;
+    this.angles.armL = this.angles.armR = this.angles.legL = this.angles.legR = 0;
+    if (hard < 25) return;
+    stage.fx.dust(this.root, 3); stage.fx.sfx.at(this.root).boom(1);
+    stage.physics.smash(this.root.clone().setY(g + 1.5), 2.2, v.clone().normalize(), 8);
+    this.damage(hard * 1.7, 'impact');
+    if (this.alive) this.stun = Math.max(this.stun, 1.6);
+  }
+
   update(dt: number) {
     if (!this.alive) return;
     this.time += dt;
@@ -491,6 +527,12 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
     this.spent -= dt;
     this.elements(dt);
     if (!this.alive) return;
+    if (this.carried || this.thrown) {
+      this.flail();
+      if (this.thrown) this.soar(dt);
+      if (this.alive) this.pose(dt);
+      return;
+    }
     if (this.frozen > 0) {
       this.frozen -= dt;
       if (Math.random() < dt * 8) this.stage.fx.glow.emit(this.pos.clone().add(new THREE.Vector3().randomDirection().multiplyScalar(this.radius)), new THREE.Vector3(0, -0.4, 0), FROST, 0.8, { size: 0.06 });
@@ -735,6 +777,8 @@ export class Horde {
   onKill: (e: Enemy) => void = () => {};
   /** The real room, when that is where the fight is. */
   den: Den | null = null;
+  /** Where the land ends, if it does: the height something thrown there falls to, or null over solid ground. */
+  edge: ((p: THREE.Vector3) => number | null) | null = null;
   /** What this golem should go for (null for the player). */
   quarry: (e: Enemy) => Quarry | null = () => null;
   /** Where this one should stand in its squad's line (null to go its own way). */

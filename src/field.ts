@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GRID, SIZE, type Terrain } from './terrain';
+import { GRID, SIZE, type Terrain, KEEP, LEFT_OUT } from './terrain';
 
 /**
  * What grows on the land and what lies in its hollows: the meadow (grass and
@@ -22,10 +22,11 @@ const PLACE = /* glsl */ `
   vec2 w = cell + floor((uHead - cell) / ${TILE.toFixed(1)} + 0.5) * ${TILE.toFixed(1)};
   float inside = step(abs(w.x), ${(SIZE / 2 - 0.6).toFixed(1)}) * step(abs(w.y), ${(SIZE / 2 - 0.6).toFixed(1)});
   float gh = texture2D(uHeight, ((w + ${(SIZE / 2).toFixed(1)}) / ${CELL.toFixed(4)} + 0.5) / ${N1.toFixed(1)}).r * inside;
+  if ${LEFT_OUT('w')} inside = 0.0;
   vec4 st = mix(vec4(0.0, 0.0, 1.0, 0.0), texture2D(uState, w / ${SIZE.toFixed(1)} + 0.5), inside);
   float dist = length(w - uHead);
   float fade = 1.0 - smoothstep(${(TILE * 0.33).toFixed(1)}, ${(TILE * 0.47).toFixed(1)}, dist);
-  float cover = smoothstep(0.3, 0.62, st.b + (aBase.w - 0.5) * 0.3) * step(uWater + 0.06, gh);
+  float cover = smoothstep(0.3, 0.62, st.b + (aBase.w - 0.5) * 0.3) * step(uWater + 0.06, gh) * (uKeep.w > 0.5 ? inside : 1.0);
   float ca = cos(aBase.w * 6.283), sa = sin(aBase.w * 6.283);
   vec3 lp = vec3(position.x * ca - position.z * sa, position.y, position.x * sa + position.z * ca);
   // wind, and the shockwaves of spells flattening the grass as they pass
@@ -48,12 +49,12 @@ function fieldMaterial(key: string, terrain: Terrain, uHead: { value: THREE.Vect
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       uHeight: { value: terrain.heightTex }, uState: { value: terrain.stateTex }, uDetail: { value: terrain.detailTex },
-      uTime: terrain.uTime, uWater: terrain.uWater, uRipples: { value: terrain.ripples }, uHead, uWind,
+      uTime: terrain.uTime, uWater: terrain.uWater, uRipples: { value: terrain.ripples }, uHead, uWind, uKeep: KEEP,
     });
     shader.vertexShader = /* glsl */ `
       attribute vec4 aBase; // x, z inside the carpet, size, a random number
       uniform sampler2D uHeight; uniform sampler2D uState; uniform sampler2D uDetail;
-      uniform float uTime; uniform float uWater; uniform vec4 uRipples[4]; uniform vec2 uHead; uniform vec3 uWind;
+      uniform float uTime; uniform float uWater; uniform vec4 uRipples[4]; uniform vec2 uHead; uniform vec3 uWind; uniform vec4 uKeep;
     ` + shader.vertexShader
       // lit like the ground it stands on, so a meadow reads as one soft surface
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
@@ -200,7 +201,7 @@ export class Water {
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
         uHeight: { value: terrain.heightTex }, uState: { value: terrain.stateTex }, uDetail: { value: terrain.detailTex },
         uTime: terrain.uTime, uLevel: terrain.uWater, uSun: { value: sunDir },
-        uSky: { value: new THREE.Color('#9cc8f2') }, uLight: { value: 1 },
+        uSky: { value: new THREE.Color('#9cc8f2') }, uLight: { value: 1 }, uKeep: KEEP,
       },
       vertexShader: /* glsl */ `
         #include <fog_pars_vertex>
@@ -216,10 +217,11 @@ export class Water {
       fragmentShader: /* glsl */ `
         #include <fog_pars_fragment>
         uniform sampler2D uHeight; uniform sampler2D uState; uniform sampler2D uDetail;
-        uniform float uTime; uniform float uLevel; uniform vec3 uSun; uniform vec3 uSky; uniform float uLight;
+        uniform float uTime; uniform float uLevel; uniform vec3 uSun; uniform vec3 uSky; uniform float uLight; uniform vec4 uKeep;
         varying vec3 vWorld;
         void main() {
           vec2 xz = vWorld.xz;
+          if ${LEFT_OUT('xz')} discard;
           float h = texture2D(uHeight, ((xz + ${(SIZE / 2).toFixed(1)}) / ${CELL.toFixed(4)} + 0.5) / ${N1.toFixed(1)}).r;
           float depth = uLevel - h;
           if (depth < -0.02) discard;

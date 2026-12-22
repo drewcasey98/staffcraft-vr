@@ -50,7 +50,9 @@ const REACH = 47;
 
 export class Villagers {
   readonly people: Person[] = [];
-  readonly wards: Ward[] = [];
+  /** The buildings the fight is about, out of all that could be. */
+  wards: Ward[] = [];
+  private every: Ward[] = [];
   active = false;
   /** The share of the town that still stands, 0 to 1. */
   town = 1;
@@ -78,7 +80,7 @@ export class Villagers {
       const cx = (box.min.x + box.max.x) / 2, cz = (box.min.y + box.max.y) / 2, toward = Math.atan2(HEART.z - cz, HEART.x - cx);
       // people go in on the side that faces the square
       const door = new THREE.Vector3(cx + Math.cos(toward) * ((box.max.x - box.min.x) / 2 + 0.7), 0, cz + Math.sin(toward) * ((box.max.y - box.min.y) / 2 + 0.7));
-      this.wards.push({ b, label: `the ${b.name}`, min: box.min, max: box.max, whole: 1, fallen: false, door });
+      this.every.push({ b, label: `the ${b.name}`, min: box.min, max: box.max, whole: 1, fallen: false, door });
     }
     const pick = <T,>(l: T[]) => l[Math.floor(Math.random() * l.length)];
     for (let i = 0; i < count; i++) {
@@ -97,7 +99,8 @@ export class Villagers {
   get count() { return this.people.length; }
 
   /** Everyone is out in the square. */
-  start() {
+  start(where?: { x: number; z: number }, r = 0) {
+    this.wards = where ? this.every.filter((w) => Math.hypot((w.min.x + w.max.x) / 2 - where.x, (w.min.y + w.max.y) / 2 - where.z) < r) : this.every;
     this.active = this.mesh.visible = true;
     this.town = 1;
     for (const w of this.wards) { w.whole = 1; w.fallen = false; }

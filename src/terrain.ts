@@ -10,6 +10,10 @@ import * as THREE from 'three';
 export const PLAY_RADIUS = 104; // how far the player can walk from the village centre
 /** Where the water table lies. Anything dug deeper than this fills with water. */
 export const WATER_Y = -1.0;
+/** When only a disc of the land is wanted (the tabletop): x, z, radius, and 1 when that is so. */
+export const KEEP = { value: new THREE.Vector4() };
+/** GLSL: true where the land has been left out. */
+export const LEFT_OUT = (xz: string) => `(uKeep.w > 0.5 && distance(${xz}, uKeep.xy) > uKeep.z)`;
 export const GRID = 320; // cells per side of the deformable area
 export const SIZE = 272; // metres per side
 const N1 = GRID + 1;
@@ -174,11 +178,13 @@ export class Terrain {
       shader.uniforms.uState = { value: this.stateTex };
       shader.uniforms.uDetail = { value: this.detailTex };
       shader.uniforms.uWater = this.uWater;
+      shader.uniforms.uKeep = KEEP;
       shader.vertexShader = 'attribute float aDig;\nvarying vec3 vGround;\nvarying float vDig;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vGround = position; vDig = aDig;');
       shader.fragmentShader = `
-        uniform sampler2D uState; uniform sampler2D uDetail; uniform float uWater;
+        uniform sampler2D uState; uniform sampler2D uDetail; uniform float uWater; uniform vec4 uKeep;
         varying vec3 vGround; varying float vDig;
       ` + shader.fragmentShader.replace('#include <map_fragment>', /* glsl */ `
+        if ${LEFT_OUT('vGround.xz')} discard;
         vec2 gUv = vGround.xz / ${SIZE.toFixed(1)} + 0.5;
         vec3 alb = texture2D(map, gUv).rgb;
         vec2 det = texture2D(uDetail, vGround.xz * 0.31).rg;
@@ -257,7 +263,16 @@ export class Terrain {
       shader.fragmentShader = 'uniform sampler2D uDetail;\nvarying vec3 vGround;\n' + shader.fragmentShader.replace('#include <map_fragment>',
         'vec2 fd = texture2D(uDetail, vGround.xz * 0.31).rg; float fb = texture2D(uDetail, vGround.xz * 0.011).g; diffuseColor.rgb *= (0.7 + fd.r * 0.6) * (0.82 + fb * 0.36);');
     };
-    scene.add(new THREE.Mesh(far, farMat));
+    this.hills = new THREE.Mesh(far, farMat);
+    scene.add(this.hills);
+  }
+  private hills: THREE.Mesh;
+
+  /** Only the tiles inside KEEP are worth drawing, and no hills. */
+  crop(on: boolean) {
+    this.hills.visible = !on;
+    const k = KEEP.value;
+    for (const t of this.tiles) t.mesh.visible = !on || Math.hypot(Math.max(0, Math.abs(t.cx - k.x) - (TN * CELL) / 2), Math.max(0, Math.abs(t.cz - k.y) - (TN * CELL) / 2)) < k.z;
   }
 
   // ------------------------------------------------------------ ground cover at the start

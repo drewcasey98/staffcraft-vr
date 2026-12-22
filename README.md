@@ -20,6 +20,7 @@ Open the menu with **Y**, from the bottom slot of the power wheel, or by touchin
 | Boss Fight | One great enemy. Touch its name on the menu to choose which. See below. |
 | Trials | Three races through rings (round the valley, between the houses, and one on your dragon) and three target trials (boards that spring up, boards that are thrown, and far ones on the rooftops). Gold, silver and bronze for each. In a race your best run flies beside you as a streak of light. |
 | The Elements | Free play with fire, water, earth and air instead of spells: ten moves per element. |
+| Tabletop | Mixed reality. The middle of the village, alive and about a metre across, on your real table. Six waves come for it. Pinch a golem to pick it up and throw it over the edge, sweep your hand through a crowd, slam your palm down, or use any power. Left pinch moves the village, both hands turn and size it. |
 | Your Room | Mixed reality. Your real room becomes breakable. See below. |
 
 Each battle mode has its own difficulty switch on its row of the menu (Easy, Normal, Hard, Brutal, Nightmare). It changes enemy health, how hard they hit and how fast they move, and it scales the score. Nightmare adds attacks nobody else sees: strings of blows that each want their own answer, a third phase, and no healing. Finishing a long string leaves a boss winded, which is the time to hit it.
@@ -266,6 +267,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/ride.ts` | The wave, the ice ramp and the flying slab |
 | `src/moves.ts` | Recognizing raise, shove, stomp and arms to the sky |
 | `src/titan.ts` | Giant form |
+| `src/tabletop.ts` | The village on your table: cutting it out, finding the table, reaching in |
 | `src/trials.ts` | Races and target trials |
 | `src/mount.ts` | The dragon you ride |
 | `src/xrInput.ts` | Controllers, hand tracking, staff, teleport arc, palm-push and fist gestures, ring twisting |

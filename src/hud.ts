@@ -40,7 +40,14 @@ export class Hud {
   private townShown = 1;
   private townHit = 0;
 
-  constructor(camera: THREE.Camera) {
+  /** Stands the bar somewhere in the play space instead of in the view. Null puts it back. */
+  stand(where: THREE.Object3D | null, place?: (bar: THREE.Object3D) => void) {
+    const to = where ?? this.camera;
+    if (this.bar.parent !== to) { to.add(this.bar); this.bar.scale.setScalar(where ? 1.7 : 1); if (!where) { this.bar.position.set(0, -0.235, -0.8); this.bar.rotation.set(-0.25, 0, 0); } }
+    if (where) place?.(this.bar);
+  }
+
+  constructor(private camera: THREE.Camera) {
     this.cardCanvas.width = AW; this.cardCanvas.height = AH;
     this.cardTex = new THREE.CanvasTexture(this.cardCanvas);
     this.cardTex.colorSpace = THREE.SRGBColorSpace;
