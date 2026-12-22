@@ -140,7 +140,8 @@ export class Locomotion {
         const drag = Math.exp(-0.9 * dt);
         this.vel.x = this.vel.x * drag + (this.push.x + wishX * 1.5) * dt;
         this.vel.z = this.vel.z * drag + (this.push.z + wishZ * 1.5) * dt;
-        this.vy = this.vy * drag + (this.push.y - FLY_GRAVITY) * dt;
+        // weight only works against a climb: pushing sideways or down, you don't sink on top of it
+        this.vy = this.vy * drag + (this.push.y - (this.push.y > 0 ? FLY_GRAVITY : 0)) * dt;
       } else {
         // hovering: you settle to a stop and hang there, and the stick drifts you around
         const ease = 1 - Math.exp(-2.6 * dt);

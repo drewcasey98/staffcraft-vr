@@ -126,6 +126,27 @@ async function start() {
     renderer.shadowMap.needsUpdate = true;
   };
 
+  /** After a rebuild: if a house now stands where the player is, step them out onto open ground. */
+  const clearOfHouses = () => {
+    if (roomMode || locomotion.flying) return;
+    const f = stage.feet, down = new THREE.Vector3(0, -1, 0);
+    const blocked = (x: number, z: number) => {
+      const g = terrain.height(x, z);
+      const hit = physics.raycast(new THREE.Vector3(x, g + 30, z), down, 29.6);
+      return !!hit && !hit.piece?.owner;
+    };
+    if (!blocked(f.x, f.z)) return;
+    for (let r = 1.5; r < 16; r += 1.5) {
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2 + r, x = f.x + Math.cos(a) * r, z = f.z + Math.sin(a) * r;
+        if (blocked(x, z) || blocked(x + 0.4, z) || blocked(x - 0.4, z) || blocked(x, z + 0.4) || blocked(x, z - 0.4)) continue;
+        locomotion.place(x, z, player.rotation.y);
+        return;
+      }
+    }
+    locomotion.place(0, 12, player.rotation.y);
+  };
+
   // --- Which powers are equipped. A loadout is either the wizard's spells or the four elements.
   let loadout: Loadout = WIZARD;
   let gi = 0; // which group (element)
@@ -211,7 +232,7 @@ async function start() {
   });
   const game = new Game(stage, horde, {
     banner: (title, sub, color, seconds) => ui.say(title, sub, color, seconds),
-    rebuild,
+    rebuild: (keep) => { rebuild(); if (keep) clearOfHouses(); },
     place: (x, z, yaw) => { if (!roomMode) locomotion.place(x, z, yaw); },
     finished: () => { casting.end(); pushMenu(); ui.show(); },
     guard: () => bending.guard,
@@ -229,7 +250,7 @@ async function start() {
     palmPush: (aim) => { if (!ui.open && loadout === WIZARD) spells.palmPush(aim); },
     cycleSpell: (step) => { cycle(step); xr.haptic(0.3, 30); },
     menu: toggleMenu,
-    teleport: (target) => locomotion.dashTo(target),
+    teleport: (target) => { tips.done[0] = true; locomotion.dashTo(target); },
     groundY: (x, z) => terrain.height(x, z),
   });
   stage.onHaptic = (s, ms) => xr.haptic(s, ms);
@@ -327,7 +348,12 @@ async function start() {
   };
 
   let showMenuIn = -1;
-  let wheelTip = 3;
+  const TIPS: [string, string, string][] = [
+    ['To move', 'Pinch and hold your LEFT finger and thumb, aim the arc, let go', 'Left stick walks. Or hold the left trigger, aim the arc, let go'],
+    ['To fly', 'Close BOTH fists and point your knuckles at the ground', 'Squeeze BOTH grips and point them at the ground'],
+    ['To change power', 'Close your LEFT fist, move it to a power, open your hand', 'Hold X, move to a power, let go'],
+  ];
+  const tips = { t: 3, next: 0, done: [false, false, false], shown: [0, 0, 0] };
   let roomNote = 0;
   renderer.xr.addEventListener('sessionstart', () => {
     overlay.classList.add('hidden');
@@ -398,7 +424,6 @@ async function start() {
     keys.add(e.code);
     const digit = /^Digit([0-9])$/.exec(e.code);
     if (digit) equip(gi, (Number(digit[1]) + 9) % 10);
-    if (e.code === 'KeyF' && loadout === WIZARD) equip(0, 10); // the flamethrower
     if (e.code === 'KeyG') equipGroup(gi + 1); // next element
     if (e.code === 'KeyR') rebuild();
     if (e.code === 'KeyC' && !e.repeat && desktopActive && !ui.open && !wheel.isOpen) {
@@ -448,6 +473,7 @@ async function start() {
   const dustColor = new THREE.Color('#d8c8a8');
   const rubbleColor = new THREE.Color();
 
+  let testGrips: (() => Aim | null) | null = null; // lets a test hold the grips
   const frame = (realDt: number, aimOverride?: Aim | null) => {
     elapsed += realDt;
     frameNo++;
@@ -460,6 +486,7 @@ async function start() {
       xr.dualCast = both;
       xr.update(realDt);
       locomotion.update(realDt, ui.open ? idle : xr.move, true);
+      if (Math.hypot(xr.move.x, xr.move.y) > 0.4) tips.done[0] = true;
       player.updateMatrixWorld(true);
       spells.reach = xr.reach;
       const anchor = xr.gauntletAnchor();
@@ -475,10 +502,30 @@ async function start() {
         if (grip) wheel.track(player.worldToLocal(grip), realDt);
         if (!xr.wheelGrip) wheel.close(!xr.wheelLost);
       }
+      // grips (or clenched fists) pour fire from the hands whatever power is chosen, and that is also how you fly
+      bending.grips.R = ui.open || wheel.isOpen ? null : xr.flameAim('right');
+      bending.grips.L = ui.open || wheel.isOpen ? null : xr.flameAim('left');
+      if (xr.fistOf('right') && casting.held) casting.end();
       hands = xr.handPositions();
       if (showMenuIn > 0) { showMenuIn -= realDt; if (showMenuIn <= 0) { pushMenu(); ui.show(); } }
-      // the first time the menu closes, say how to change powers
-      if (wheelTip > 0 && !ui.open && showMenuIn <= 0) { wheelTip -= realDt; if (wheelTip <= 0 && !wheel.isOpen) ui.say('Power wheel', 'Close your left fist (or hold the left grip), move to a power, let go', '#ffe07a', 6); }
+      // until each has been done once, say how to move, fly and change power, in words for hands or for controllers
+      ui.usingHands = xr.rightIsHand;
+      if (locomotion.flying) tips.done[1] = true;
+      if (wheel.isOpen) tips.done[2] = true;
+      if (!ui.open && showMenuIn <= 0 && !game.playing) {
+        tips.t -= realDt;
+        if (tips.t <= 0) {
+          let k = -1;
+          for (let j = 0; j < 3; j++) { const c = (tips.next + j) % 3; if (!tips.done[c] && tips.shown[c] < 3) { k = c; break; } }
+          if (k >= 0) {
+            const [title, hand, pad] = TIPS[k];
+            ui.say(title, xr.rightIsHand ? hand : pad, '#ffe07a', 7);
+            tips.shown[k]++;
+            tips.next = k + 1;
+            tips.t = 13;
+          } else tips.t = 1e9;
+        }
+      }
 
       // the real room: its edge on the floor in VR, the whole of it in mixed reality
       const xrFrame = renderer.xr.getFrame() as XRFrame | null;
@@ -498,6 +545,8 @@ async function start() {
       spells.reach = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
       ring.place(null);
       if (wheel.isOpen) wheel.point(deskWheel.x, deskWheel.y, realDt);
+      // F stands in for the grips: fire from the hand, and flight
+      bending.grips.R = bending.grips.L = testGrips ? testGrips() : desktopActive && !ui.open && keys.has('KeyF') ? desktopAim() : null;
     }
     // while the wheel is open the world runs slow, so there is time to choose in a fight
     if (wheel.isOpen) stage.slowMo(0.25, 0.3);
@@ -624,6 +673,8 @@ async function start() {
         setRoomMode: (on: boolean) => { if (on) { roomMode = true; enterRoom(); } else leaveRoom(); },
         setLook: (y: number, p: number) => { yaw = y; pitch = p; },
         setQuality: (q: number) => { quality = q; applyQuality(); },
+        setGrips: (f: (() => Aim | null) | null) => { testGrips = f; },
+        meadow, water,
       },
     });
   }

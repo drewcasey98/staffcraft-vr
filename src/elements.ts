@@ -82,6 +82,8 @@ interface Vortex { pos: THREE.Vector3; dir: THREE.Vector3; t: number; el: Elemen
 interface Rain { center: THREE.Vector3; t: number; made: number; el: Element; n: P }
 interface Shield { t: number; n: P; el: Element; tick: number; mesh: THREE.Mesh | null; ribs: Ribbon[]; rocks: THREE.Mesh[] }
 
+/** The flamethrower, which the grips and fists also fire directly. */
+const JET = MOVES.find((x) => x.id === 'jet')!;
 const UP = new THREE.Vector3(0, 1, 0);
 const COLOR: Record<Element, THREE.Color> = {
   fire: new THREE.Color(ELEMENT_INFO.fire.color), water: new THREE.Color(ELEMENT_INFO.water.color),
@@ -176,6 +178,9 @@ export class Bending {
   get area() { const k = this.move.kind; return k === 'zone' || k === 'vortex' ? this.move.n.radius : k === 'rain' ? this.move.n.area : 0; }
   /** True for moves that also fire from the left hand. */
   get both() { return !!this.move.n.both; }
+
+  /** Fire from the hands themselves, whatever power is equipped: set each frame by the grips or fists. */
+  readonly grips: { R: Aim | null; L: Aim | null } = { R: null, L: null };
 
   select(move: Move) { this.end(); this.move = move; }
 
@@ -546,8 +551,11 @@ export class Bending {
       const r = s.r;
       const hit = this.physics.raycast(s.mesh.position, dir, len + r);
       const ground = this.stage.ground(s.mesh.position.x, s.mesh.position.z);
-      if (hit || s.age > 5 || s.mesh.position.y < ground) {
-        if (hit) this.impact(hit.point.clone().addScaledVector(dir, -0.1), s.el, s.n, s.scale);
+      // meeting an enemy's shot in the air sets it off there
+      const met = !hit && !!this.stage.counters?.near(s.mesh.position, r + 0.5 + len * 0.5);
+      if (hit || met || s.age > 5 || s.mesh.position.y < ground) {
+        if (met) this.impact(s.mesh.position.clone(), s.el, s.n, s.scale);
+        else if (hit) this.impact(hit.point.clone().addScaledVector(dir, -0.1), s.el, s.n, s.scale);
         else if (s.age <= 5) this.impact(s.mesh.position.clone().setY(ground + 0.1), s.el, s.n, s.scale);
         this.stage.scene.remove(s.mesh);
         s.trail.stop();
@@ -576,8 +584,7 @@ export class Bending {
     }
   }
 
-  private stream(aim: Aim, el: Element, n: P, tickNow: boolean, hand: string) {
-    const id = this.move.id;
+  private stream(aim: Aim, el: Element, n: P, tickNow: boolean, hand: string, id = this.move.id) {
     let jet = this.jets.get(hand);
     if (jet && jet.id !== id) { jet.s.stop(); jet = undefined; }
     if (!jet) this.jets.set(hand, (jet = { s: this.flows.stream(this.jetOpts(id, el, n)), used: true, id }));
@@ -606,9 +613,12 @@ export class Bending {
       }
     }
     if (el === 'fire') this.fx.glowAt(this.v.copy(aim.origin).lerp(end, 0.45).setY(Math.max(g + 1, (aim.origin.y + end.y) / 2)), COLOR.fire, 2.2);
-    if (n.thrust && aim.dir.y < -0.25) this.flight.thrust(this.v.copy(aim.dir).multiplyScalar(-n.thrust));
+    // the flame pushes back: point it down to rise, up to sink, sideways to slide away from it
+    if (n.thrust && (aim.dir.y < -0.25 || this.flight.flying)) this.flight.thrust(this.v.copy(aim.dir).multiplyScalar(-n.thrust));
     if (!tickNow) return;
     this.physics.push(aim.origin, aim.dir, n.range, n.cone, n.push, n.dmg);
+    // whatever an enemy has in the air inside the stream: wind turns it back, the rest break it
+    this.stage.counters?.sweep(aim.origin, aim.dir, n.range, Math.cos(THREE.MathUtils.degToRad(n.cone * 0.5 + 6)), el === 'air' ? 'turn' : 'break');
     if (el === 'fire') {
       if (onGround) this.stage.terrain.burn(end, 1.7, 0.45);
       if (onGround && Math.random() < 0.22) this.fx.fire(end.clone().setY(Math.max(g, end.y - 0.3)), 0.8, 4);
@@ -1264,6 +1274,15 @@ export class Bending {
       if (this.held && aim) { this.stream(aim, el, n, tickNow, 'R'); on = true; }
       if (n.both && left) { this.stream(left, el, n, tickNow, 'L'); on = true; }
       if (on && this.sound <= 0) { this.sound = el === 'fire' ? 0.22 : 0.3; this.fx.sfx.whoosh(); }
+    }
+    // the grips (or clenched fists) are flamethrowers whatever power is chosen
+    if (dt > 0 && (this.grips.R || this.grips.L)) {
+      if (this.grips.R) this.stream(this.grips.R, 'fire', JET.n, tickNow, 'GR', 'jet');
+      if (this.grips.L) this.stream(this.grips.L, 'fire', JET.n, tickNow, 'GL', 'jet');
+      if (this.sound <= 0) { this.sound = 0.22; this.fx.sfx.whoosh(); }
+    }
+    if (dt > 0 && mv.kind === 'stream') {
+      // (handled above)
     } else if (dt > 0 && this.held && aim && mv.kind === 'slash') {
       // while you draw the cut, the element follows your hand as a whip
       whipOn = true;
@@ -1285,6 +1304,7 @@ export class Bending {
     } else if (dt > 0 && this.held && aim && mv.kind === 'pull') {
       const at = aim.origin.clone().addScaledVector(aim.dir, 2.5);
       this.physics.attract(at, n.radius, 30, dt, 0, 0);
+      this.stage.counters?.sweep(aim.origin, aim.dir, n.radius + 6, 0.8, 'gather');
       // streams of air winding in toward the hand
       pullOn = true;
       while (this.pullRibs.length < 5) this.pullRibs.push(this.flows.ribbon('air', 20, 5));
