@@ -384,6 +384,7 @@ async function start() {
   const folk = new Villagers(stage, village.buildings);
   const game = new Game(stage, horde, {
     banner: (title, sub, color, seconds) => ui.say(title, sub, color, seconds),
+    ready: () => !table.on || table.placed || table.patience > 30 || !renderer.xr.isPresenting,
     land: (mode) => { const to = mapFor(mode); if (to === land.now.id) return false; travel(to); return true; },
     rebuild: (keep) => { rebuild(); if (keep) clearOfHouses(); },
     place: (x, z, yaw) => { titan.stop(true); mount.reset(); if (!roomMode) locomotion.place(x, z, yaw); },
@@ -667,6 +668,7 @@ async function start() {
   const rubbleColor = new THREE.Color();
 
   let testHands: (() => (THREE.Vector3 | null)[]) | null = null; // and move them
+  let testFlat: (() => (THREE.Vector3 | null)[]) | null = null;
   let testTable: (() => [(THREE.Vector3 | null)[], (THREE.Vector3 | null)[], boolean, boolean]) | null = null; // and reach into the tabletop
   let testGrips: (() => Aim | null) | null = null; // lets a test hold the grips
   const frame = (realDt: number, aimOverride?: Aim | null) => {
@@ -732,7 +734,7 @@ async function start() {
       // the real room: its edge on the floor in VR, the whole of it in mixed reality
       const xrFrame = renderer.xr.getFrame() as XRFrame | null;
       const base = renderer.xr.getReferenceSpace();
-      if (table.on) table.scan(realDt, xrFrame, base, camera.position);
+      if (table.on) table.scan(realDt, xrFrame, base, renderer.xr.getSession(), camera.position, facing.set(0, 0, -1).applyQuaternion(camera.quaternion));
       else if (roomMode) {
         const wasBuilt = room.built;
         room.scan(realDt, xrFrame, base, renderer.xr.getSession(), camera.position);
@@ -792,7 +794,7 @@ async function start() {
       guide.update(realDt, holding ? null : aim, powerColor, camera, bend ? bending.area : spells.area, bend || !spells.beaming);
     }
     room.update(stage.head, hands);
-    if (table.on && !ui.open) { const [palms, points, l, r] = testTable ? testTable() : [hands, inVR ? xr.pinchPoints() : [null, null], xr.leftPinch, xr.rightPinch] as const; table.update(realDt, dt, [...palms], [...points], l, r); }
+    if (table.on && !ui.open) { const [palms, points, l, r] = testTable ? testTable() : [hands, inVR ? xr.pinchPoints() : [null, null], xr.leftPinch, xr.rightPinch] as const; table.update(realDt, dt, [...palms], [...points], l, r, testFlat ? testFlat() : inVR ? xr.flatHands() : undefined, camera.position); }
 
     // a table full of village is heard from close by, however far off your giant ears are
     if (table.on) ear.copy(stage.head).sub(table.centre).multiplyScalar(0.2).add(table.centre); else ear.copy(stage.head);
@@ -909,7 +911,7 @@ async function start() {
         setRoomMode: (on: boolean) => { if (on) { roomMode = true; enterRoom(); } else leaveRoom(); },
         setLook: (y: number, p: number) => { yaw = y; pitch = p; },
         setQuality: (q: number) => { quality = q; applyQuality(); },
-        titan, weather, mount, table, setTable: (f: typeof testTable) => { testTable = f; }, setHands: (f: typeof testHands) => { testHands = f; },
+        titan, weather, mount, table, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
         setGrips: (f: (() => Aim | null) | null) => { testGrips = f; },
         meadow, water, nature, body, bodyMove, wilds, scenery, land, travel, setMap: (id: RealmId) => { map = id; },
       },

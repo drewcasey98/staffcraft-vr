@@ -3,6 +3,7 @@ import type { Stage } from './stage';
 import type { Enemy, Horde } from './enemies';
 import { KEEP, WATER_Y } from './terrain';
 import { Room } from './room';
+import { choose, fit, over, spot, tops, type Top } from './surfaces';
 
 /**
  * Tabletop: the middle of the village, alive and as small as a model railway,
@@ -17,13 +18,24 @@ import { Room } from './room';
 export const TABLE = { x: 2, z: -4, r: 33 };
 const DEEP = 3.6; // metres of earth under the lowest ground
 
-interface Surface { at: THREE.Vector3; half: number; table: boolean }
 
 export class Tabletop {
   on = false;
   /** Where the middle of the village is, for everything that is worked out round the player. */
   readonly centre = new THREE.Vector3(TABLE.x, 0, TABLE.z);
-  private surfaces: Surface[] = [];
+  private surfaces: Top[] = [];
+  /** The real surface it is standing on, if the headset knows it. */
+  private mine: Top | null = null;
+  private way: { at0: THREE.Vector3; turn0: number; real0: number; at: THREE.Vector3; turn: number; real: number; t: number } | null = null;
+  private scanT = 0;
+  private tell = 4;
+  private asked = false;
+  private dragging = false;
+  private from: THREE.Vector3 | null = null;
+  private still = [0, 0];
+  private flatWas: (THREE.Vector3 | null)[] = [null, null];
+  /** Grows under a hand laid on the table. */
+  private halo: THREE.Mesh;
   /** Where it stands in the real room (metres, on the real table top), which way round, and its real radius. */
   private at = new THREE.Vector3(0, 0.75, -0.8);
   private turn = 0;
@@ -48,6 +60,9 @@ export class Tabletop {
     this.hover = new THREE.Mesh(new THREE.TorusGeometry(1, 0.06, 6, 36).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffe07a', transparent: true, opacity: 0.9, fog: false, toneMapped: false }));
     this.hover.visible = false;
     stage.scene.add(this.hover);
+    this.halo = new THREE.Mesh(new THREE.TorusGeometry(1, 0.05, 6, 40).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#8fe8c8', transparent: true, fog: false, toneMapped: false, depthTest: false }));
+    this.halo.visible = false; this.halo.renderOrder = 40;
+    player.add(this.halo);
   }
 
   get scale() { return TABLE.r / this.real; }
@@ -60,6 +75,9 @@ export class Tabletop {
     this.waited = 0;
     this.found = this.moved = false;
     this.surfaces = [];
+    this.mine = this.way = null;
+    this.scanT = 0; this.tell = 4;
+    this.still = [0, 0];
     this.real = 0.5;
     this.at.set(head.x - Math.sin(yaw) * 0.85, THREE.MathUtils.clamp(head.y - 0.6, 0.45, 0.9), head.z - Math.cos(yaw) * 0.85);
     this.turn = -yaw;
@@ -76,7 +94,7 @@ export class Tabletop {
     if (!this.on) return;
     this.on = false;
     this.held = null;
-    this.hover.visible = false;
+    this.hover.visible = this.halo.visible = false;
     KEEP.value.w = 0;
     this.stage.world.bare = false;
     this.stage.world.keep = null;
@@ -148,43 +166,111 @@ export class Tabletop {
     this.centre.y = this.stage.terrain.height(TABLE.x, TABLE.z);
   }
 
-  /** Looks for a real table, until there is one or the player has put the village somewhere. */
-  scan(dt: number, frame: XRFrame | null, base: XRReferenceSpace | null, head: THREE.Vector3) {
+  /** Somewhere to stand has been settled on: by finding a table, or by the player's own hand. */
+  get placed() { return this.found || this.moved; }
+
+  /** Seconds since it was set up. */
+  get patience() { return this.waited; }
+
+  /**
+   * Looks for a real table and stands the village on it. What the headset knows
+   * arrives bit by bit, so for the first while a better table can still take
+   * over from the first one; after that it only follows its own (when the play
+   * space is recentred, say).
+   */
+  scan(dt: number, frame: XRFrame | null, base: XRReferenceSpace | null, session: XRSession | null, head: THREE.Vector3, look: THREE.Vector3) {
     if (!this.on || !frame || !base) return;
-    const before = this.waited;
     this.waited += dt;
-    if (before < 6 && this.waited >= 6 && !this.found && !this.moved) this.onNote('Put it where you like', 'Pinch with your left hand to move it, with both to turn and size it');
-    if (this.surfaces.length && (this.found || this.waited > 6)) return;
-    const { planes } = Room.read(frame, base), q = new THREE.Vector3();
-    this.surfaces = [];
-    for (const pl of planes) {
-      if (pl.vertical) continue;
-      q.setFromMatrixPosition(pl.matrix);
-      if (q.y < 0.25 || q.y > 1.3) continue;
-      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-      for (const c of pl.polygon) { x0 = Math.min(x0, c.x); x1 = Math.max(x1, c.x); z0 = Math.min(z0, c.z); z1 = Math.max(z1, c.z); }
-      this.surfaces.push({ at: new THREE.Vector3((x0 + x1) / 2, 0, (z0 + z1) / 2).applyMatrix4(pl.matrix), half: Math.min(x1 - x0, z1 - z0) / 2, table: pl.label === 'table' || pl.label === 'desk' });
+    if ((this.scanT -= dt) > 0) return;
+    this.scanT = 0.4;
+    const { planes, boxes } = Room.read(frame, base);
+    this.surfaces = tops(planes, boxes);
+    if (!planes.length && !boxes.length && this.waited > 3 && !this.asked) {
+      // the headset has never been shown this room: it can be asked, once, to look at it now
+      this.asked = true;
+      try { (session as unknown as { initiateRoomCapture?: () => Promise<void> })?.initiateRoomCapture?.()?.catch?.(() => {}); } catch { /* not supported */ }
     }
-    if (this.found || this.moved) return;
-    const score = (s: Surface) => (s.table ? 2 : 0) + Math.min(0.6, s.half) * 2 - Math.hypot(s.at.x - head.x, s.at.z - head.z) * 0.6;
-    const best = this.surfaces.filter((s) => s.half > 0.2 && Math.hypot(s.at.x - head.x, s.at.z - head.z) < 3.5).sort((a, b) => score(b) - score(a))[0];
+    if (!this.placed && this.waited > this.tell) {
+      this.tell = this.waited + 9;
+      this.onNote('Show me your table', 'Lay your open hand flat on it and hold still. Or pinch with your left hand and drag');
+    }
+    if (this.moved) return;
+    const mine = this.mine && this.surfaces.find((t) => t.at.distanceTo(this.mine!.at) < 0.5 && Math.abs(t.short - this.mine!.short) < 0.2);
+    const best = this.waited < 15 || !this.found ? choose(this.surfaces, head, look) : mine;
     if (!best) return;
+    // the one it is on already, unless that has shifted or another is called a table and this is not
+    if (this.mine && mine && (best === mine || best.rank <= mine.rank)) {
+      const off = mine.at.clone().sub(this.mine.at);
+      if (off.length() > 0.015) { this.mine = mine; this.glide(this.at.clone().add(off), this.turn, this.real); }
+      return;
+    }
+    const first = !this.found;
     this.found = true;
-    this.at.copy(best.at);
-    this.real = THREE.MathUtils.clamp(best.half, 0.36, 0.6);
-    // turned so that you look up the main street from where you are
-    this.turn = -Math.atan2(head.x - best.at.x, head.z - best.at.z);
-    this.apply();
-    this.stage.fx.sfx.restore();
-    this.onNote('On your table', 'Pinch with your left hand to move it, with both to turn and size it');
+    this.mine = best;
+    this.stand(best, head);
+    if (first) this.onNote(best.rank > 1 ? 'On your table' : 'On the nearest flat top', 'Drag it with a left pinch if you want it elsewhere');
+  }
+
+  /** On a real surface, as big as it allows, turned so that you look up the main street. */
+  private stand(t: Top, head: THREE.Vector3) {
+    const real = fit(t), at = spot(t, head, real);
+    this.glide(at, -Math.atan2(head.x - at.x, head.z - at.z), real);
+  }
+
+  /** Slides over to a new place, and clicks when it gets there. */
+  private glide(at: THREE.Vector3, turn: number, real: number) {
+    turn = this.turn + Math.atan2(Math.sin(turn - this.turn), Math.cos(turn - this.turn));
+    this.way = { at0: this.at.clone(), turn0: this.turn, real0: this.real, at, turn, real, t: 0 };
+  }
+
+  /**
+   * A hand laid flat and still: that is where the table is. `flat` is the height
+   * and place under each open palm, or null. Listens until the village has a
+   * place, and a little longer in case that place is the wrong one.
+   */
+  private feel(dt: number, flat: (THREE.Vector3 | null)[], head: THREE.Vector3) {
+    let k = 0;
+    for (let i = 0; i < 2; i++) {
+      const p = flat[i], was = this.flatWas[i];
+      this.flatWas[i] = p?.clone() ?? null;
+      const wanted = !!p && !this.moved && (!this.found || (this.waited < 40 && Math.abs(p.y - this.at.y) > 0.06));
+      if (!p || !was || !wanted || p.distanceTo(was) / dt > 0.07 || p.y < 0.2 || p.y > head.y - 0.2) { this.still[i] = 0; continue; }
+      this.still[i] += dt;
+      if (this.still[i] > 0.25 && this.still[i] > k) { k = this.still[i]; this.halo.position.copy(p); }
+      if (this.still[i] < 1.1) continue;
+      this.still[i] = 0;
+      // a surface the headset knows about gives a truer height than a hand does
+      const t = this.surfaces.find((o) => Math.abs(o.at.y - p.y) < 0.07 && over(o, p, 0.05));
+      this.found = true;
+      this.mine = t ?? null;
+      if (t) this.stand(t, head);
+      else {
+        // just beyond the hand, so that it is not standing on it
+        const real = 0.42, d = p.clone().sub(head).setY(0).normalize(), at = p.clone().addScaledVector(d, real * 0.75);
+        this.glide(at, -Math.atan2(head.x - at.x, head.z - at.z), real);
+        this.moved = true;
+      }
+      this.stage.onHaptic(0.8, 120);
+      this.onNote('Here it is', 'Drag it with a left pinch, turn and size it with both hands');
+    }
+    this.halo.visible = k > 0;
+    if (k > 0) { const s = 0.05 + 0.11 * Math.min(1, k / 1.1); this.halo.scale.setScalar(s); (this.halo.material as THREE.MeshBasicMaterial).opacity = 0.4 + 0.5 * Math.min(1, k / 1.1); }
   }
 
   /**
    * Hands in the world. `palms` are the wrists or controllers, `pinch` the pinching
    * points and whether each is closed (left, right).
    */
-  update(realDt: number, dt: number, palms: (THREE.Vector3 | null)[], points: (THREE.Vector3 | null)[], leftPinch: boolean, rightPinch: boolean) {
+  update(realDt: number, dt: number, palms: (THREE.Vector3 | null)[], points: (THREE.Vector3 | null)[], leftPinch: boolean, rightPinch: boolean, flat: (THREE.Vector3 | null)[] = [null, null], head = new THREE.Vector3(0, 1.5, 0)) {
     if (!this.on || realDt <= 0) return;
+    this.feel(realDt, flat, head);
+    if (this.way) {
+      const w = this.way, k = Math.min(1, (w.t += realDt) / 0.55), e = 1 - Math.pow(1 - k, 3);
+      this.at.lerpVectors(w.at0, w.at, e);
+      this.turn = THREE.MathUtils.lerp(w.turn0, w.turn, e); this.real = THREE.MathUtils.lerp(w.real0, w.real, e);
+      this.apply();
+      if (k >= 1) { this.way = null; this.stage.fx.sfx.restore(); this.stage.fx.sfx.click(); this.stage.onHaptic(0.5, 50); }
+    }
     this.move(points, leftPinch, rightPinch && !this.held);
     const s = this.stage, fx = s.fx, K = this.scale;
 
@@ -268,8 +354,17 @@ export class Tabletop {
     // in the play space, which stays put while the world turns round it
     const now = points.map((p, i) => (p && (i ? r && l : l) ? this.player.worldToLocal(p.clone()) : null)), [a, b] = now, [a0, b0] = this.was;
     this.was = now;
-    if (!a || !a0) { if (a0 && !a) this.settle(); return; }
+    if (!a || !a0) {
+      if (a0 && !a && this.dragging) this.settle();
+      this.dragging = false;
+      this.from = a ? a.clone() : null;
+      return;
+    }
+    // a pinch only counts as taking hold of the village once it has gone somewhere: the pinch that chose this on the menu does not
+    if (!this.dragging && !b && this.from && a.distanceTo(this.from) < 0.03) return;
+    this.dragging = true;
     this.moved = true;
+    this.way = null;
     if (b && b0) {
       const m0 = a0.clone().add(b0).multiplyScalar(0.5), m = a.clone().add(b).multiplyScalar(0.5);
       const spin = Math.atan2(b.x - a.x, b.z - a.z) - Math.atan2(b0.x - a0.x, b0.z - a0.z), was = this.real;
@@ -281,10 +376,11 @@ export class Tabletop {
     this.apply();
   }
 
-  /** Let go near a real surface, it comes to rest on it. */
+  /** Let go over a real surface, or close above or below one, it comes to rest on it. */
   private settle() {
-    const on = this.surfaces.find((s) => Math.abs(s.at.y - this.at.y) < 0.1 && Math.hypot(s.at.x - this.at.x, s.at.z - this.at.z) < s.half + 0.4);
-    if (on) { this.at.y = on.at.y; this.apply(); this.stage.fx.sfx.click(); this.stage.onHaptic(0.5, 50); }
+    let best: Top | null = null, bd = 0.3;
+    for (const t of this.surfaces) { const d = Math.abs(t.at.y - this.at.y) / t.rank; if (d < bd && over(t, this.at, 0.12)) { bd = d; best = t; } }
+    if (best) this.glide(this.at.clone().setY(best.at.y), this.turn, this.real);
   }
 
   /** Where a sign about the village stands: behind it as the player sees it, facing them (in the play space). */
@@ -298,5 +394,5 @@ export class Tabletop {
   }
 
   /** For looking at it on a flat screen. */
-  put(at: THREE.Vector3, turn: number, real: number) { this.at.copy(at); this.turn = turn; this.real = real; this.apply(); }
+  put(at: THREE.Vector3, turn: number, real: number) { this.at.copy(at); this.turn = turn; this.real = real; this.moved = true; this.way = null; this.apply(); }
 }

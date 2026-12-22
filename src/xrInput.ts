@@ -330,6 +330,27 @@ export class XRInput {
     });
   }
 
+  /** Where each hand would be touching a table, if it is laid open and level on one: under the middle of the palm. */
+  flatHands(): (THREE.Vector3 | null)[] {
+    const v = new THREE.Vector3();
+    return [this.left, this.right].map((h) => {
+      if (!h?.source || !h.isHand) return null;
+      const j = h.hand.joints, wrist = j['wrist'], knuckle = j['middle-finger-phalanx-proximal'];
+      if (!wrist?.visible || !knuckle?.visible) return null;
+      const w = this.player.worldToLocal(wrist.getWorldPosition(new THREE.Vector3())), k = this.player.worldToLocal(knuckle.getWorldPosition(new THREE.Vector3())), size = w.distanceTo(k);
+      let low = Infinity, high = -Infinity;
+      for (const name of ['index-finger-tip', 'middle-finger-tip', 'ring-finger-tip', 'pinky-finger-tip']) {
+        const t = j[name as 'index-finger-tip'];
+        if (!t?.visible) return null;
+        this.player.worldToLocal(t.getWorldPosition(v));
+        if (v.distanceTo(w) < size * 1.55) return null; // fingers curled
+        low = Math.min(low, v.y); high = Math.max(high, v.y);
+      }
+      if (high - low > 0.03 || Math.abs(k.y - low) > 0.05 || Math.abs(w.y - k.y) > 0.05) return null;
+      return w.lerp(k, 0.8).setY(low - 0.008);
+    });
+  }
+
   handPositions(): (THREE.Vector3 | null)[] {
     return [this.left, this.right].map((h) => (h && h.source ? (h.isHand ? h.hand.joints['wrist'] ?? h.ray : h.grip).getWorldPosition(new THREE.Vector3()) : null));
   }

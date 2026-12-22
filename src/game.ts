@@ -45,6 +45,8 @@ export const RIVALS: { id: 'duel' | MasterKind; name: string; blurb: string; col
 export interface GameHooks {
   /** Goes to the map this kind of game is played on. True if that meant leaving another one, which leaves nothing to rebuild. */
   land(mode: Mode): boolean;
+  /** False while the player is still finding a place for the table village: nobody attacks until then. */
+  ready(): boolean;
   /** Big text in front of the player for a few seconds. */
   banner(title: string, sub: string, color: string, seconds: number): void;
   /** Rebuild the village and clear every spell in flight. `keepPlayer`: between rounds, leave the player where they stand (moved only if a house would rebuild around them). */
@@ -542,6 +544,7 @@ export class Game {
       return;
     }
     if (this.state === 'pause') {
+      if (this.mode === 'table' && !this.wave && !this.hooks.ready()) return;
       this.timer -= dt;
       if (this.mode === 'trial') this.trials.countdown(this.timer, (n) => this.hooks.banner(n, '', '#ffe07a', 0.9));
       if (this.timer > 0) return;
