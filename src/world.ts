@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { airy, setAir } from './light';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Sliceable, Wedge } from './slice';
 import type { Sky } from './weather';
@@ -217,7 +218,7 @@ function cloudGeometry(seed: number) {
  */
 export function painterly(
   mat: THREE.MeshLambertMaterial, detail: THREE.Texture, key: string,
-  o: { scale?: number; mottle?: number; rim?: number; thin?: number } = {}, extra?: (shader: THREE.WebGLProgramParametersWithUniforms) => void,
+  o: { scale?: number; mottle?: number; rim?: number; thin?: number; air?: boolean } = {}, extra?: (shader: THREE.WebGLProgramParametersWithUniforms) => void,
 ) {
   const f = (n: number) => n.toFixed(4);
   const scale = o.scale ?? 0.09, mottle = o.mottle ?? 0.22, rim = o.rim ?? 0.28, thin = o.thin ?? 0.16;
@@ -248,7 +249,7 @@ export function painterly(
         #include <opaque_fragment>`);
     extra?.(shader);
   };
-  return mat;
+  return o.air === false ? mat : airy(mat);
 }
 
 /** Beyond this many metres trees are drawn as simple shapes, and small clutter not at all. */
@@ -463,7 +464,7 @@ export class World {
     const r = rand(43);
 
     // --- Clouds
-    const cloudMat = this.cloudMat = painterly(new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#8f9cc0', emissiveIntensity: 0.5, fog: false }), terrain.detailTex, 'cloud', { scale: 0.006, mottle: 0.05, rim: 0.2, thin: 0.25 });
+    const cloudMat = this.cloudMat = painterly(new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#8f9cc0', emissiveIntensity: 0.5, fog: false }), terrain.detailTex, 'cloud', { air: false, scale: 0.006, mottle: 0.05, rim: 0.2, thin: 0.25 });
     for (let i = 0; i < 26; i++) {
       // half ride high overhead, half stand in ranks low on the horizon behind the peaks
       const low = i % 2 === 1;
@@ -518,7 +519,7 @@ export class World {
     // --- Bushes, boulders and reeds for ground clutter
     const leafMat = painterly(new THREE.MeshLambertMaterial({ vertexColors: true }), terrain.detailTex, 'bush', { scale: 0.3, mottle: 0.24, rim: 0.3, thin: 0.18 });
     const bushes = new Scatter(scene, new THREE.BufferGeometry(), leafMat, 380);
-    const rocks = new Scatter(scene, new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 220);
+    const rocks = new Scatter(scene, new THREE.BufferGeometry(), airy(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 'rocks'), 220);
     const reedGeo = (() => {
       const parts: THREE.BufferGeometry[] = [];
       for (let i = 0; i < 6; i++) {
@@ -816,6 +817,10 @@ export class World {
   /** True while trees are toppling or scenery is sliding (the shadows need to keep up). */
   get animating() { return this.falling.length > 0 || this.cutTrees.some((c) => c.s.moving) || this.rumbling; }
 
+  /** How strongly beams of light show in the air, and their colour. */
+  beamK = 0;
+  get sunColor() { return this.sun.color; }
+
   /** True while something big is sliding (for a rumble). */
   get rumbling() { return this.mountains.some((m) => m.moving); }
 
@@ -834,6 +839,8 @@ export class World {
     this.sun.intensity = this.num('sunK') * dim;
     this.hemi.intensity = this.num('fillK') * (0.4 + 0.6 * dim) * (1 + this.flash * 0.8);
     const bright = Math.min(1, 0.55 * this.num('sunK') / 3.3 + 0.45 * this.num('fillK') / 1.2);
+    this.beamK = Math.min(1, this.sun.intensity / 3) * (1 - 0.7 * this.num('moon'));
+    setAir(this.sun.color, this.sun.intensity, this.hemi.groundColor, this.col('glow'), this.sunDir, this.plain ? 0 : 1);
     this.daylight = (0.35 + 0.65 * Math.min(1.2, dim)) * bright;
     paintLight.value = this.daylight;
     this.skyColor.copy(this.col('mid')).lerp(this.tmpC.set('#ffffff'), 0.3 * bright).lerp(this.moodColor, this.mood * 0.8);

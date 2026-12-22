@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { airy } from './light';
 import type { Stage } from './stage';
 import type { Enemy, Horde, Quarry } from './enemies';
 import type { Piece } from './pieces';
@@ -68,7 +69,7 @@ export class Works {
       const s = JSON.parse(localStorage.getItem(PURSE) ?? 'null');
       if (s && Number.isFinite(s.coins)) { this.coins = Math.max(0, Math.round(s.coins)); for (const w of WORKS) { const n = Number(s.level?.[w.id]); if (n > 0) this.level.set(w.id, Math.min(w.costs.length, Math.floor(n))); } }
     } catch { /* an empty purse, then */ }
-    const make = (n: number) => { const g = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), n * BODY.length); g.frustumCulled = false; g.visible = false; g.castShadow = true; stage.scene.add(g); return g; };
+    const make = (n: number) => { const g = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), airy(new THREE.MeshLambertMaterial(), 'boxes'), n * BODY.length); g.frustumCulled = false; g.visible = false; g.castShadow = true; stage.scene.add(g); return g; };
     this.mesh = make(MANY); this.archers = make(4);
     const skins = ['#f0c8a0', '#d8a070', '#a86a42', '#7a4a30', '#f4d4b4'];
     for (const [mesh, n] of [[this.mesh, MANY], [this.archers, 4]] as const) for (let i = 0; i < n; i++) BODY.forEach((d, k) => mesh.setColorAt(i * BODY.length + k, new THREE.Color(d.c === 'skin' ? skins[i % 5] : mesh === this.archers && d.c === '#3f6aa8' ? '#4f8a4a' : d.c)));

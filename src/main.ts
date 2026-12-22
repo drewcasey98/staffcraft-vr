@@ -19,6 +19,7 @@ import { SKIES, Weather } from './weather';
 import { Meadow, Water } from './field';
 import { Nature } from './nature';
 import { Fx } from './effects';
+import { Beams, Shade, softLights } from './light';
 import { Stage } from './stage';
 import { Spellbook, SPELLS, type Aim } from './spells';
 import { Bending, MOVES } from './elements';
@@ -91,6 +92,7 @@ async function start() {
       return clamp( color, 0.0, 1.0 );
     }`,
   );
+  softLights();
   renderer.toneMapping = THREE.CustomToneMapping;
   renderer.toneMappingExposure = 1.12;
   renderer.shadowMap.enabled = true;
@@ -119,17 +121,20 @@ async function start() {
   physics.sink(land.now.isles);
   const village = land.now.build(physics);
   const terrain = new Terrain(scene, village.keepouts);
-  terrain.onChange = (tile, heights, cells, size, x, z) => physics.setGround(tile, heights, cells, size, x, z);
+  let shade: Shade | null = null;
+  terrain.onChange = (tile, heights, cells, size, x, z) => { physics.setGround(tile, heights, cells, size, x, z); shade?.ground(x, z, size / 2 + 1); };
   terrain.pushToPhysics();
   const world = new World(scene, village.keepouts, terrain);
   const meadow = new Meadow(scene, terrain, standalone ? 11000 : 34000);
   const water = new Water(scene, terrain, world.sunDir);
   for (const t of world.trees) physics.addTree(t);
   const scenery = new Scenery(scene, terrain);
-  const dress = () => { scenery.lay(); meadow.lay(); water.lay(); };
+  shade = new Shade(physics, terrain, world);
+  const beams = new Beams(scene, shade, terrain, standalone ? 26 : 44);
+  const dress = () => { scenery.lay(); meadow.lay(); water.lay(); shade!.lay(); };
   dress();
 
-  const fx = new Fx(scene);
+  const fx = new Fx(scene, standalone ? 4 : 6);
   const stage = new Stage(scene, camera, physics, fx, terrain, world);
   fx.groundY = (x, z) => stage.ground(x, z);
   const spells = new Spellbook(stage);
@@ -879,7 +884,10 @@ async function start() {
     if (world.rumbling && rumbleCd <= 0) { rumbleCd = 0.7; fx.sfx.rumble(1.6, 0.5); stage.onHaptic(0.35, 250); }
 
     if (!roomMode && !ui.open) fx.motes(stage.head, realDt);
+    fx.eye.copy(stage.head);
     fx.update(dt > 0 ? dt : realDt * 0.2);
+    shade!.update(realDt);
+    beams.update(realDt, elapsed, stage.head, world.sunDir, world.sunColor, roomMode || table.on ? 0 : world.beamK);
     terrain.update(elapsed, here());
     meadow.update(here(), realDt);
     water.setLight(world.daylight, world.skyColor);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { airy } from './light';
 import type { Stage } from './stage';
 import type { Building } from './build';
 import { detour, within } from './route';
@@ -85,7 +86,7 @@ export class Villagers {
   }
 
   constructor(private stage: Stage, buildings: Building[], count = NAMES.length) {
-    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), count * PARTS.length);
+    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), airy(new THREE.MeshLambertMaterial(), 'boxes'), count * PARTS.length);
     this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.castShadow = true;
     stage.scene.add(this.mesh);
     this.settle(buildings);

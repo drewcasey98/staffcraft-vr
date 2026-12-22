@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SPELLS, airy, heightsAbove, spellAt, spellColor } from './light';
 import { GRID, SIZE, type Terrain, KEEP, LEFT_OUT } from './terrain';
 import { land } from './realm';
 import { LAVA } from './scenery';
@@ -66,7 +67,7 @@ function fieldMaterial(key: string, terrain: Terrain, uHead: { value: THREE.Vect
       .replace('#include <begin_vertex>', `${PLACE}${body}${colour}`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
   };
-  return mat;
+  return airy(mat);
 }
 
 export class Meadow {
@@ -209,7 +210,7 @@ export class Water {
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
         uHeight: { value: terrain.heightTex }, uState: { value: terrain.stateTex }, uDetail: { value: terrain.detailTex },
         uTime: terrain.uTime, uLevel: terrain.uWater, uSun: { value: sunDir },
-        uSky: { value: new THREE.Color('#9cc8f2') }, uLight: { value: 1 }, uKeep: KEEP, uLava: { value: 0 },
+        uSky: { value: new THREE.Color('#9cc8f2') }, uLight: { value: 1 }, uKeep: KEEP, uLava: { value: 0 }, uTops: heightsAbove, uSpellAt: spellAt, uSpell: spellColor,
       },
       vertexShader: /* glsl */ `
         #include <fog_pars_vertex>
@@ -225,7 +226,7 @@ export class Water {
       fragmentShader: /* glsl */ `
         #include <fog_pars_fragment>
         uniform sampler2D uHeight; uniform sampler2D uState; uniform sampler2D uDetail;
-        uniform float uTime; uniform float uLevel; uniform vec3 uSun; uniform vec3 uSky; uniform float uLight; uniform vec4 uKeep; uniform float uLava;
+        uniform float uTime; uniform float uLevel; uniform vec3 uSun; uniform vec3 uSky; uniform float uLight; uniform vec4 uKeep; uniform float uLava; uniform sampler2D uTops; uniform vec4 uSpellAt[${SPELLS}]; uniform vec3 uSpell[${SPELLS}];
         varying vec3 vWorld; ${LAVA}
         void main() {
           vec2 xz = vWorld.xz;
@@ -249,8 +250,17 @@ export class Water {
           vec3 V = normalize(cameraPosition - vWorld);
           vec3 N = normalize(vec3(wave * 0.5 + (fine - 0.5) * 0.25, 1.0, (n1 - n2) * 0.5));
           vec3 col = mix(vec3(0.1, 0.66, 0.68), vec3(0.03, 0.27, 0.52), smoothstep(0.05, 1.5, depth));
-          float fres = pow(1.0 - max(dot(V, N), 0.0), 3.0);
-          col = mix(col, uSky, fres * 0.75);
+          float fres = pow(1.0 - max(dot(V, N), 0.0), 4.0);
+          // the banks, the trees and the houses stand upside down in it, as far as a few looks along the way can tell
+          vec3 R = reflect(-V, N);
+          float bank = 0.0;
+          for (int i = 0; i < 4; i++) {
+            float t = float(i * i) * 2.6 + 1.4;
+            bank = max(bank, smoothstep(-0.4, 1.4, texture2D(uTops, (xz + R.xz * t) / ${SIZE.toFixed(1)} + 0.5).g - uLevel - R.y * t));
+          }
+          // (deeper blue the higher the piece of sky it shows)
+          vec3 seen = mix(uSky * mix(vec3(0.9), vec3(0.3, 0.52, 0.86), smoothstep(0.02, 0.5, R.y)), vec3(0.05, 0.13, 0.09) + uSky * 0.1, bank * 0.85);
+          col = mix(col, seen, 0.12 + fres * 0.66);
           col += vec3(1.0, 0.93, 0.78) * pow(max(dot(N, normalize(uSun + V)), 0.0), 140.0) * 1.6;
           // foam where the water thins out against the bank, in slow bands
           float lap = sin(depth * 16.0 - uTime * 1.3 + n1 * 5.0);
@@ -260,7 +270,13 @@ export class Water {
           col = mix(col, vec3(0.78, 0.9, 1.0) * (0.78 + 0.3 * n2 + 0.15 * fine), ice);
           float alpha = mix(mix(0.62, 0.95, smoothstep(0.0, 1.3, depth)), 0.97, max(ice, clamp(foam, 0.0, 1.0)));
           alpha *= smoothstep(-0.02, 0.03, depth);
-          gl_FragColor = vec4(col * uLight, alpha);
+          col *= uLight;
+          for (int i = 0; i < ${SPELLS}; i++) {
+            vec3 L = uSpellAt[i].xyz - vWorld;
+            float d2 = dot(L, L), k = max(0.0, 1.0 - d2 / (uSpellAt[i].w * uSpellAt[i].w * 2.5));
+            col += uSpell[i] * k * k * (pow(max(dot(N, normalize(normalize(L) + V)), 0.0), 60.0) * 0.1 + 0.03 / (1.0 + 0.5 * d2));
+          }
+          gl_FragColor = vec4(col, alpha);
           }
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -278,7 +294,7 @@ export class Water {
 
   /** Match the water to the daylight (storms and eclipses darken it). */
   setLight(k: number, sky: THREE.Color) {
-    this.mat.uniforms.uLight.value = k;
+    this.mat.uniforms.uLight.value = k * Math.min(1, 0.45 + 0.6 * k);
     this.mat.uniforms.uSky.value.copy(sky);
   }
 }

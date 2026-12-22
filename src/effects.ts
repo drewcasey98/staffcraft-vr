@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SPELLS, airy, spellAt, spellColor } from './light';
 import { Sfx } from './sound';
 import { Flows } from './flow';
 
@@ -397,20 +398,20 @@ export class Fx {
   private fires: { pos: THREE.Vector3; life: number; size: number; acc: number }[] = [];
   private scars: THREE.Mesh[] = [];
   private nextScar = 0;
-  private light: THREE.PointLight;
-  /** A second light that follows whatever is burning brightest, so fire lights up what is near it. */
-  private glowLight: THREE.PointLight;
-  private glowWant = 0;
-  private glowPos = new THREE.Vector3();
-  private glowColor = new THREE.Color();
+  /** The lights that spells, fires and lamps share: whatever shines brightest near the player gets one. */
+  private lights: { l: THREE.PointLight; want: number; to: THREE.Vector3; color: THREE.Color; taken: boolean }[] = [];
+  private asks: { at: THREE.Vector3; color: THREE.Color; power: number; score: number }[] = [];
+  private asked = 0;
+  /** Bursts of light that die away. */
+  private flares: { at: THREE.Vector3; color: THREE.Color; power: number; t: number }[] = [];
+  /** Where the player is, so that near things are lit first. */
+  readonly eye = new THREE.Vector3();
   private moteAcc = 0;
-  private lightT = 1;
-  private lightPeak = 0;
   private scorches: THREE.Mesh[] = [];
   private nextScorch = 0;
   private tmp = new THREE.Vector3();
 
-  constructor(private scene: THREE.Scene) {
+  constructor(private scene: THREE.Scene, lights = 5) {
     this.smoke = new Particles(scene, 700, false);
     this.glow = new Particles(scene, 3500, true);
     this.flame = new Particles(scene, 1400, false, true);
@@ -419,10 +420,11 @@ export class Fx {
     this.bursts = new Bursts(scene);
     this.chips = new Chips(scene, 420, (x, z) => this.groundY(x, z));
     this.domes = new Domes(scene);
-    this.light = new THREE.PointLight('#ffb060', 0, 14, 1.8);
-    scene.add(this.light);
-    this.glowLight = new THREE.PointLight('#ff9a40', 0, 26, 1.7);
-    scene.add(this.glowLight);
+    for (let i = 0; i < lights; i++) {
+      const l = new THREE.PointLight('#ffb060', 0, 14);
+      scene.add(l);
+      this.lights.push({ l, want: 0, to: new THREE.Vector3(), color: new THREE.Color(), taken: false });
+    }
 
     const tex = scorchTexture();
     const geo = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
@@ -476,19 +478,65 @@ export class Fx {
 
   /** A brief coloured flash that lights up nearby stones. */
   flash(at: THREE.Vector3, color: THREE.Color, power: number) {
-    this.light.position.copy(at).setY(Math.max(at.y, 0.4) + Math.min(power, 6) * 0.3);
-    this.light.color.copy(color);
-    this.light.distance = 14 + Math.min(power, 8) * 6;
-    this.lightPeak = Math.min(power, 5) * 11;
-    this.lightT = 0;
+    if (this.flares.length > 5) this.flares.shift();
+    this.flares.push({ at: at.clone().setY(at.y + 0.3 + Math.min(power, 6) * 0.3), color: color.clone(), power: Math.min(power, 5) * 1.1, t: 0 });
   }
 
-  /** Call every frame something glows: the strongest request wins and lights its surroundings. */
+  /** Call every frame something glows: it lights what is around it. Things close together share one light. */
   glowAt(at: THREE.Vector3, color: THREE.Color, power: number) {
-    if (power <= this.glowWant) return;
-    this.glowWant = power;
-    this.glowPos.copy(at);
-    this.glowColor.copy(color);
+    if (!(power > 0.02)) return;
+    for (let i = 0; i < this.asked; i++) {
+      const a = this.asks[i];
+      if (a.at.distanceToSquared(at) > 9) continue;
+      const k = power / (power + a.power);
+      a.at.lerp(at, k); a.color.lerp(color, k); a.power = Math.max(a.power, power) + Math.min(a.power, power) * 0.4;
+      return;
+    }
+    if (this.asked >= 40) return;
+    const a = this.asks[this.asked] ??= { at: new THREE.Vector3(), color: new THREE.Color(), power: 0, score: 0 };
+    a.at.copy(at); a.color.copy(color); a.power = power;
+    this.asked++;
+  }
+
+  /** Hands the lights out. One that is already burning stays with whatever it was lighting. */
+  private shine(dt: number) {
+    for (let i = this.flares.length - 1; i >= 0; i--) {
+      const f = this.flares[i];
+      if ((f.t += dt / 0.45) >= 1) this.flares.splice(i, 1); else this.glowAt(f.at, f.color, f.power * (1 - f.t) * (1 - f.t));
+    }
+    for (const f of this.fires) this.glowAt(this.tmp.copy(f.pos).setY(f.pos.y + 0.8), FIRELIGHT, 0.9 * f.size * Math.min(1, f.life / 1.5));
+    const asks = this.asks.slice(0, this.asked);
+    for (const a of asks) a.score = a.power / (6 + a.at.distanceTo(this.eye));
+    asks.sort((a, b) => b.score - a.score).length = Math.min(asks.length, this.lights.length);
+    for (const l of this.lights) { l.taken = false; l.want = 0; }
+    const t = performance.now();
+    for (const a of asks) {
+      let best = this.lights[0], bd = Infinity;
+      for (const l of this.lights) {
+        if (l.taken) continue;
+        // the nearest one that is lit, or else one that has gone out
+        const d = l.l.intensity > 0.3 ? l.to.distanceToSquared(a.at) + (l.to.distanceToSquared(a.at) > 25 ? 1e5 + l.l.intensity : 0) : 1e4;
+        if (d < bd) { bd = d; best = l; }
+      }
+      const jump = bd > 9000;
+      best.taken = true; best.want = a.power; best.to.copy(a.at);
+      if (jump) { best.l.position.copy(a.at); best.l.intensity *= 0.3; best.color.copy(a.color); }
+      best.color.lerp(a.color, Math.min(1, dt * 12));
+    }
+    this.lights.forEach((l, i) => {
+      l.l.position.lerp(l.to, Math.min(1, dt * 18));
+      l.l.color.copy(l.color);
+      const flicker = 0.88 + 0.12 * Math.sin(t * 0.031 + i * 2.1) * Math.sin(t * 0.013 + i);
+      const want = l.want * 15 * flicker;
+      l.l.intensity += (want - l.l.intensity) * Math.min(1, dt * (want > l.l.intensity ? 30 : 7));
+      if (l.l.intensity < 0.02) l.l.intensity = 0;
+      l.l.distance = 11 + Math.min(8, l.l.intensity / 15) * 5;
+      if (i < SPELLS) {
+        spellAt.value[i].set(l.l.position.x, l.l.position.y, l.l.position.z, l.l.distance);
+        spellColor.value[i].copy(l.color).multiplyScalar(l.l.intensity);
+      }
+    });
+    this.asked = 0;
   }
 
   /** Motes of light drifting in the air around the player. */
@@ -627,22 +675,11 @@ export class Fx {
         if (Math.random() < 0.12) this.smoke.emit(this.tmp.setY(f.pos.y + f.size), new THREE.Vector3((Math.random() - 0.5) * 0.4, 1.6, (Math.random() - 0.5) * 0.4), new THREE.Color('#1c1814'), 2.4, { size: 0.6 * f.size, grow: 2, alpha: 0.3, drag: 0.4, gravity: 0.3 });
       }
     }
-    // the glow light eases toward whatever asked for it this frame, and dies away when nothing does
-    const gl = this.glowLight;
-    if (this.glowWant > 0) {
-      if (gl.intensity < 0.05) gl.position.copy(this.glowPos); else gl.position.lerp(this.glowPos, Math.min(1, dt * 10));
-      gl.color.lerp(this.glowColor, Math.min(1, dt * 8));
-      gl.distance = 16 + this.glowWant * 5;
-    }
-    const want = this.glowWant * 9 * (0.85 + 0.15 * Math.sin(performance.now() * 0.031) * Math.sin(performance.now() * 0.013));
-    gl.intensity += (want - gl.intensity) * Math.min(1, dt * (want > gl.intensity ? 14 : 5));
-    this.glowWant = 0;
-    if (this.lightT < 1) {
-      this.lightT = Math.min(1, this.lightT + dt / 0.4);
-      this.light.intensity = this.lightPeak * (1 - this.lightT) * (1 - this.lightT);
-    }
+    this.shine(dt);
   }
 }
+
+const FIRELIGHT = new THREE.Color('#ff8a30');
 
 function scorchTexture(): THREE.Texture {
   const c = document.createElement('canvas');
@@ -715,7 +752,7 @@ export class Chips {
     this.spin = new Float32Array(n);
     this.size = new Float32Array(n * 3);
     this.life = new Float32Array(n);
-    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: '#ffffff' }), n);
+    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), airy(new THREE.MeshLambertMaterial({ color: '#ffffff' }), 'boxes'), n);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     (this.mesh.instanceMatrix.array as Float32Array).fill(0);
     this.mesh.setColorAt(0, this.c.set('#fff'));

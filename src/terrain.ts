@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { airy } from './light';
 import { land } from './realm';
 
 /**
@@ -233,6 +234,7 @@ export class Terrain {
           totalEmissiveRadiance += vec3(1.0, 0.24, 0.03) * hot * (1.0 - texture2D(uState, gUv).g);
         }`);
     };
+    airy(mat, 'ground');
     const index: number[] = [];
     for (let j = 0; j < TN; j++) for (let i = 0; i < TN; i++) { const a = j * TN1 + i, b = a + TN1; index.push(a, b, a + 1, b, b + 1, a + 1); }
     // from afar a tile is drawn with a sixth of the triangles; its rim keeps every vertex, so neighbours always meet
@@ -275,7 +277,7 @@ export class Terrain {
       shader.fragmentShader = 'uniform sampler2D uDetail;\nvarying vec3 vGround;\n' + shader.fragmentShader.replace('#include <map_fragment>',
         'vec2 fd = texture2D(uDetail, vGround.xz * 0.31).rg; float fb = texture2D(uDetail, vGround.xz * 0.011).g; diffuseColor.rgb *= (0.7 + fd.r * 0.6) * (0.82 + fb * 0.36);');
     };
-    this.hills = new THREE.Mesh(far, farMat);
+    this.hills = new THREE.Mesh(far, airy(farMat, 'hills'));
     scene.add(this.hills);
     this.lay(keepouts);
   }

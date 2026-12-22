@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { airy } from './light';
 
 /**
  * Every surface in the village is drawn from this set of hand-painted-looking
@@ -346,10 +347,10 @@ export function pieceMaterial(atlas: THREE.DataArrayTexture, solid = false): THR
       float edge = min(toEdge.x, min(toEdge.y, toEdge.z));
       float seam = smoothstep(0.0, 0.035, edge);
       diffuseColor.rgb *= mix(0.58, 1.0, seam) * (1.0 + 0.1 * seam * (1.0 - smoothstep(0.04, 0.1, edge)));
-      diffuseColor.rgb *= mix(0.66, 1.0, smoothstep(-0.2, 1.3, vWy));`)
+      diffuseColor.rgb *= mix(0.8, 1.0, smoothstep(-0.2, 0.9, vWy));`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += max(vGlow, 0.0) * diffuseColor.rgb * smoothstep(0.35, 0.8, texel.r) * 1.6;')
       // a negative glow marks a "window": nothing is drawn, so the camera feed of the real room shows there
       .replace('#include <dithering_fragment>', solid ? '#include <dithering_fragment>' : '#include <dithering_fragment>\n      if (vGlow < -0.5) gl_FragColor = vec4(0.0);');
   };
-  return mat;
+  return airy(mat);
 }
