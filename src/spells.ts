@@ -931,7 +931,7 @@ export class Spellbook {
   update(dt: number, aim: Aim | null) {
     this.time += dt;
     if (aim) this.lastAim = aim;
-    for (const k in this.cooldown) this.cooldown[k as SpellId]! -= dt;
+    for (const k in this.cooldown) this.cooldown[k as SpellId]! -= dt * (1 + 0.25 * this.stage.boons.n('quick'));
 
     if (this.stasisLeft > 0) {
       const before = Math.ceil(this.stasisLeft);

@@ -46,7 +46,7 @@ export class Shots {
   /** How many of those were at the last instant. */
   perfects = 0;
   /** The window for a perfect counter (an upgrade widens it). */
-  window = PERFECT;
+  get window() { return PERFECT * (1 + 0.35 * this.stage.boons.n('moment')); }
   /** Called when a counter lands at the last instant. */
   onPerfect: (at: THREE.Vector3, by?: Thrower) => void = () => {};
   /** Asks the enemies whether this counter met a blow that was about to land. */

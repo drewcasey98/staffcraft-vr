@@ -193,8 +193,15 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
     const ice = this.frozen > 0;
     if (ice) { this.bleed((this.react(20, 'impact')) * this.horde.might, 'impact', at); if (!this.alive) return; }
     for (const id of new Set(hit.map((p) => p.def.plate))) if (id && this.plates.has(id)) { guarded = true; this.crack(id, this.cutDamage * this.horde.might); }
+    const more = this.prey;
     for (const swing of new Set(hit.map((p) => p.def.swing))) if (this.limbs[swing] !== undefined) this.wound(swing, this.cutDamage * 1.2 * this.horde.might);
-    this.bleed(this.cutDamage * this.horde.might * (guarded ? 0.5 : 1) * (this.stun > 0 ? 2 : 1), 'cut', at);
+    this.bleed(this.cutDamage * this.horde.might * more * (guarded ? 0.5 : 1) * (this.stun > 0 ? 2 : 1), 'cut', at);
+  }
+
+  /** What the player's upgrades add against this one, right now. */
+  private get prey() {
+    const b = this.stage.boons;
+    return (this.kind === 'golem' ? 1 : 1 + 0.3 * b.n('giant')) * (this.stun > 0 || this.frozen > 0 ? 1 + 0.5 * b.n('crush') : 1);
   }
 
   private nearest(from: THREE.Vector3) {
@@ -206,8 +213,9 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   private take(part: Part | undefined, amount: number, kind: string, from?: THREE.Vector3) {
     if (!this.alive || amount <= 0) return;
     if (kind === 'cut') { if (part) this.cut([part.piece], from ?? this.pos); return; }
-    amount = this.react(amount, kind) * this.horde.might * this.resist(this.stage.brand || kind);
+    amount = this.react(amount, kind) * this.horde.might * this.resist(this.stage.brand || kind) * this.prey;
     if (!this.alive) return;
+    if (this.wet <= 0 && Math.random() < 0.22 * this.stage.boons.n('ember')) this.lit = Math.max(this.lit, 6);
     if (this.stun > 0) amount *= 2;
     const plate = part?.def.plate;
     if (plate && this.plates.has(plate)) { this.crack(plate, amount); amount *= 0.35; }
@@ -309,7 +317,7 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
     const plate = this.plates.get(id);
     if (!plate) return;
     // a plate protecting a limb guards it completely; it glows hotter through its cracks as it goes
-    plate.hp -= amount;
+    plate.hp -= amount * (1 + 0.6 * this.stage.boons.n('breaker'));
     if (plate.hp <= 0) { this.breakPlate(id, true); return; }
     const stage = plate.hp < plate.max * 0.35 ? 2 : plate.hp < plate.max * 0.7 ? 1 : 0;
     if (stage === plate.stage) return;
@@ -725,7 +733,7 @@ export class Horde {
     stage.targets = this.list;
     stage.onRepulse = (c, r, d) => this.shots.reflect(c, r, d);
     stage.counters = this.shots;
-    this.shots.onPerfect = (at, by) => { this.focus = 6; if (by?.alive) by.perfected(); this.onPerfect(at); };
+    this.shots.onPerfect = (at, by) => { this.focus = 6 + 4 * this.stage.boons.n('glow'); if (by?.alive) by.perfected(); this.onPerfect(at); };
     this.shots.parry = (center, reach) => {
       let met = false;
       for (const e of [...this.list]) {
@@ -748,10 +756,10 @@ export class Horde {
   nightmare = false;
   /** Seconds left of the strength a perfect counter gives. */
   focus = 0;
-  /** What the player's upgrades add to all damage. */
+  /** Set by the game, on top of upgrades. */
   strength = 1;
   /** Everything the player does to enemies is multiplied by this. */
-  get might() { return this.strength * (this.focus > 0 ? 1.5 : 1); }
+  get might() { return this.strength * (1 + 0.2 * this.stage.boons.n('edge')) * (this.focus > 0 ? 1.5 : 1); }
   /** Bosses live in their own files and register themselves here. */
   static readonly makers: Partial<Record<EnemyKind, (h: Horde, x: number, z: number, hp: number | undefined, pace: number) => Enemy>> = {};
 

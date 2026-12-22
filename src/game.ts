@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Stage } from './stage';
+import type { Boon } from './boons';
 import type { BossKind, Enemy, Horde } from './enemies';
 import { PLAY_RADIUS } from './terrain';
 
@@ -59,13 +60,15 @@ export class Game {
   difficulty: Record<string, number> = { siege: 1, duel: 1, colossus: 1 };
   /** Which boss the boss fight is against (an index into BOSSES). */
   pick = 0;
-  private state: 'idle' | 'fight' | 'pause' | 'over' = 'idle';
+  private state: 'idle' | 'fight' | 'pause' | 'choose' | 'over' = 'idle';
   private timer = 0;
   private sinceHurt = 99;
   private toSpawn: { kind: 'golem' | 'brute' | BossKind; at: number }[] = [];
   private clock = 0;
   private addTimer = 0;
   private boss: Enemy | null = null;
+  /** The upgrade for the coming wave has been picked. */
+  private chosen = false;
 
   constructor(private stage: Stage, private horde: Horde, private hooks: GameHooks) {
     try { this.best = JSON.parse(localStorage.getItem('staffcraft.best') ?? '{}'); } catch { this.best = {}; }
@@ -75,7 +78,18 @@ export class Game {
     } catch { /* keep the defaults */ }
     try { const n = Number(localStorage.getItem('staffcraft.boss') ?? 0); if (BOSSES[n]) this.pick = n; } catch { /* the first one, then */ }
     horde.onKill = (e) => this.killed(e);
-    horde.onPerfect = () => { if (this.playing) this.score += Math.round(100 * this.level.score); };
+    horde.onPerfect = (at) => {
+      if (this.playing) this.score += Math.round(100 * this.level.score);
+      const sky = stage.boons.n('sky');
+      const near = !sky ? null : horde.list.reduce<Enemy | null>((b, e) => !b || e.pos.distanceToSquared(at) < b.pos.distanceToSquared(at) ? e : b, null);
+      if (near) stage.after(0.12, () => {
+        if (!near.alive) return;
+        const c = new THREE.Color('#b8a0ff');
+        stage.fx.segs.bolt(near.pos.clone().setY(near.pos.y + 50), near.pos, c, 0.3, 0.14);
+        stage.fx.sfx.at(near.pos).thunder();
+        stage.brand = 'spark'; near.damage(40 * sky, 'bolt'); stage.brand = '';
+      });
+    };
     horde.announce = (text, color) => hooks.banner(text, '', color, 2.2);
     stage.onHurt = (amount, from) => this.hurt(amount, from);
   }
@@ -90,7 +104,7 @@ export class Game {
   }
 
   get playing() { return this.mode !== 'free'; }
-  get maxHp() { return MAX_HP; }
+  get maxHp() { return MAX_HP + 25 * this.stage.boons.n('heart'); }
   /** The difficulty of the fight going on now. */
   get level() { return DIFFICULTY[this.difficulty[this.mode] ?? 1]; }
 
@@ -143,6 +157,8 @@ export class Game {
     this.horde.pace = this.level.pace;
     this.horde.nightmare = this.nightmare;
     this.horde.shots.perfects = 0;
+    this.stage.boons.clear();
+    this.chosen = false;
     this.hp = MAX_HP;
     this.score = 0;
     this.wave = 0;
@@ -161,12 +177,24 @@ export class Game {
     if (mode === 'colossus') { const f = this.foe; this.hooks.place(...f.you); this.hooks.banner(f.name, f.intro, f.color, 2.8); }
   }
 
+  /** An upgrade was taken: some of them do something at once. */
+  picked(b: Boon) {
+    if (this.state !== 'choose') return;
+    if (b.id === 'heart') this.hp += 25;
+    if (b.id === 'mend') this.hp += 45;
+    this.hp = Math.min(this.maxHp, this.hp);
+    this.chosen = true;
+    this.state = 'pause';
+    this.timer = 1.3;
+  }
+
   /** Back to free play, keeping whatever is left of the village. */
   private finish() {
     this.horde.clear();
     this.mode = 'free';
     this.horde.toughness = this.horde.pace = 1;
     this.horde.nightmare = false;
+    this.stage.boons.clear();
     this.state = 'idle';
     this.hp = MAX_HP;
     this.pain = 0;
@@ -186,6 +214,8 @@ export class Game {
     if (!this.playing || this.state === 'over' || amount <= 0) return;
     // a moment of grace after each hit, so a crowd can't land everything at once
     if (this.sinceHurt < 0.45) return;
+    if (amount > 4 && this.stage.boons.block()) { this.sinceHurt = 0; return; }
+    amount *= 0.85 ** this.stage.boons.n('hide');
     amount *= this.level.damage * (1 - Math.min(0.95, this.hooks.guard()));
     this.hp -= amount;
     this.sinceHurt = 0;
@@ -193,6 +223,16 @@ export class Game {
     this.stage.fx.sfx.hurt();
     this.stage.onHaptic(Math.min(1, 0.5 + amount / 40), 180);
     void from;
+    if (this.hp <= 0 && this.stage.boons.n('wind')) {
+      this.stage.boons.use('wind');
+      this.hp = 50;
+      this.sinceHurt = -1.5; // a breath before anything can touch you
+      this.stage.slowMo(0.25, 1.4);
+      this.stage.onRepulse(this.stage.head, 14, null);
+      this.stage.fx.shock(this.stage.head, new THREE.Color('#9fe39a'), 12, 0.9, 0.6);
+      this.stage.fx.sfx.perfect();
+      this.hooks.banner('Second Wind', '', '#9fe39a', 1.8);
+    }
     if (this.hp <= 0) {
       this.hp = 0;
       this.state = 'over';
@@ -208,6 +248,9 @@ export class Game {
   private killed(e: Enemy) {
     if (!this.playing || this.state === 'over') return;
     this.score += Math.round(e.points * this.level.score);
+    const boons = this.stage.boons, burst = boons.n('burst');
+    if (boons.n('thirst')) this.hp = Math.min(this.maxHp, this.hp + 6 * boons.n('thirst'));
+    if (burst) { const at = e.pos.clone(); this.stage.after(0.14, () => this.stage.blast(at, { radius: 5.5, strength: 9, damage: 35 * burst, breakRadius: 1, maxBreak: 5, fx: 1.4, color: new THREE.Color('#ff8a4a') })); }
     if (e === this.boss) this.boss = null;
   }
 
@@ -256,7 +299,7 @@ export class Game {
     if (!this.playing) return;
     this.sinceHurt += dt;
     // wounds close slowly, and only in the thick of a fight: nothing comes back between rounds
-    if (this.state === 'fight' && !this.nightmare && this.sinceHurt > 6 && this.hp < MAX_HP) this.hp = Math.min(MAX_HP, this.hp + 2.5 * dt);
+    if (this.state === 'fight' && !this.nightmare && this.sinceHurt > 6 && this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + 2.5 * dt);
 
     if (this.state === 'over') {
       this.timer -= realDt;
@@ -266,6 +309,8 @@ export class Game {
     if (this.state === 'pause') {
       this.timer -= dt;
       if (this.timer > 0) return;
+      if (this.mode === 'siege' && this.wave > 0 && !this.chosen) { this.state = 'choose'; this.stage.boons.offer(this.mode, this.nightmare); return; }
+      this.chosen = false;
       this.state = 'fight';
       if (this.wave + this.round > 0) this.mend();
       if (this.mode === 'siege') this.nextWave();
@@ -276,6 +321,8 @@ export class Game {
       }
       return;
     }
+
+    if (this.state === 'choose') return; // until a card is taken
 
     this.clock += dt;
     // enemies queued for this wave appear one after another
@@ -294,8 +341,8 @@ export class Game {
         this.score += Math.round(this.wave * 50 * this.level.score);
         this.record();
         this.state = 'pause';
-        this.timer = 3.2;
-        this.hooks.banner(`Wave ${this.wave} cleared`, `${this.score} points. The village rebuilds`, '#9fe39a', 2.4);
+        this.timer = 2.2;
+        this.hooks.banner(`Wave ${this.wave} cleared`, `${this.score} points. Choose what you take with you`, '#9fe39a', 2);
         this.stage.fx.sfx.fanfare(true);
       }
     } else if (this.mode === 'duel') {

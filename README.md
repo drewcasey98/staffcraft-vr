@@ -34,6 +34,8 @@ Breaking armor drops what it covered; blasts hurt a boss less through armor than
 
 **Combining elements.** Lightning on something wet electrifies it and jumps to everything wet nearby. Wind on something burning makes a firestorm. Fire on something wet scalds it in steam. Something frozen shatters when stone, a blade or a blast hits it.
 
+**Upgrades.** After each wave three cards hang in front of you. Point at one and pinch (or pull the trigger) to take it. There are eighteen, from more damage to a light that takes a hit for you, and most can be taken more than once. They last until the battle ends.
+
 **Perfect counters.** Everything thrown at you can be cut, broken, turned or caught. A ring closes on it as it arrives; counter it as the ring turns gold and time slows, whoever threw it reels (everything hurts them twice as much) and your damage is half again as high for six seconds. The same works on a fist or a blade about to land (cut or Repulse), and on shockwaves rolling along the ground, which you can also fly over.
 
 **Music.** Calm in the valley, and in a fight it builds: low strings, then drums, brass and finally a choir as things get worse. Every boss has a piece of its own. The menu turns it on, soft or off.
@@ -172,6 +174,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/serpent.ts`, `src/dragon.ts` | The Lake Serpent and the Storm Dragon |
 | `src/rival.ts` | The other mage |
 | `src/game.ts` | Game modes, health, waves, scoring |
+| `src/boons.ts` | Upgrades and the cards that offer them |
 | `src/ui.ts` | The in-world menu, banners and the damage vignette |
 | `src/hud.ts` | The power card that flashes up in the middle of the view, and the health bar |
 | `src/effects.ts` | Particles (dots, smoke, flame, glints), beams and lightning, explosions, domes, debris, firelight, sound |

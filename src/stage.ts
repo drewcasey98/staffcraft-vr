@@ -4,6 +4,7 @@ import type { Fx } from './effects';
 import type { Terrain } from './terrain';
 import type { World } from './world';
 import type { Wedge } from './slice';
+import type { Boons } from './boons';
 import type { Shots } from './shots';
 import type { Nature } from './nature';
 
@@ -38,6 +39,9 @@ export type Brand = '' | 'fire' | 'water' | 'ice' | 'spark' | 'air' | 'stone';
 /** An enemy, as spells see it: something to seek, chain to, freeze or strike directly. */
 export interface Target { pos: THREE.Vector3; radius: number; alive: boolean; damage(amount: number, kind: string, from?: THREE.Vector3): void; freeze?(seconds: number): void; soak?(seconds: number): void }
 
+/** Before the real thing is made: nobody has anything. */
+const NO_BOONS = { n: () => 0 } as unknown as Boons;
+
 /**
  * The shared stage every system acts on: the world, its physics and effects,
  * the flow of time, and the operations that touch all of them at once
@@ -65,6 +69,10 @@ export class Stage {
   platform: { x: number; z: number; r: number; y: number } | null = null;
   /** What the player's power in hand is made of right now. Set by the power just before it strikes, cleared straight after. */
   brand: Brand = '';
+  /** What the player has picked up between waves. */
+  boons: Boons = NO_BOONS;
+  /** Which way the player is looking. */
+  readonly look = new THREE.Quaternion();
   private stop = 0;
   private slow = 0;
   private slowScale = 1;
@@ -91,6 +99,7 @@ export class Stage {
   /** Turns real time into game time for this frame. */
   tick(realDt: number): number {
     this.camera.getWorldPosition(this.head);
+    this.camera.getWorldQuaternion(this.look);
     this.feet.set(this.head.x, Math.max(this.ground(this.head.x, this.head.z), this.rigY), this.head.z);
     let scale = 1;
     if (this.stop > 0) { this.stop -= realDt; scale = 0.03; }
@@ -120,6 +129,8 @@ export class Stage {
 
   /** An explosion, with everything that goes with it. */
   blast(c: THREE.Vector3, o: BlastOpts) {
+    const wide = o.hurtPlayer ? 0 : this.boons.n('wide');
+    if (wide) o = { ...o, radius: o.radius * (1 + 0.18 * wide), breakRadius: o.breakRadius === undefined ? undefined : o.breakRadius * (1 + 0.12 * wide) };
     const color = o.color ?? new THREE.Color('#ff7a1a');
     if (o.crater) {
       this.terrain.crater(c, o.crater, o.depth ?? o.crater * 0.18);

@@ -1384,7 +1384,7 @@ export class Bending {
   update(dt: number, aim: Aim | null, left: Aim | null = null) {
     this.time += dt;
     if (aim) this.lastAim = aim;
-    for (const k in this.cooldown) this.cooldown[k] -= dt;
+    for (const k in this.cooldown) this.cooldown[k] -= dt * (1 + 0.25 * this.stage.boons.n('quick'));
     const mv = this.move, n = mv.n, el = mv.element;
 
     if (this.held && !aim && mv.kind !== 'hurl') { this.held = false; this.chargeOrb.visible = false; this.draw = null; }

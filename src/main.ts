@@ -18,7 +18,8 @@ import './cinder';
 import './serpent';
 import './dragon';
 import './rival';
-import { Game, MAX_HP } from './game';
+import { Boons } from './boons';
+import { Game } from './game';
 import { Music } from './music';
 import { UI } from './ui';
 import { Hud } from './hud';
@@ -105,6 +106,8 @@ async function start() {
   const stage = new Stage(scene, camera, physics, fx, terrain, world);
   fx.groundY = (x, z) => stage.ground(x, z);
   const spells = new Spellbook(stage);
+  const boons = new Boons(stage);
+  stage.boons = boons;
   const horde = new Horde(stage);
   const guide = new AimGuide(scene, physics, fx.segs);
   const locomotion = new Locomotion(player, camera, physics, (x, z) => terrain.height(x, z), () => fx.sfx.jump());
@@ -277,8 +280,9 @@ async function start() {
   };
 
   // --- VR input
+  boons.onPick = (b) => { game.picked(b); };
   const xr = new XRInput(renderer, player, scene, camera, {
-    castBegin: (aim) => { if (ui.open) { if (ui.click()) fx.sfx.click(); } else casting.begin(aim); },
+    castBegin: (aim) => { if (ui.open) { if (ui.click()) fx.sfx.click(); } else if (!boons.click()) casting.begin(aim); },
     castEnd: () => casting.end(),
     palmPush: (aim) => { if (!ui.open && loadout === WIZARD) spells.palmPush(aim); },
     cycleSpell: (step) => { cycle(step); xr.haptic(0.3, 30); },
@@ -450,7 +454,7 @@ async function start() {
   };
   document.addEventListener('mousedown', (e) => {
     if (!desktopActive || e.button !== 0) return;
-    if (ui.open) { if (ui.click()) fx.sfx.click(); } else casting.begin(desktopAim());
+    if (ui.open) { if (ui.click()) fx.sfx.click(); } else if (!boons.click()) casting.begin(desktopAim());
   });
   document.addEventListener('mouseup', (e) => { if (desktopActive && e.button === 0) casting.end(); });
   document.addEventListener('wheel', (e) => { if (desktopActive) equip(gi, ii + Math.sign(e.deltaY), 'power', Math.sign(e.deltaY)); });
@@ -596,6 +600,8 @@ async function start() {
 
     const aim = aimOverride !== undefined ? aimOverride : inVR ? xr.aim() : desktopActive ? desktopAim() : null;
     const bend = !!power().move;
+    boons.point(ui.open ? null : aim);
+    boons.update(realDt, worldDt);
     if (ui.open) {
       ui.point(aim);
       guide.hide();
@@ -664,7 +670,7 @@ async function start() {
     water.setLight(world.daylight, world.skyColor);
     world.update(realDt);
     ui.update(realDt, game.pain, game.playing && game.hp < 30, elapsed);
-    if (game.playing) hud.setHealth(game.hp / MAX_HP, String(Math.max(0, Math.ceil(game.hp))), `${game.status}   ·   ${game.level.name}`, bending.guard > 0);
+    if (game.playing) hud.setHealth(game.hp / game.maxHp, String(Math.max(0, Math.ceil(game.hp))), `${game.status}   ·   ${game.level.name}`, bending.guard > 0);
     else hud.setHealth(null);
 
     // --- shadows are only redrawn when something that casts one has moved
@@ -704,7 +710,7 @@ async function start() {
   if (import.meta.env.DEV) {
     Object.assign(window, {
       __game: {
-        music,
+        music, boons,
         THREE, scene, physics, spells, bending, camera, player, renderer, fx, locomotion, ring, wheel, openWheel, deskWheel, xr, frame, rebuild, SPELLS, MOVES, stage, horde, game, ui, hud, terrain, world, village, boundary, room, Room,
         selectSpell: (i: number) => { setLoadout(WIZARD, false); equip(0, i); },
         equip, equipGroup, cycle, casting,
