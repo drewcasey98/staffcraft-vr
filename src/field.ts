@@ -77,7 +77,7 @@ export class Meadow {
 
   constructor(scene: THREE.Scene, terrain: Terrain, tufts: number) {
     this.tufts = tufts;
-    this.blooms = Math.round(tufts * 0.16);
+    this.blooms = Math.round(tufts * 0.3);
 
     // --- a tuft: seven blades leaning their own ways
     const pos: number[] = [], col: number[] = [], idx: number[] = [];
@@ -130,12 +130,12 @@ export class Meadow {
       fp.push(p.x, p.y + 0.5, p.z); fc.push(1, 1, 1);
     }
     for (let i = 0; i < P; i++) fi.push(c0, c0 + 1 + i, c0 + 1 + ((i + 1) % P));
-    this.flowerGeo = this.carpet(fp, fc, fi, this.blooms, 0.62, 0.42);
+    this.flowerGeo = this.carpet(fp, fc, fi, this.blooms, 0.8, 0.6);
     const flowerMat = fieldMaterial('flowers', terrain, this.uHead, this.uWind, /* glsl */ `
       // flowers gather in drifts of one kind
       float drift = texture2D(uDetail, w * 0.043 + 0.37).g;
       float kind = floor(fract(drift * 6.0 + step(0.75, aBase.w) * 0.41) * 5.0);
-      float show = smoothstep(0.42, 0.56, texture2D(uDetail, w * 0.017 + 0.11).g + (aBase.w - 0.5) * 0.25);
+      float show = smoothstep(0.36, 0.5, texture2D(uDetail, w * 0.017 + 0.11).g + (aBase.w - 0.5) * 0.3);
       float size = aBase.z * fade * cover * show * step(st.r, 0.25) * (1.0 - st.g * 0.7);
       vec3 transformed = vec3(w.x, gh, w.y) + lp * size;
       transformed.xz += bend * position.y * 2.2 * size;

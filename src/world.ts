@@ -81,17 +81,18 @@ function pineGeometry() {
     // ragged skirts
     for (let j = 0; j < p.count; j++) { const k = 1 + 0.12 * Math.sin(j * 2.4 + i); p.setX(j, p.getX(j) * k); p.setZ(j, p.getZ(j) * k); }
     g.computeVertexNormals();
-    tiers.push(g);
+    const y0 = 0.95 + i * 1.05;
+    tiers.push(shade(g, i % 2 ? '#3f9048' : '#4a9a4c', '#0e3a2a', y0, y0 + 1.5, 0.12, 0.45));
   }
   const crown = mergeGeometries(tiers)!;
-  shade(crown, '#123f2c', '#4f9a4a', 1.2, 7.4, 0.12, 0.4);
   return mergeGeometries([parts[0], crown])!;
 }
 
 /** A far-off tree: a couple of cones, for the forests on the hills. */
 function farTreeGeometry() {
-  const g = mergeGeometries([new THREE.ConeGeometry(1.7, 4.4, 6).translate(0, 3.0, 0), new THREE.ConeGeometry(1.15, 3.6, 6).translate(0, 5.6, 0)])!;
-  return shade(g, '#163f2e', '#4c8f4a', 0.8, 7.4, 0.1, 0.4);
+  const a = shade(new THREE.ConeGeometry(1.7, 4.4, 6).translate(0, 3.0, 0), '#56a052', '#0f3c2b', 0.8, 4.2, 0.1, 0.45);
+  const b = shade(new THREE.ConeGeometry(1.15, 3.6, 6).translate(0, 5.6, 0), '#5aa656', '#154630', 3.8, 7.0, 0.1, 0.45);
+  return mergeGeometries([a, b])!;
 }
 
 function mountainGeometry(seed: number, baseR: number, height: number, wooded = false) {
@@ -136,14 +137,14 @@ function mountainGeometry(seed: number, baseR: number, height: number, wooded = 
 function cloudGeometry(seed: number) {
   const r = rand(seed);
   const parts: THREE.BufferGeometry[] = [];
-  const n = 7 + Math.floor(r() * 6), len = 22 + r() * 30;
+  const n = 8 + Math.floor(r() * 6), len = 46 + r() * 60;
   for (let j = 0; j < n; j++) {
     const t = n === 1 ? 0.5 : j / (n - 1), mid = 1 - Math.abs(t - 0.5) * 1.5;
-    const s = (7 + r() * 7) * (0.55 + mid * 0.75);
+    const s = (15 + r() * 14) * (0.55 + mid * 0.75);
     const g = puff(s, 2, seed + j * 1.9, 0.14, 0.72);
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) if (p.getY(i) < -s * 0.16) p.setY(i, -s * 0.16 - (p.getY(i) + s * 0.16) * 0.12);
-    parts.push(g.translate((t - 0.5) * len * 2, s * 0.35 + r() * 3, (r() - 0.5) * 12));
+    parts.push(g.translate((t - 0.5) * len * 2, s * 0.35 + r() * 5, (r() - 0.5) * 26));
   }
   return mergeGeometries(parts)!;
 }
@@ -228,10 +229,16 @@ export class World {
           float s = max(dot(d, sunDir), 0.0);
           c += vec3(1.0, 0.78, 0.5) * (pow(s, 5.0) * 0.3 + pow(s, 70.0) * 0.6);
           c += vec3(1.0, 0.8, 0.62) * 0.1 * (1.0 - smoothstep(0.0, 0.25, abs(h)));
-          // high wisps, stretched toward the horizon
-          vec2 cu = d.xz / (max(h, 0.0) + 0.22);
-          float wisp = texture2D(uDetail, cu * vec2(0.05, 0.12) + vec2(uTime * 0.0015, 0.0)).g * texture2D(uDetail, cu * 0.31 + 0.4).g;
-          c = mix(c, vec3(1.0, 0.98, 0.95), smoothstep(0.3, 0.46, wisp) * 0.32 * smoothstep(0.03, 0.3, h));
+          // banks of cumulus round the horizon: bright where they face the sun, lilac underneath
+          vec2 cu = d.xz / (max(h, 0.0) + 0.3) + vec2(uTime * 0.002, 0.0);
+          float c1 = texture2D(uDetail, cu * 0.045).g, c2 = texture2D(uDetail, cu * 0.11 + 0.3).g, c3 = texture2D(uDetail, cu * 0.31 + 0.7).g;
+          float cloud = c1 * 0.6 + c2 * 0.28 + c3 * 0.12;
+          float band = smoothstep(0.0, 0.07, h) * (1.0 - smoothstep(0.3, 0.55, h));
+          float cover = smoothstep(0.5, 0.56, cloud + band * 0.1 - 0.06) * band;
+          vec2 lit = cu + sunDir.xz * 0.9;
+          float sunny = texture2D(uDetail, lit * 0.045).g * 0.6 + texture2D(uDetail, lit * 0.11 + 0.3).g * 0.4;
+          vec3 cloudCol = mix(vec3(0.68, 0.74, 0.9), vec3(1.0, 0.99, 0.96), smoothstep(-0.07, 0.07, cloud - sunny) * 0.75 + 0.25 * smoothstep(0.5, 0.62, cloud));
+          c = mix(c, cloudCol, cover * 0.92);
           c += vec3(1.0, 0.96, 0.88) * smoothstep(0.9992, 0.9996, s) * 3.0;
           c = mix(c, moodColor * (0.55 + 0.6 * smoothstep(-0.1, 0.6, h)), mood);
           // stars come out when a spell brings the night
@@ -286,9 +293,9 @@ export class World {
 
     // --- Clouds
     const cloudMat = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#8f9cc0', emissiveIntensity: 0.55, fog: false });
-    for (let i = 0; i < 16; i++) {
-      const a = r() * Math.PI * 2, d = 170 + r() * 560;
-      this.m.makeTranslation(Math.cos(a) * d, 120 + r() * 110 + d * 0.06, Math.sin(a) * d);
+    for (let i = 0; i < 13; i++) {
+      const a = r() * Math.PI * 2, d = 220 + r() * 560;
+      this.m.makeTranslation(Math.cos(a) * d, 150 + r() * 120 + d * 0.08, Math.sin(a) * d);
       this.clouds.push({ s: new Sliceable(scene, cloudGeometry(500 + i), cloudMat, this.m.clone(), '#fff4e8', 'drift', { fog: false }), speed: 0.8 + r() * 1.4 });
     }
 
