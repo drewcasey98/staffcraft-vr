@@ -1,3 +1,4 @@
+import { land, type Realm } from './realm';
 import * as THREE from 'three';
 import type { Stage } from './stage';
 import type { Boon } from './boons';
@@ -42,6 +43,8 @@ export const RIVALS: { id: 'duel' | MasterKind; name: string; blurb: string; col
 ];
 
 export interface GameHooks {
+  /** Goes to the map this kind of game is played on. True if that meant leaving another one, which leaves nothing to rebuild. */
+  land(mode: Mode): boolean;
   /** Big text in front of the player for a few seconds. */
   banner(title: string, sub: string, color: string, seconds: number): void;
   /** Rebuild the village and clear every spell in flight. `keepPlayer`: between rounds, leave the player where they stand (moved only if a house would rebuild around them). */
@@ -183,8 +186,16 @@ export class Game {
     stage.onHurt = (amount, from) => this.hurt(amount, from);
   }
 
-  get foe() { return BOSSES[this.pick]; }
-  get rival() { return RIVALS[this.rivalPick]; }
+  /** Who is up next, standing where the map being played has room for them. */
+  get foe() { const b = BOSSES[this.pick], f = land.now.fights[b.id]; return f ? { ...b, ...f } : b; }
+  get rival() { const r = RIVALS[this.rivalPick], f = land.now.fights[r.id]; return f ? { ...r, ...f } : r; }
+  /** Some fights only make sense in Emberfall: whatever has to do with its people, its table and its lake. */
+  homeOnly(mode: Mode, map: Realm) {
+    if (map.id === 'emberfall') return false;
+    return mode === 'colossus' ? !map.fights[BOSSES[this.pick].id] : mode === 'duel' ? !map.fights[RIVALS[this.rivalPick].id] : mode !== 'free' && mode !== 'siege';
+  }
+  /** Is anything trying to kill you just now? */
+  get fighting() { return this.playing && (this.state === 'fight' || this.state === 'pause'); }
   private get master() { return this.mode === 'duel' && this.rivalPick > 0; }
   /** Best scores are kept for every boss separately. */
   scoreKey(mode: Mode = this.mode) { return mode === 'colossus' ? this.foe.id : mode === 'duel' ? this.rival.id : mode === 'defend' ? 'town' : mode; }
@@ -293,7 +304,7 @@ export class Game {
   start(mode: Mode) {
     this.horde.clear();
     this.stage.clearTimers();
-    this.hooks.rebuild();
+    if (!this.hooks.land(mode)) this.hooks.rebuild();
     this.mode = mode;
     this.horde.toughness = this.level.hp;
     this.horde.pace = this.level.pace;
@@ -314,14 +325,14 @@ export class Game {
     const fx = this.stage.fx;
     this.folk.stop();
     this.trials.stop();
-    this.works.stand(mode === 'free' || mode === 'defend' || mode === 'siege');
+    this.works.stand(land.now.id === 'emberfall' && (mode === 'free' || mode === 'defend' || mode === 'siege'));
     this.works.brace(mode === 'defend');
     if (mode !== 'story') { this.hooks.sky(null); this.stage.physics.guarded = -1; }
-    if (mode === 'free') { this.hooks.place(0, 40, 0); return; }
+    if (mode === 'free') { this.hooks.place(...land.now.spawn); return; }
     fx.sfx.fanfare(true);
     if (mode === 'story') this.openMission();
     if (mode === 'trial') { const t = this.trials.trial; this.hooks.place(...t.you); this.trials.prepare(); this.timer = t.dragon ? 6.4 : 5.4; if (t.dragon) this.hooks.dragon(); this.hooks.banner(t.name, t.blurb, '#8fe0ff', 2.2); }
-    if (mode === 'siege') { this.hooks.place(0, 12, 0); this.hooks.banner('Golem Siege', 'They are coming out of the ground', '#ffb040', 2.6); }
+    if (mode === 'siege') { this.hooks.place(...land.now.stand); this.hooks.banner('Golem Siege', 'They are coming out of the ground', '#ffb040', 2.6); }
     if (mode === 'table') { this.hooks.table(); this.folk.start(TABLE, TABLE.r - 4); for (const w of this.folk.wards) this.stage.physics.sturdy.set(w.b.structure, { hold: 0.62, spare: true }); this.hooks.banner('Tabletop', 'They are small. You are not', '#ffd98a', 3); }
     if (mode === 'haunt') this.hooks.banner('Golems in the House', 'They are under the floor. Stay where you have room to move', '#7affd0', 3);
     if (mode === 'defend') { this.folk.start(); this.hooks.place(0, 9, 0); this.hooks.banner('Save the Village', 'They have come for the town, not for you', '#7ae0c0', 3); }
@@ -424,7 +435,7 @@ export class Game {
     for (let i = 0; i < 40; i++) {
       const a = Math.random() * Math.PI * 2, r = rMin + Math.random() * (rMax - rMin);
       const x = f.x + Math.cos(a) * r, z = f.z + Math.sin(a) * r;
-      if (Math.hypot(x, z) > PLAY_RADIUS || this.stage.terrain.waterDepth(x, z) > 0) continue;
+      if (Math.hypot(x, z) > PLAY_RADIUS || !this.stage.terrain.open(x, z)) continue;
       if (this.stage.physics.around(x, z, 2.2).length === 0) return [x, z];
       fallback = [x, z];
     }
@@ -470,7 +481,7 @@ export class Game {
     let at = 0;
     for (const kind of s.list) { this.toSpawn.push({ kind, at }); at += 0.7; }
     if (this.wave % 3 === 0) this.toSpawn.push({ kind: 'brute', at: at + 0.5 });
-    if (this.wave % 5 === 0) this.toSpawn.push({ kind: this.wave % 10 === 0 ? BOSSES[1 + Math.floor(Math.random() * 3)].id : 'colossus', at: at + 2 });
+    if (this.wave % 5 === 0) this.toSpawn.push({ kind: this.wave % 10 === 0 ? (land.now.id === 'emberfall' ? ['serpent', 'dragon', 'cinder'] as const : ['dragon', 'cinder', 'dragon'] as const)[Math.floor(Math.random() * 3)] : 'colossus', at: at + 2 });
     this.hooks.banner(`Wave ${this.wave}`, this.wave % 5 === 0 ? 'The ground is shaking' : s.word || (this.wave % 3 === 0 ? 'Something bigger is with them' : ''), '#ffb040', 2.4);
     this.stage.fx.sfx.warn();
     this.clock = 0;

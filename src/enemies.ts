@@ -487,7 +487,29 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   /** Between somebody's fingers: it goes where they do. */
   carried = false;
   private thrown: THREE.Vector3 | null = null;
-  get airborne() { return !!this.thrown; }
+  get airborne() { return !!this.thrown || !!this.jump; }
+  /** How fast it is being knocked along (m/s). */
+  get shoved() { return this.knock.length(); }
+  private jump: { from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number } | null = null;
+  /** A great leap to somewhere else. It comes down hard. */
+  leap(to: THREE.Vector3) {
+    if (!this.alive || this.airborne) return;
+    this.jump = { from: this.root.clone(), to: to.clone(), t: 0, dur: 0.7 + this.root.distanceTo(to) / 26 };
+    this.reeling(); this.strikeIn = Infinity; this.knock.set(0, 0, 0);
+    this.horde.telegraph(to, 1.6 + this.scale * 0.5, this.jump.dur, '#ffb060');
+    this.stage.fx.dust(this.root, 2); this.stage.fx.sfx.at(this.root).boom(0.8);
+  }
+  private bound(dt: number) {
+    const j = this.jump!, k = Math.min(1, (j.t += dt) / j.dur), high = 4 + j.from.distanceTo(j.to) * 0.28;
+    this.root.lerpVectors(j.from, j.to, k).y += 4 * high * k * (1 - k);
+    this.yaw = Math.atan2(j.to.x - j.from.x, j.to.z - j.from.z);
+    this.angles.armL = this.angles.armR = -2.6 * Math.sin(k * Math.PI); this.angles.legL = 0.7 * (1 - k); this.angles.legR = -0.7 * (1 - k);
+    this.lift = 0;
+    if (k < 1) return;
+    this.jump = null;
+    this.stage.fx.dust(this.root, 3); this.stage.fx.sfx.at(this.root).boom(1.2); this.stage.shake(this.root, 2);
+    if (this.stage.feet.distanceTo(this.root) < 1.6 + this.scale * 0.5) this.stage.onHurt(14, this.root);
+  }
   /** Small enough to pick up, and all the way out of the ground. */
   get liftable() { return this.alive && !this.carried && !this.thrown && this.lift > -0.3 && this.scale < 3.2; }
   /** Thrown, at this speed (m/s). What the landing does depends on how fast it comes down. */
@@ -503,7 +525,7 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   /** One step of a throw. The land it falls on may have an edge. */
   private soar(dt: number) {
     const v = this.thrown!, stage = this.stage, edge = this.horde.edge?.(this.root) ?? null;
-    v.y -= 120 * dt;
+    v.y -= this.horde.fallRate * dt;
     this.root.addScaledVector(v, dt);
     this.yaw += dt * 7;
     if (edge !== null) { if (this.root.y < edge) { this.thrown = null; this.horde.shots.say('OVER THE EDGE', this.pos.clone().setY(edge + 6), '#ffe07a', 2.4, 1.4); this.die(); } return; }
@@ -527,6 +549,7 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
     this.spent -= dt;
     this.elements(dt);
     if (!this.alive) return;
+    if (this.jump) { this.bound(dt); this.pose(dt); return; }
     if (this.carried || this.thrown) {
       this.flail();
       if (this.thrown) this.soar(dt);
@@ -779,6 +802,8 @@ export class Horde {
   den: Den | null = null;
   /** Where the land ends, if it does: the height something thrown there falls to, or null over solid ground. */
   edge: ((p: THREE.Vector3) => number | null) | null = null;
+  /** How fast what is thrown comes down (m/s²): everything on the tabletop is tiny, so it falls fast. */
+  fallRate = 120;
   /** What this golem should go for (null for the player). */
   quarry: (e: Enemy) => Quarry | null = () => null;
   /** Where this one should stand in its squad's line (null to go its own way). */

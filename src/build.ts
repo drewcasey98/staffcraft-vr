@@ -14,11 +14,11 @@ interface BoxOpts { tint?: THREE.Color; density?: number; fit?: boolean; glow?: 
 export interface Opening { at: number; w: number; r0: number; r1: number; fill?: 'door' | 'window' | 'none' }
 interface WallOpts { thick?: number; panel?: number; rowH?: number; tint?: THREE.Color; density?: number; openings?: Opening[]; shade?: number; dress?: { shutter: THREE.Color; box?: boolean } }
 
-function rng(seed: number) {
-  let a = seed >>> 0;
-  return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-export const rand = rng(20261221);
+let seed = 0;
+/** The builders' dice. Reset before a map is built, so it is the same map every time. */
+export const reseed = (n = 20261221) => { seed = n >>> 0; };
+reseed();
+export const rand = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 export const col = (c: THREE.ColorRepresentation) => new THREE.Color(c);
 /** A slightly varied version of a colour, so no two panels are identical. */
 export const vary = (c: THREE.Color, amount = 0.05) => c.clone().offsetHSL(0, 0, (rand() - 0.5) * amount);
@@ -31,7 +31,7 @@ export class Builder {
   constructor(readonly ph: Physics, readonly x: number, readonly z: number, readonly yaw: number, private keepouts: Keepout[]) {
     this.structure = ph.newStructure();
     this.q = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, yaw);
-    this.m = new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), this.q, new THREE.Vector3(1, 1, 1));
+    this.m = new THREE.Matrix4().compose(new THREE.Vector3(x, ph.lift, z), this.q, new THREE.Vector3(1, 1, 1));
   }
 
   /** Keeps grass and trees away from this footprint. */
@@ -383,9 +383,8 @@ export function windmill(t: Town, x: number, z: number, yaw: number, roofTint: T
 }
 
 /** A gate across a road, with a wall and a corner tower on each side. `reach` is how far the wall runs left and right. */
-export function gate(t: Town, x: number, z: number, reach: [number, number], tints: [THREE.Color, THREE.Color]) {
+export function gate(t: Town, x: number, z: number, reach: [number, number], tints: [THREE.Color, THREE.Color], wallStone = col('#fff4e0')) {
   const b = new Builder(t.ph, x, z, 0, t.keepouts);
-  const wallStone = col('#fff4e0');
   for (const s of [-1, 1]) {
     b.pillar(s * 3.6, 0, 0, 5, 2.4, 2.4, TILE.stone, wallStone);
     b.clear(2.4, s * 3.6, 0);

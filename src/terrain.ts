@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { land } from './realm';
 
 /**
  * The land: a deformable grid in the middle (craters, trenches, raised stone),
@@ -12,6 +13,7 @@ export const PLAY_RADIUS = 104; // how far the player can walk from the village 
 export const WATER_Y = -1.0;
 /** When only a disc of the land is wanted (the tabletop): x, z, radius, and 1 when that is so. */
 export const KEEP = { value: new THREE.Vector4(0, 0, 0, 0) };
+/** GLSL: true where the land has been left out. */
 export const LEFT_OUT = (xz: string) => `(uKeep.w > 0.5 && distance(${xz}, uKeep.xy) > uKeep.z)`;
 export const GRID = 320; // cells per side of the deformable area
 export const SIZE = 272; // metres per side
@@ -22,7 +24,6 @@ const FLOOR = -7; // the deepest the ground can be dug
 const STATE = 512; // ground-state texels per side
 const TILES = 8; // the land is drawn and collided with in 8 x 8 square tiles
 const TN = GRID / TILES, TN1 = TN + 1;
-const EDGE_GREEN = '#5c9a3a';
 
 export interface Road { ax: number; az: number; bx: number; bz: number; w: number }
 export interface Plaza { x: number; z: number; r: number }
@@ -50,7 +51,7 @@ const FLATS: [number, number, number, number][] = [
 ];
 
 /** Height of the far hills (visual only), zero around the village. */
-export function hillHeight(x: number, z: number): number {
+export function valleyHills(x: number, z: number): number {
   const r = Math.hypot(x, z);
   if (r < 192) return 0;
   const t = Math.min(1, (r - 192) / 220);
@@ -88,7 +89,7 @@ const NEAR_RIVER = (() => {
 })();
 
 /** Signed distance to the nominal water's edge: negative in the river or the lake. Only exact near the water. */
-export function shoreDistance(x: number, z: number): number {
+export function valleyShore(x: number, z: number): number {
   let d = REACH;
   const near = NEAR_RIVER.get((Math.floor(x / REACH) + 64) * 128 + Math.floor(z / REACH) + 64);
   if (near) for (const i of near) d = Math.min(d, distToSegment(x, z, RIVER[i][0], RIVER[i][1], RIVER[i + 1][0], RIVER[i + 1][1]));
@@ -111,18 +112,24 @@ function meadow(x: number, z: number): number {
 }
 
 /** The shape of the land before anything has been done to it. */
-export function baseHeight(x: number, z: number): number {
+export function valleyShape(x: number, z: number): number {
   const m = meadow(x, z);
   const n = 0.9 * Math.sin(x * 0.09 + 1.3) * Math.cos(z * 0.075) + 0.5 * Math.sin(x * 0.19 - z * 0.13 + 2.0) + 0.3 * Math.sin(z * 0.31 + x * 0.05);
   let h = m * (0.55 + n) * 0.95;
   h *= 1 - smooth(Math.max(Math.abs(x), Math.abs(z)), HALF - 14, HALF - 2);
-  const s = shoreDistance(x, z);
+  const s = valleyShore(x, z);
   // the meadow dips toward the water, then the bank drops into the channel
   h = THREE.MathUtils.lerp(h, Math.min(h, -0.3), (1 - smooth(s, 3, 9)) * Math.min(1, m * 3 + (s < 2.5 ? 1 : 0)));
   const c = 1 - smooth(s, -1.7, 1.5);
   h = THREE.MathUtils.lerp(h, WATER_Y - 1.5, c * c * (3 - 2 * c));
   return h;
 }
+
+/** On the map being played: the land before anything has been done to it, the way to the water's edge, and the hills beyond. */
+export const shoreDistance = (x: number, z: number) => land.now.shore(x, z);
+export const hillHeight = (x: number, z: number) => land.now.hill(x, z);
+/** Lower than this there is no ground at all, only air. */
+const NOTHING = -20;
 
 export class Terrain {
   /** Ground heights, row by row along z. */
@@ -140,7 +147,7 @@ export class Terrain {
   readonly ripples = [new THREE.Vector4(0, 0, -99, 0), new THREE.Vector4(0, 0, -99, 0), new THREE.Vector4(0, 0, -99, 0), new THREE.Vector4(0, 0, -99, 0)];
 
   /** The land in tiles: only those in view are drawn, and only those that changed are rebuilt. */
-  private tiles: { pos: THREE.BufferAttribute; nor: THREE.BufferAttribute; dig: THREE.BufferAttribute; ix: number; iz: number; mesh: THREE.Mesh; fine: THREE.BufferGeometry; coarse: THREE.BufferGeometry; cx: number; cz: number }[] = [];
+  private tiles: { pos: THREE.BufferAttribute; nor: THREE.BufferAttribute; dig: THREE.BufferAttribute; ix: number; iz: number; mesh: THREE.Mesh; fine: THREE.BufferGeometry; coarse: THREE.BufferGeometry; cx: number; cz: number; empty: boolean }[] = [];
   private half: Uint16Array;
   /** Ground state: R scorched, G frozen, B grass cover, A soaked. */
   private state = new Uint8Array(STATE * STATE * 4);
@@ -151,39 +158,45 @@ export class Terrain {
   private stateBox = { i0: STATE, i1: -1, j0: STATE, j1: -1 };
   private dirty = { x0: N1, x1: -1, z0: N1, z1: -1 };
 
-  constructor(scene: THREE.Scene, private roads: Road[], private plazas: Plaza[], private keepouts: Keepout[]) {
+  private roads: Road[] = [];
+  private plazas: Plaza[] = [];
+  private keepouts: Keepout[] = [];
+  private mat: THREE.MeshLambertMaterial;
+  private uEdge = { value: new THREE.Vector3() };
+  private uRock = { value: new THREE.Vector4(0, 0, 0, 0) };
+  private uUnder = { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] };
+  /** How brightly the ground glows near the liquid, and how far over an edge the ground still reaches. */
+  private uHeat = { value: new THREE.Vector2(0, 9) };
+
+  constructor(scene: THREE.Scene, keepouts: Keepout[]) {
     // --- the deformable centre
-    for (let iz = 0; iz < N1; iz++) for (let ix = 0; ix < N1; ix++) this.base[iz * N1 + ix] = baseHeight(ix * CELL - HALF, iz * CELL - HALF);
-    this.heights.set(this.base);
 
     this.half = new Uint16Array(N1 * N1);
     this.heightTex = new THREE.DataTexture(this.half, N1, N1, THREE.RedFormat, THREE.HalfFloatType);
     this.heightTex.minFilter = this.heightTex.magFilter = THREE.LinearFilter;
-    this.writeHeightTex();
-
-    this.initState();
     this.state0 = this.state.slice();
     this.stateTex = new THREE.DataTexture(this.state, STATE, STATE, THREE.RGBAFormat, THREE.UnsignedByteType);
     this.stateTex.minFilter = this.stateTex.magFilter = THREE.LinearFilter;
     // until a texture has gone up whole it can't be patched
     for (const t of [this.heightTex, this.stateTex]) { t.userData.whole = true; t.onUpdate = () => { t.userData.whole = false; }; }
-    this.stateTex.needsUpdate = true;
 
     this.detailTex = detailTexture();
-    const paint = this.paintGround();
 
-    const mat = new THREE.MeshLambertMaterial({ map: paint });
+    const mat = this.mat = new THREE.MeshLambertMaterial({ map: new THREE.Texture() });
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uState = { value: this.stateTex };
       shader.uniforms.uDetail = { value: this.detailTex };
-      shader.uniforms.uWater = this.uWater;
-      shader.uniforms.uKeep = KEEP;
-      shader.vertexShader = 'attribute float aDig;\nvarying vec3 vGround;\nvarying float vDig;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vGround = position; vDig = aDig;');
+      shader.uniforms.uWater = this.uWater; shader.uniforms.uTime = this.uTime;
+      Object.assign(shader.uniforms, { uKeep: KEEP, uEdge: this.uEdge, uRock: this.uRock, uUnder: this.uUnder, uHeat: this.uHeat });
+      shader.vertexShader = 'attribute float aDig;\nvarying vec3 vGround;\nvarying float vDig;\nvarying float vLevel;\nvarying float vOver;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vGround = position; vDig = aDig; vLevel = normal.y; vOver = position.y < -50.0 ? 1.0 : 0.0;');
       shader.fragmentShader = `
         uniform sampler2D uState; uniform sampler2D uDetail; uniform float uWater; uniform vec4 uKeep;
-        varying vec3 vGround; varying float vDig;
+        uniform vec3 uEdge; uniform vec4 uRock; uniform vec3 uUnder[4]; uniform vec2 uHeat; uniform float uTime;
+        varying vec3 vGround; varying float vDig; varying float vLevel; varying float vOver;
       ` + shader.fragmentShader.replace('#include <map_fragment>', /* glsl */ `
         if ${LEFT_OUT('vGround.xz')} discard;
+        // past the edge of an island there is only a lip of turf hanging over
+        if (vOver > uHeat.y) discard;
         vec2 gUv = vGround.xz / ${SIZE.toFixed(1)} + 0.5;
         vec3 alb = texture2D(map, gUv).rgb;
         vec2 det = texture2D(uDetail, vGround.xz * 0.31).rg;
@@ -191,20 +204,34 @@ export class Terrain {
         alb *= 0.7 + det.r * 0.6;
         // toward the edge of the map the painted ground gives way to plain meadow
         float edge = smoothstep(${(HALF - 16).toFixed(1)}, ${(HALF - 2).toFixed(1)}, max(abs(vGround.x), abs(vGround.z)));
-        alb = mix(alb, vec3(0.105, 0.3, 0.045) * (0.7 + det.r * 0.6), edge);
+        alb = mix(alb, uEdge * (0.7 + det.r * 0.6), edge);
+        // too steep for anything to lie on: bare rock, in layers
+        float cliff = uRock.w * smoothstep(0.84, 0.68, vLevel + (det.r - 0.5) * 0.16);
+        alb = mix(alb, uRock.rgb * (0.66 + det.r * 0.35 + det.g * 0.2 + 0.13 * sin(vGround.y * 1.9 + broad * 4.0 + det.g * 2.0)), cliff);
         // where the ground has been dug or raised, the layers under the turf show
         float d = abs(vDig) + (det.r - 0.5) * 0.3;
         float band = 0.82 + 0.18 * sin(vGround.y * 11.0 + broad * 9.0);
-        vec3 under = mix(vec3(0.23, 0.13, 0.07), vec3(0.42, 0.27, 0.15), smoothstep(0.45, 1.1, d));
-        under = mix(under, vec3(0.36, 0.34, 0.35) * band, smoothstep(1.3, 2.3, d));
-        under = mix(under, vec3(0.2, 0.2, 0.24) * band, smoothstep(3.2, 4.6, d));
+        vec3 under = mix(uUnder[0], uUnder[1], smoothstep(0.45, 1.1, d));
+        under = mix(under, uUnder[2] * band, smoothstep(1.3, 2.3, d));
+        under = mix(under, uUnder[3] * band, smoothstep(3.2, 4.6, d));
         alb = mix(alb, under * (0.75 + det.r * 0.5), smoothstep(0.1, 0.34, d));
         vec4 st = texture2D(uState, gUv);
         alb = mix(alb, vec3(0.022, 0.018, 0.015) + det.g * 0.03, clamp(st.r * 1.15, 0.0, 0.95));
         alb = mix(alb, vec3(0.8, 0.9, 1.0) * (0.8 + det.g * 0.3), clamp(st.g * 1.1, 0.0, 0.92));
+        // clear ice where it lies thick and flat: blue in the depths, with white cracks running through it
+        float sheet = uRock.w * smoothstep(0.8, 0.96, st.g) * smoothstep(0.97, 0.995, vLevel);
+        float crack = smoothstep(0.035, 0.0, abs(texture2D(uDetail, vGround.xz * 0.043).g - 0.5)) + 0.6 * smoothstep(0.03, 0.0, abs(texture2D(uDetail, vGround.xz * 0.11 + 0.3).g - 0.52));
+        alb = mix(alb, mix(vec3(0.16, 0.42, 0.6), vec3(0.42, 0.72, 0.86), broad) + vec3(0.6) * min(1.0, crack), sheet * 0.9);
         // wet and dark at the waterline and below it
         alb *= mix(0.5, 1.0, smoothstep(uWater - 0.15, uWater + 0.3, vGround.y)) * (1.0 - st.a * 0.35);
-        diffuseColor.rgb *= alb;`);
+        diffuseColor.rgb *= alb;`).replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
+        // rock beside lava, and the rock under a hot mountain, glows through its cracks
+        if (uHeat.x > 0.0) {
+          float seam = smoothstep(0.09, 0.0, abs(texture2D(uDetail, vGround.xz * 0.07).g - 0.5)) + 0.7 * smoothstep(0.07, 0.0, abs(texture2D(uDetail, vGround.xz * 0.19 + 0.4).g - 0.5));
+          float low = smoothstep(uWater + 1.0, uWater + 0.05, vGround.y), dug = smoothstep(0.25, 1.2, abs(vDig));
+          float hot = uHeat.x * max(low * (0.35 + seam), dug * seam) * (0.85 + 0.15 * sin(uTime * 1.7 + vGround.x * 0.4));
+          totalEmissiveRadiance += vec3(1.0, 0.24, 0.03) * hot * (1.0 - texture2D(uState, gUv).g);
+        }`);
     };
     const index: number[] = [];
     for (let j = 0; j < TN; j++) for (let i = 0; i < TN; i++) { const a = j * TN1 + i, b = a + TN1; index.push(a, b, a + 1, b, b + 1, a + 1); }
@@ -235,26 +262,12 @@ export class Terrain {
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
       scene.add(mesh);
-      this.tiles.push({ pos, nor, dig, ix: tx * TN, iz: tz * TN, mesh, fine: geo, coarse, cx, cz });
+      this.tiles.push({ pos, nor, dig, ix: tx * TN, iz: tz * TN, mesh, fine: geo, coarse, cx, cz, empty: false });
     }
-    for (const t of this.tiles) this.shapeTile(t);
 
     // --- hills out to the mountains
     const far = new THREE.PlaneGeometry(1800, 1800, 120, 120).rotateX(-Math.PI / 2);
-    const fp = far.attributes.position as THREE.BufferAttribute;
-    const fc = new Float32Array(fp.count * 3);
-    const c = new THREE.Color(), near = new THREE.Color(EDGE_GREEN), mid = new THREE.Color('#4f8a3c'), deep = new THREE.Color('#3d7240'), high = new THREE.Color('#2f5a3c');
-    for (let i = 0; i < fp.count; i++) {
-      const x = fp.getX(i), z = fp.getZ(i);
-      const h = hillHeight(x, z);
-      // sink the middle well below the deformable centre so craters never hit it
-      fp.setY(i, Math.max(Math.abs(x), Math.abs(z)) < HALF - 16 ? FLOOR - 3 : h - 0.08);
-      const n = Math.sin(x * 0.03) * Math.cos(z * 0.027) * 0.5 + 0.5;
-      c.copy(near).lerp(c.clone().copy(mid).lerp(deep, n), smooth(Math.hypot(x, z), 150, 330)).lerp(high, Math.min(1, h / 50));
-      fc.set([c.r, c.g, c.b], i * 3);
-    }
-    far.setAttribute('color', new THREE.BufferAttribute(fc, 3));
-    far.computeVertexNormals();
+    far.setAttribute('color', new THREE.BufferAttribute(new Float32Array(far.attributes.position.count * 3), 3));
     const farMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     farMat.onBeforeCompile = (shader) => {
       shader.uniforms.uDetail = { value: this.detailTex };
@@ -264,14 +277,78 @@ export class Terrain {
     };
     this.hills = new THREE.Mesh(far, farMat);
     scene.add(this.hills);
+    this.lay(keepouts);
   }
   private hills: THREE.Mesh;
 
+  /** Lays out the land of the map being played, with these places kept clear of anything that grows. */
+  lay(keepouts: Keepout[]) {
+    const { roads, plazas, paint, shape, isles, liquid } = land.now;
+    this.roads = roads; this.plazas = plazas; this.keepouts = keepouts;
+    for (let iz = 0; iz < N1; iz++) for (let ix = 0; ix < N1; ix++) this.base[iz * N1 + ix] = shape(ix * CELL - HALF, iz * CELL - HALF);
+    this.heights.set(this.base);
+    this.writeHeightTex();
+    this.heightTex.userData.whole = true;
+    // whatever small patches of the last map were still on their way up are no use now
+    this.heightTex.clearUpdateRanges(); this.stateTex.clearUpdateRanges();
+    this.uWater.value = WATER_Y;
+    this.pave.fill(0);
+    this.state.fill(0);
+    this.initState();
+    this.state0.set(this.state);
+    this.stateTex.userData.whole = true;
+    this.stateTex.needsUpdate = true;
+    this.mat.map?.dispose();
+    this.mat.map = this.paintGround();
+    this.uEdge.value.set(...paint.edge);
+    this.uRock.value.set(...paint.rock, paint.steep);
+    paint.under.forEach((u, i) => this.uUnder.value[i].set(...u));
+    this.uHeat.value.set(liquid === 'lava' ? 1 : 0, isles ? 0.02 : 9);
+    for (const t of this.tiles) {
+      this.shapeTile(t);
+      // the box a tile is looked for in reaches from its lowest ground to its highest, with room for pillars and pits
+      let lo = Infinity, hi = -Infinity;
+      for (let j = 0; j < TN1; j++) for (let i = 0; i < TN1; i++) { const h = this.base[(t.iz + j) * N1 + t.ix + i]; if (h > NOTHING) { lo = Math.min(lo, h); hi = Math.max(hi, h); } }
+      t.empty = hi === -Infinity;
+      t.mesh.visible = !t.empty;
+      if (!t.empty) { t.fine.boundingSphere!.center.y = (lo + hi) / 2; t.fine.boundingSphere!.radius = Math.hypot(TN * CELL * 0.71, (hi - lo) / 2 + 6); }
+    }
+    this.paintHills(paint.hills);
+    this.hills.visible = !isles;
+    this.dirty.x0 = this.dirty.z0 = N1; this.dirty.x1 = this.dirty.z1 = -1;
+    this.shapeDirty = false;
+  }
+
+  private paintHills([a, b, d, e]: [string, string, string, string]) {
+    const fp = this.hills.geometry.attributes.position as THREE.BufferAttribute, fc = this.hills.geometry.attributes.color as THREE.BufferAttribute;
+    const c = new THREE.Color(), near = new THREE.Color(a), mid = new THREE.Color(b), deep = new THREE.Color(d), high = new THREE.Color(e), t = new THREE.Color();
+    for (let i = 0; i < fp.count; i++) {
+      const x = fp.getX(i), z = fp.getZ(i);
+      const h = hillHeight(x, z);
+      // sink the middle well below the deformable centre so craters never hit it
+      fp.setY(i, Math.max(Math.abs(x), Math.abs(z)) < HALF - 16 ? FLOOR - 3 : h - 0.08);
+      const n = Math.sin(x * 0.03) * Math.cos(z * 0.027) * 0.5 + 0.5;
+      c.copy(near).lerp(t.copy(mid).lerp(deep, n), smooth(Math.hypot(x, z), 150, 330)).lerp(high, Math.min(1, h / 50));
+      fc.setXYZ(i, c.r, c.g, c.b);
+    }
+    fp.needsUpdate = fc.needsUpdate = true;
+    this.hills.geometry.computeVertexNormals();
+  }
+
+  /** True where there is no ground, only a long way down. */
+  isVoid(x: number, z: number) { return this.height(x, z) < NOTHING; }
+  /** How deep the lava stands over a point (0 where it is dry, or crusted over with ice). */
+  lavaDepth(x: number, z: number) { return land.now.liquid !== 'lava' || this.frozen(x, z) > 0.5 ? 0 : this.over(x, z); }
+  /** Somewhere to stand: ground, and nothing standing over it. */
+  open(x: number, z: number) { return !this.isVoid(x, z) && this.over(x, z) <= 0 && this.slope(x, z) < 1.1; }
+  /** How steep it is there (metres up per metre along). */
+  slope(x: number, z: number) { return Math.hypot(this.height(x + 1, z) - this.height(x - 1, z), this.height(x, z + 1) - this.height(x, z - 1)) / 2; }
+
   /** Only the tiles inside KEEP are worth drawing, and no hills. */
   crop(on: boolean) {
-    this.hills.visible = !on;
+    this.hills.visible = !on && !land.now.isles;
     const k = KEEP.value;
-    for (const t of this.tiles) t.mesh.visible = !on || Math.hypot(Math.max(0, Math.abs(t.cx - k.x) - (TN * CELL) / 2), Math.max(0, Math.abs(t.cz - k.y) - (TN * CELL) / 2)) < k.z;
+    for (const t of this.tiles) t.mesh.visible = !on ? !t.empty : Math.hypot(Math.max(0, Math.abs(t.cx - k.x) - (TN * CELL) / 2), Math.max(0, Math.abs(t.cz - k.y) - (TN * CELL) / 2)) < k.z;
   }
 
   // ------------------------------------------------------------ ground cover at the start
@@ -296,10 +373,10 @@ export class Terrain {
   isPaved(x: number, z: number) { return this.paving(x, z) > 0.25; }
 
   /** True where a tree or a bush may stand: dry, unpaved ground. */
-  plantable(x: number, z: number, margin = 1.2) { return !this.isPaved(x, z) && shoreDistance(x, z) > margin; }
+  plantable(x: number, z: number, margin = 1.2) { return !this.isPaved(x, z) && !this.isVoid(x, z) && shoreDistance(x, z) > margin && this.slope(x, z) < 1.3; }
 
   private initState() {
-    const pave = this.pave, cover = new Float32Array(STATE * STATE).fill(1);
+    const { meadow, ice } = land.now, pave = this.pave, cover = new Float32Array(STATE * STATE).fill(1);
     for (const r of this.roads) {
       const m = r.w * 0.5 + 0.8;
       this.texels(Math.min(r.ax, r.bx) - m, Math.max(r.ax, r.bx) + m, Math.min(r.az, r.bz) - m, Math.max(r.az, r.bz) + m, (k, x, z) => {
@@ -314,7 +391,8 @@ export class Terrain {
     });
     this.texels(-HALF, HALF, -HALF, HALF, (k, x, z) => {
       const g = Math.min(cover[k], 1 - smooth(pave[k], 0.1, 0.5), smooth(this.height(x, z), WATER_Y + 0.12, WATER_Y + 0.5));
-      this.state[k * 4 + 2] = Math.round(g * 255);
+      this.state[k * 4 + 2] = Math.round(g * meadow(x, z) * 255);
+      if (ice) this.state[k * 4 + 1] = Math.round(ice(x, z) * 255);
     });
   }
 
@@ -323,7 +401,7 @@ export class Terrain {
     const R = 2048, px = R / SIZE, T = R / 2;
     const cv = document.createElement('canvas');
     cv.width = cv.height = R;
-    const g = cv.getContext('2d')!;
+    const g = cv.getContext('2d')!, pal = land.now.paint, rgb = (c: number[], a: number | string) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
     const X = (x: number) => (x + HALF) * px, r = seeded(71);
     // short strokes, like the tops of grass seen from above: one square of turf, laid four times
     const turf = document.createElement('canvas');
@@ -331,19 +409,19 @@ export class Terrain {
     const tg = turf.getContext('2d')!;
     for (let i = 0; i < 52000; i++) {
       const x = r() * T, y = r() * T, l = 2 + r() * 5, a = r() * 6.28;
-      tg.strokeStyle = r() < 0.55 ? `rgba(190,226,96,${0.1 + r() * 0.2})` : `rgba(22,72,26,${0.1 + r() * 0.22})`;
+      tg.strokeStyle = r() < 0.55 ? rgb(pal.stroke[0], 0.1 + r() * 0.2) : rgb(pal.stroke[1], 0.1 + r() * 0.22);
       tg.lineWidth = 0.8 + r();
       tg.beginPath(); tg.moveTo(x, y); tg.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); tg.stroke();
     }
-    g.fillStyle = '#4f9a32';
+    g.fillStyle = pal.base;
     g.fillRect(0, 0, R, R);
     // broad drifts of lighter and deeper green
     for (let i = 0; i < 900; i++) {
       const x = r() * R, y = r() * R, s = 30 + r() * 90;
       const grd = g.createRadialGradient(x, y, 0, x, y, s);
-      const col = ['102,176,52', '58,132,44', '132,186,58', '76,150,40', '48,120,50'][Math.floor(r() * 5)];
-      grd.addColorStop(0, `rgba(${col},${0.2 + r() * 0.22})`);
-      grd.addColorStop(1, `rgba(${col},0)`);
+      const col = pal.drifts[Math.floor(r() * pal.drifts.length)];
+      grd.addColorStop(0, rgb(col, 0.2 + r() * 0.22));
+      grd.addColorStop(1, rgb(col, 0));
       g.fillStyle = grd;
       g.fillRect(x - s, y - s, s * 2, s * 2);
     }
@@ -356,16 +434,17 @@ export class Terrain {
       const x = ((i + 0.5) / M) * SIZE - HALF, z = ((j + 0.5) / M) * SIZE - HALF;
       const s = shoreDistance(x, z), k = (1 - smooth(s, 0.2, 2.4)) * 0.95;
       const o = (j * M + i) * 4, wet = 1 - smooth(s, -1.4, 0.5);
-      img.data[o] = 214 - wet * 110; img.data[o + 1] = 190 - wet * 100; img.data[o + 2] = 132 - wet * 70; img.data[o + 3] = k * 255;
+      for (let q = 0; q < 3; q++) img.data[o + q] = pal.shore[q] * (1 - wet * 0.52); img.data[o + 3] = k * 255;
     }
     sg.putImageData(img, 0, 0);
     g.imageSmoothingEnabled = true;
     g.drawImage(sh, 0, 0, R, R);
+    land.now.daub?.(g, X, px, r);
     // worn earth round the buildings
     for (const k of this.keepouts) {
       const x = X(k.x), y = X(k.z), s = (k.radius + 1.6) * px;
       const grd = g.createRadialGradient(x, y, s * 0.55, x, y, s);
-      grd.addColorStop(0, 'rgba(150,118,74,0.55)'); grd.addColorStop(1, 'rgba(150,118,74,0)');
+      grd.addColorStop(0, rgb(pal.worn, 0.55)); grd.addColorStop(1, rgb(pal.worn, 0));
       g.fillStyle = grd;
       g.beginPath(); g.arc(x, y, s, 0, 6.3); g.fill();
     }
@@ -377,15 +456,15 @@ export class Terrain {
       for (let pass = 0; pass < 2; pass++) for (let i = 0; i <= n; i++) {
         const t = i / n, o = (r() - 0.5) * rd.w * (pass ? 0.75 : 1.05);
         const x = X(rd.ax + (rd.bx - rd.ax) * t - tz * o), y = X(rd.az + (rd.bz - rd.az) * t + tx * o);
-        dab(x, y, (pass ? 0.5 : 0.8) * px * (0.6 + r()), pass ? `rgba(${196 + r() * 26},${160 + r() * 22},${108 + r() * 20},0.5)` : 'rgba(168,130,84,0.5)');
+        dab(x, y, (pass ? 0.5 : 0.8) * px * (0.6 + r()), pass ? rgb(pal.road[1].map((v) => v + r() * 24), 0.5) : rgb(pal.road[0], 0.5));
       }
       for (let i = 0; i < len * 14; i++) {
         const t = r(), o = (r() - 0.5) * rd.w * 0.9;
         const x = X(rd.ax + (rd.bx - rd.ax) * t - tz * o), y = X(rd.az + (rd.bz - rd.az) * t + tx * o);
-        dab(x, y, 0.6 + r() * 1.6, r() < 0.5 ? `rgba(232,214,180,${0.3 + r() * 0.4})` : `rgba(96,72,48,${0.25 + r() * 0.35})`);
+        dab(x, y, 0.6 + r() * 1.6, r() < 0.5 ? rgb(pal.road[2], 0.3 + r() * 0.4) : rgb(pal.road[0].map((v) => v * 0.57), 0.25 + r() * 0.35));
       }
       for (const side of [-0.45, 0.45]) {
-        g.strokeStyle = 'rgba(110,82,52,0.28)'; g.lineWidth = 0.22 * px;
+        g.strokeStyle = rgb(pal.road[0].map((v) => v * 0.65), 0.28); g.lineWidth = 0.22 * px;
         g.beginPath(); g.moveTo(X(rd.ax - tz * side), X(rd.az + tx * side)); g.lineTo(X(rd.bx - tz * side), X(rd.bz + tx * side)); g.stroke();
       }
     }
@@ -393,7 +472,7 @@ export class Terrain {
     for (const p of this.plazas) {
       const cx = X(p.x), cy = X(p.z);
       const grd = g.createRadialGradient(cx, cy, (p.r - 0.6) * px, cx, cy, (p.r + 0.8) * px);
-      grd.addColorStop(0, 'rgba(124,116,104,1)'); grd.addColorStop(1, 'rgba(124,116,104,0)');
+      grd.addColorStop(0, rgb(pal.mortar, 1)); grd.addColorStop(1, rgb(pal.mortar, 0));
       g.fillStyle = grd;
       g.beginPath(); g.arc(cx, cy, (p.r + 0.8) * px, 0, 6.3); g.fill();
       for (let ring = 0.25; ring < p.r + 0.3; ring += 0.42) {
@@ -401,8 +480,8 @@ export class Terrain {
         const off = r() * 6.28;
         for (let i = 0; i < n; i++) {
           const a = off + (i / n) * 6.28;
-          const l = 62 + r() * 22, w = 0.2 * px;
-          g.fillStyle = `hsl(${30 + r() * 14},${8 + r() * 10}%,${l}%)`;
+          const l = pal.cobble[2] + r() * 22, w = 0.2 * px;
+          g.fillStyle = `hsl(${pal.cobble[0] + r() * 14},${pal.cobble[1] + r() * 10}%,${l}%)`;
           g.save(); g.translate(cx + Math.cos(a) * ring * px, cy + Math.sin(a) * ring * px); g.rotate(a);
           g.beginPath(); g.roundRect(-w * 0.8, -w, w * 1.6, w * 2, w * 0.5); g.fill();
           g.restore();
@@ -433,13 +512,16 @@ export class Terrain {
   set waterLevel(y: number) { this.uWater.value = y; }
 
   /** How deep the water stands over a point (0 on dry land). */
-  waterDepth(x: number, z: number) {
-    if (Math.abs(x) > HALF || Math.abs(z) > HALF) return 0;
+  waterDepth(x: number, z: number) { return land.now.liquid === 'water' ? this.over(x, z) : 0; }
+  /** How far below the level of the liquid the ground is. */
+  private over(x: number, z: number) {
+    if (land.now.liquid === 'none' || Math.abs(x) > HALF || Math.abs(z) > HALF) return 0;
     return Math.max(0, this.uWater.value - this.height(x, z));
   }
 
   /** The nearest open water within reach of a point, or null. */
   nearestWater(x: number, z: number, reach: number, out = new THREE.Vector3()): THREE.Vector3 | null {
+    if (land.now.liquid !== 'water') return null;
     if (this.waterDepth(x, z) > 0.15) return out.set(x, this.uWater.value, z);
     for (let rad = 1.5; rad <= reach; rad += 1.5) {
       const n = Math.max(8, Math.round(rad * 2.5));
@@ -536,7 +618,7 @@ export class Terrain {
     // the outermost ring stays put, so the map always meets the hills around it
     const ix = i % N1, iz = (i - ix) / N1;
     if (ix < 2 || iz < 2 || ix > GRID - 2 || iz > GRID - 2) return;
-    this.heights[i] = Math.max(FLOOR, h);
+    if (this.base[i] > NOTHING) this.heights[i] = Math.max(FLOOR, h);
   }
 
   /** Blasts a crater: a bowl with a raised rim, scorched unless told otherwise. */
@@ -690,7 +772,7 @@ export class Terrain {
   }
 
   update(time: number, head: THREE.Vector3) {
-    for (const t of this.tiles) t.mesh.geometry = Math.hypot(t.cx - head.x, t.cz - head.z) < 62 ? t.fine : t.coarse;
+    for (const t of this.tiles) t.mesh.geometry = Math.hypot(t.cx - head.x, t.cz - head.z) < 62 || land.now.isles ? t.fine : t.coarse;
     this.uTime.value = time;
     this.flush();
   }

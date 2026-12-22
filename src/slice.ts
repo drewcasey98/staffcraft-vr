@@ -179,7 +179,8 @@ export class Sliceable {
     this.parts.push(this.makePart([]));
   }
 
-  dispose() {
+  dispose(shape = false) {
+    if (shape) this.geo.dispose();
     for (const p of this.parts) {
       this.parent.remove(p.front, p.back);
       (p.front.material as THREE.Material).dispose();

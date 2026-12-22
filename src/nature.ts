@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Stage } from './stage';
 import type { Tree } from './world';
 import { SIZE, WATER_Y } from './terrain';
+import { land } from './realm';
 
 /**
  * The parts of the valley that powers feed on and leave changed.
@@ -87,6 +88,8 @@ export class Nature {
   /** Where water can be had from right now: the nearest of open water, fountain and well within reach. */
   source(reach = 30): Source | null {
     const f = this.stage.feet;
+    // where everything is snow there is water wherever you put your hand
+    if (land.now.snow) return { pos: new THREE.Vector3(f.x + 1.2 * Math.sin(this.stage.terrain.uTime.value), this.stage.ground(f.x, f.z) + 0.1, f.z + 1.2 * Math.cos(this.stage.terrain.uTime.value)), kind: 'open' };
     if (this.srcT <= 0) {
       this.srcT = 0.4;
       this.srcOpen = this.stage.terrain.nearestWater(f.x, f.z, reach);
@@ -117,7 +120,7 @@ export class Nature {
     const s = this.source();
     if (s) { this.drain(s, amount); return s; }
     if (this.reserve >= amount) { this.reserve -= amount; return { pos: this.stage.feet.clone(), kind: 'carried' }; }
-    this.note('No water', 'Go to the lake, the river, the fountain or the well', '#5fd0ff');
+    this.note('No water', land.now.liquid === 'lava' ? 'Wait: it gathers slowly out of the steam' : land.now.isles ? 'Go to the fountain or the well' : 'Go to the lake, the river, the fountain or the well', '#5fd0ff');
     return null;
   }
 
@@ -226,8 +229,8 @@ export class Nature {
     this.burns.clear();
     this.burnt.clear();
     this.torches.length = 0;
-    this.fountain = FOUNTAIN.full;
-    this.well = WELL.full;
+    this.fountain = land.now.fountain ? FOUNTAIN.full : 0;
+    this.well = land.now.fountain ? WELL.full : 0;
     this.drawn = this.surge = this.surgeTo = this.surgeHold = 0;
     this.wind.set(0, 0, 0);
     this.reserve = Math.max(this.reserve, 60);
@@ -243,6 +246,7 @@ export class Nature {
 
     // --- the water table: springs refill what was drawn, floods sink away
     this.drawn = Math.max(0, this.drawn - dt * 0.012);
+    if (land.now.liquid !== 'water') { this.surgeTo = this.drawn = 0; this.reserve = Math.min(this.capacity, this.reserve + dt * 6); }
     if (this.surgeHold > 0) this.surgeHold -= dt; else this.surgeTo = Math.max(0, this.surgeTo - dt * 0.09);
     this.surge += (this.surgeTo - this.surge) * Math.min(1, dt * 0.9);
     const level = WATER_Y - this.drawn + this.surge;

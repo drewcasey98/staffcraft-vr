@@ -24,7 +24,7 @@ const LIGHT = col('#fff0d8').multiplyScalar(1.7), LICHEN = col('#a3b48e');
 const SLATE = col('#6f7684'), STRAW = col('#fff0c0');
 
 /** An ordinary house, each a little different. `tall` ones have a second or third storey. */
-function dwelling(t: Town, x: number, z: number, yaw: number, kind: 'cottage' | 'tall' | 'shop' = 'cottage') {
+export function dwelling(t: Town, x: number, z: number, yaw: number, kind: 'cottage' | 'tall' | 'shop' = 'cottage') {
   const wall = pick([TILE.timber, TILE.timber, TILE.plaster, TILE.plaster, TILE.stone, TILE.brick]);
   const solid = wall === TILE.stone || wall === TILE.brick;
   const tint = solid ? WHITE : pick(WALLS);
@@ -50,7 +50,7 @@ function dwelling(t: Town, x: number, z: number, yaw: number, kind: 'cottage' | 
 interface TowerOpts { tint?: THREE.Color; tile?: number; thick?: number; door?: boolean; windows?: number[]; panel?: number; rowH?: number; y0?: number }
 
 /** Four walls and corner posts, `rows` high, centred at (cx, cz). Returns the height of the top. */
-function shaft(b: Builder, cx: number, cz: number, w: number, d: number, rows: number, o: TowerOpts = {}) {
+export function shaft(b: Builder, cx: number, cz: number, w: number, d: number, rows: number, o: TowerOpts = {}) {
   const hw = w / 2, hd = d / 2, th = o.thick ?? 0.45, rowH = o.rowH ?? ROW, y0 = o.y0 ?? 0, tile = o.tile ?? TILE.stone, tint = o.tint ?? STONE, c = th / 2;
   const side = (L: number, front: boolean) => [
     ...(front && o.door !== false ? [{ at: L / 2, w: 1.3, r0: 0, r1: 1, fill: 'door' as const }] : []),
@@ -67,7 +67,7 @@ function shaft(b: Builder, cx: number, cz: number, w: number, d: number, rows: n
 }
 
 /** Walls on a polygon of `n` sides (towers that read as round). */
-function drum(b: Builder, cx: number, cz: number, n: number, r: number, y0: number, rows: number, tile: number, tint: THREE.Color, o: { door?: boolean; windows?: number; rowH?: number; thick?: number } = {}) {
+export function drum(b: Builder, cx: number, cz: number, n: number, r: number, y0: number, rows: number, tile: number, tint: THREE.Color, o: { door?: boolean; windows?: number; rowH?: number; thick?: number } = {}) {
   for (let i = 0; i < n; i++) {
     const a0 = ((i - 0.5) / n) * Math.PI * 2, a1 = ((i + 0.5) / n) * Math.PI * 2;
     // side 0 faces +z
@@ -81,12 +81,12 @@ function drum(b: Builder, cx: number, cz: number, n: number, r: number, y0: numb
 }
 
 /** Teeth along the top of a wall. */
-function battlements(b: Builder, ax: number, az: number, bx: number, bz: number, y: number, tint = STONE) {
+export function battlements(b: Builder, ax: number, az: number, bx: number, bz: number, y: number, tint = STONE) {
   const L = Math.hypot(bx - ax, bz - az), n = Math.max(2, Math.round(L / 1.9)), rot = turnY(Math.atan2(-(bz - az), bx - ax));
   for (let i = 0; i < n; i++) { const k = (i + 0.5) / n; b.box(ax + (bx - ax) * k, y + 0.4, az + (bz - az) * k, 0.95, 0.8, 0.5, TILE.stone, { rot, tint: vary(tint) }); }
 }
 
-function flag(b: Builder, x: number, y: number, z: number, tint: THREE.Color, h = 3) {
+export function flag(b: Builder, x: number, y: number, z: number, tint: THREE.Color, h = 3) {
   b.box(x, y + h / 2, z, 0.12, h, 0.12, TILE.beam, { density: 0.7 });
   b.box(x + 0.66, y + h - 0.45, z, 1.2, 0.75, 0.05, TILE.cloth, { tint, density: 0.3 });
 }
@@ -405,19 +405,19 @@ function farms(t: Town) {
 // ---------------------------------------------------------------- west: over the river
 
 /** A humped bridge from x0 to x1. */
-function bridge(t: Town, x0: number, x1: number, z: number, w: number, stone: boolean, yaw = 0) {
+export function bridge(t: Town, x0: number, x1: number, z: number, w: number, stone: boolean, yaw = 0, pale = PALE, dark = STONE) {
   const b = new Builder(t.ph, (x0 + x1) / 2, z, yaw, t.keepouts), L = x1 - x0, n = 7, s = L / n, tile = stone ? TILE.stone : TILE.planks;
   for (let i = 0; i < n; i++) {
     const k = i - 3, x = k * s, top = 0.7 - k * k * 0.055, thick = Math.abs(k) === 3 ? top + 0.3 : 0.34;
-    b.box(x, top - thick / 2, 0, s - 0.01, thick, w, tile, { tint: vary(stone ? PALE : WHITE) });
-    if (Math.abs(k) < 3) for (const e of [-1, 1]) b.box(x, (top - 0.34 - 2.8) / 2, e * (w / 2 - 0.45), stone ? 0.9 : 0.3, top - 0.34 + 2.8, stone ? 0.8 : 0.3, stone ? TILE.stone : TILE.beam, { tint: vary(STONE) });
+    b.box(x, top - thick / 2, 0, s - 0.01, thick, w, tile, { tint: vary(stone ? pale : WHITE) });
+    if (Math.abs(k) < 3) for (const e of [-1, 1]) b.box(x, (top - 0.34 - 2.8) / 2, e * (w / 2 - 0.45), stone ? 0.9 : 0.3, top - 0.34 + 2.8, stone ? 0.8 : 0.3, stone ? TILE.stone : TILE.beam, { tint: vary(dark) });
     for (const e of [-1, 1]) {
-      if (stone) b.box(x, top + 0.4, e * (w / 2 - 0.18), s - 0.03, 0.8, 0.34, TILE.stone, { tint: vary(STONE) });
+      if (stone) b.box(x, top + 0.4, e * (w / 2 - 0.18), s - 0.03, 0.8, 0.34, TILE.stone, { tint: vary(dark) });
       else { b.box(x, top + 0.45, e * (w / 2 - 0.1), 0.14, 0.9, 0.14, TILE.beam); b.box(x, top + 0.96, e * (w / 2 - 0.1), s - 0.02, 0.1, 0.16, TILE.planks); }
     }
   }
   if (stone) for (const k of [-1, 1]) for (const e of [-1, 1]) {
-    b.box(k * (L / 2 - 0.3), 0.75, e * (w / 2 - 0.18), 0.6, 1.5, 0.6, TILE.stone, { tint: PALE });
+    b.box(k * (L / 2 - 0.3), 0.75, e * (w / 2 - 0.18), 0.6, 1.5, 0.6, TILE.stone, { tint: pale });
     b.box(k * (L / 2 - 0.3), 1.7, e * (w / 2 - 0.18), 0.32, 0.4, 0.32, TILE.glow, { tint: col('#ffc060'), glow: 1.5 });
   }
   t.building('bridge', b, 2);

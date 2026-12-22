@@ -49,6 +49,14 @@ Every wave of Save the Village you beat pays the town's health into a purse that
 
 Your own magic does not damage walls, towers or the spire.
 
+### Maps
+The Map card on the menu takes you somewhere else (`src/realms.ts`). Free Play, The Elements, Golem Siege and most bosses and rivals are played on the map you picked. Story, Save the Village, Trials and the Lake Serpent belong to Emberfall and take you there.
+
+- **Emberfall**: the village in the valley.
+- **The Cinder Peak**: a forge town under a volcano. Lava burns you and them, and throws you back out; freeze it to cross. Now and then the mountain throws stones: keep out of the circles.
+- **The Frostgate Pass**: snow is water wherever you stand. Avalanches roll down one wall of the pass and flatten whatever is in the way.
+- **The Skyward Isles**: columns of rising air lift you for free. Knock golems over the edge. If you fall, the wind sets you back down.
+
 ### Weather
 
 Touch the weather on the menu to change it, or leave it always changing. It is not only for show (`src/weather.ts`):
@@ -231,6 +239,9 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/village.ts` | The map of roads, and the old town: cottages, inn, chapel, barn, smithy, windmill, watchtower, gate and walls |
 | `src/town.ts` | The districts: castle, guild quarter, arena, aqueduct, south road, harbour, farms, west bank, observatory, standing stones |
 | `src/build.ts` | Building tools: walls, roofs, towers, houses, props, turning sails and wheels |
+| `src/realm.ts`, `src/realms.ts` | What a map is made of, and the four maps: land, colours, buildings, who is fought where |
+| `src/scenery.ts` | Lava streams, the undersides of islands, the sea of cloud, waterfalls, rising air |
+| `src/wilds.ts` | What the land does to you: lava, eruptions, avalanches, updrafts, falling off |
 | `src/terrain.ts` | Height-field ground, roads, grass, craters and scorch marks |
 | `src/world.ts` | Sky, lighting, mountains, clouds, trees |
 | `src/slice.ts` | Cutting scenery with clipping planes, and the Cleave wedge |

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { GRID, SIZE, type Terrain, KEEP, LEFT_OUT } from './terrain';
+import { land } from './realm';
+import { LAVA } from './scenery';
 
 /**
  * What grows on the land and what lies in its hollows: the meadow (grass and
@@ -43,18 +45,21 @@ const PLACE = /* glsl */ `
   if (bl > 0.34) bend *= 0.34 / bl;
 `;
 
+/** The colour of the grass on the map being played. */
+const TURF = { value: new THREE.Vector4(1, 1, 1, 0) };
+
 function fieldMaterial(key: string, terrain: Terrain, uHead: { value: THREE.Vector2 }, uWind: { value: THREE.Vector3 }, body: string, colour: string): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   mat.customProgramCacheKey = () => key; // two materials with the same hook would otherwise share one program
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       uHeight: { value: terrain.heightTex }, uState: { value: terrain.stateTex }, uDetail: { value: terrain.detailTex },
-      uTime: terrain.uTime, uWater: terrain.uWater, uRipples: { value: terrain.ripples }, uHead, uWind, uKeep: KEEP,
+      uTime: terrain.uTime, uWater: terrain.uWater, uRipples: { value: terrain.ripples }, uHead, uWind, uKeep: KEEP, uGrass: TURF,
     });
     shader.vertexShader = /* glsl */ `
       attribute vec4 aBase; // x, z inside the carpet, size, a random number
       uniform sampler2D uHeight; uniform sampler2D uState; uniform sampler2D uDetail;
-      uniform float uTime; uniform float uWater; uniform vec4 uRipples[4]; uniform vec2 uHead; uniform vec3 uWind; uniform vec4 uKeep;
+      uniform float uTime; uniform float uWater; uniform vec4 uRipples[4]; uniform vec2 uHead; uniform vec3 uWind; uniform vec4 uKeep; uniform vec4 uGrass;
     ` + shader.vertexShader
       // lit like the ground it stands on, so a meadow reads as one soft surface
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
@@ -110,6 +115,7 @@ export class Meadow {
       // meadows run from fresh yellow-green to deep green in drifts; frost whitens the tips, fire blackens
       float patch2 = texture2D(uDetail, w * 0.0063 + 0.37).g;
       vColor.rgb *= mix(vec3(0.62, 0.9, 0.74), vec3(1.2, 1.07, 0.56), patch_) * mix(vec3(0.8, 0.92, 0.95), vec3(1.1, 1.06, 0.9), smoothstep(0.3, 0.7, patch2));
+      vColor.rgb = mix(vColor.rgb, vec3(dot(vColor.rgb, vec3(0.4, 0.5, 0.1))), uGrass.w) * uGrass.rgb;
       vColor.rgb = mix(vColor.rgb, vec3(0.9, 0.97, 1.0), st.g * (0.35 + 0.65 * up));
       vColor.rgb = mix(vColor.rgb, vec3(0.03, 0.025, 0.02), min(1.0, st.r * 1.6));
     `);
@@ -176,6 +182,8 @@ export class Meadow {
   }
 
   set visible(v: boolean) { this.grass.visible = this.flowers.visible = v; }
+  /** The grass of the map being played, and flowers only where it is green. */
+  lay() { TURF.value.set(...land.now.paint.grass, land.now.snow ? 0.85 : land.now.liquid === 'lava' ? 0.6 : 0); this.flowers.visible = land.now.liquid === 'water' || land.now.isles; }
 
   update(head: THREE.Vector3, dt: number) {
     this.uHead.value.set(head.x, head.z);
@@ -201,7 +209,7 @@ export class Water {
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
         uHeight: { value: terrain.heightTex }, uState: { value: terrain.stateTex }, uDetail: { value: terrain.detailTex },
         uTime: terrain.uTime, uLevel: terrain.uWater, uSun: { value: sunDir },
-        uSky: { value: new THREE.Color('#9cc8f2') }, uLight: { value: 1 }, uKeep: KEEP,
+        uSky: { value: new THREE.Color('#9cc8f2') }, uLight: { value: 1 }, uKeep: KEEP, uLava: { value: 0 },
       },
       vertexShader: /* glsl */ `
         #include <fog_pars_vertex>
@@ -217,14 +225,22 @@ export class Water {
       fragmentShader: /* glsl */ `
         #include <fog_pars_fragment>
         uniform sampler2D uHeight; uniform sampler2D uState; uniform sampler2D uDetail;
-        uniform float uTime; uniform float uLevel; uniform vec3 uSun; uniform vec3 uSky; uniform float uLight; uniform vec4 uKeep;
-        varying vec3 vWorld;
+        uniform float uTime; uniform float uLevel; uniform vec3 uSun; uniform vec3 uSky; uniform float uLight; uniform vec4 uKeep; uniform float uLava;
+        varying vec3 vWorld; ${LAVA}
         void main() {
           vec2 xz = vWorld.xz;
           if ${LEFT_OUT('xz')} discard;
           float h = texture2D(uHeight, ((xz + ${(SIZE / 2).toFixed(1)}) / ${CELL.toFixed(4)} + 0.5) / ${N1.toFixed(1)}).r;
           float depth = uLevel - h;
           if (depth < -0.02) discard;
+          if (uLava > 0.5) {
+            float iced = smoothstep(0.25, 0.6, texture2D(uState, xz / ${SIZE.toFixed(1)} + 0.5).g);
+            vec3 hot = lavaLook(uDetail, xz, vec2(-1.0, 0.25), uTime);
+            hot = mix(hot, vec3(0.1, 0.03, 0.03), smoothstep(0.35, 0.0, depth) * 0.7);
+            // frozen over it is black glass
+            hot = mix(hot, vec3(0.05, 0.05, 0.075) + 0.12 * texture2D(uDetail, xz * 0.4).r + vec3(0.5, 0.12, 0.02) * smoothstep(0.03, 0.0, abs(texture2D(uDetail, xz * 0.09).g - 0.5)), iced);
+            gl_FragColor = vec4(hot, 1.0);
+          } else {
           vec2 flow = vec2(0.012, 0.03) * uTime;
           float n1 = texture2D(uDetail, xz * 0.09 + flow).g;
           float n2 = texture2D(uDetail, xz * 0.21 - flow * 1.7 + 0.5).g;
@@ -245,6 +261,7 @@ export class Water {
           float alpha = mix(mix(0.62, 0.95, smoothstep(0.0, 1.3, depth)), 0.97, max(ice, clamp(foam, 0.0, 1.0)));
           alpha *= smoothstep(-0.02, 0.03, depth);
           gl_FragColor = vec4(col * uLight, alpha);
+          }
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
           #include <fog_fragment>
@@ -255,6 +272,9 @@ export class Water {
     this.mesh.renderOrder = 2;
     scene.add(this.mesh);
   }
+
+  /** Water, lava, or nothing at all. */
+  lay() { this.mat.uniforms.uLava.value = land.now.liquid === 'lava' ? 1 : 0; this.mesh.visible = land.now.liquid !== 'none'; }
 
   /** Match the water to the daylight (storms and eclipses darken it). */
   setLight(k: number, sky: THREE.Color) {

@@ -23,6 +23,8 @@ export interface MenuActions {
   build(id: string): boolean;
   /** Change the weather. */
   sky(): void;
+  /** Go somewhere else. */
+  map(): void;
   /** Switch the powers used in battles between spells and elements. */
   powers(): void;
   /** Music on, soft or off. */
@@ -30,7 +32,7 @@ export interface MenuActions {
   close(): void;
 }
 /** What the menu shows that the game decides. */
-export interface MenuState { best: Record<string, number>; difficulty: Record<string, number>; powers: string; room: boolean; picks: Partial<Record<MenuChoice, Pick>>; works: { coins: number; rows: { id: string; name: string; color: string; level: number; max: number; note: string; cost: number }[] }; fighting: boolean; sky: { name: string; note: string; color: string }; music: string }
+export interface MenuState { best: Record<string, number>; difficulty: Record<string, number>; powers: string; room: boolean; picks: Partial<Record<MenuChoice, Pick>>; works: { coins: number; rows: { id: string; name: string; color: string; level: number; max: number; note: string; cost: number }[] }; fighting: boolean; map: { name: string; note: string; color: string }; sky: { name: string; note: string; color: string }; music: string }
 /** A row that has something to choose: what is chosen, a line about it, and the best score against it. */
 export interface Pick { chip: string; note: string; color: string; best?: number }
 
@@ -82,7 +84,7 @@ export class UI {
   private page: 'main' | 'help' | 'moves' | 'fight' | 'works' = 'main';
   /** Which column of the controls page to light up. */
   usingHands = false;
-  private state: MenuState = { best: {}, difficulty: {}, powers: 'Spells', room: false, picks: {}, works: { coins: 0, rows: [] }, fighting: false, sky: { name: 'Clear day', note: '', color: '#8fd0ff' }, music: 'on' };
+  private state: MenuState = { best: {}, difficulty: {}, powers: 'Spells', room: false, picks: {}, works: { coins: 0, rows: [] }, fighting: false, map: { name: 'Emberfall', note: '', color: '#ffd98a' }, sky: { name: 'Clear day', note: '', color: '#8fd0ff' }, music: 'on' };
   private banner: THREE.Mesh;
   private bannerCanvas = document.createElement('canvas');
   private bannerTex: THREE.CanvasTexture;
@@ -162,17 +164,16 @@ export class UI {
       b('close', 790, 470, 172, 84, 'Close', '', '#ffffff');
       return;
     }
-    // cards two abreast; the story, which comes first, has the whole width
-    const lines = 1 + Math.ceil(ROWS.length / 2), pitch = 644 / lines, h = pitch - 12;
-    ROWS.forEach((m, i) => {
-      const y = 184 + (i ? 1 + Math.floor((i - 1) / 2) : 0) * pitch, w = i ? 444 : 900, x = i ? 62 + ((i - 1) % 2) * 456 : 62;
+    // cards two abreast: the story and the map it all happens on come first, the weather last
+    const cards = [ROWS[0], null, ...ROWS.slice(1), null], pitch = 644 / Math.ceil(cards.length / 2), w = 444, h = pitch - 12;
+    cards.forEach((m, i) => {
+      const x = 62 + (i % 2) * 456, y = 184 + Math.floor(i / 2) * pitch;
+      if (!m) { b(i === 1 ? 'map' : 'sky', x, y, w, h, '', '-', '#bfe8ff'); return; }
       b(m.id, x, y, w, h, m.name, m.blurb, m.color);
       // battle modes carry their own difficulty switch at the right-hand end
       if (m.id in this.state.difficulty) b(`diff:${m.id}`, x + w - 156, y + 9, 144, 38, '');
-      if (PICKS.includes(m.id)) b(`pick:${m.id}`, x + (i ? 14 : 200), y + (i ? 48 : 9), i ? 250 : 500, 38, '');
+      if (PICKS.includes(m.id)) b(`pick:${m.id}`, x + 14, y + 48, i ? 250 : 416, 38, '');
     });
-    // and one card for the place itself
-    { const i = ROWS.length, y = 184 + (1 + Math.floor((i - 1) / 2)) * pitch, x = 62 + ((i - 1) % 2) * 456; b('sky', x, y, i % 2 ? 900 : 444, h, 'Weather', '-', '#bfe8ff'); }
     const small: [string, string, string][] = [['help', 'How to play', '#ffe07a'], ['powers', '', '#bfe8ff'], ['dragon', 'Dragon', '#c8b8ff'], ['rebuild', 'Rebuild', '#bfe8ff'], ['turn', '', '#bfe8ff'], ['music', '', '#bfe8ff'], ['close', 'Close', '#ffffff']];
     small.forEach(([id, title, color], i) => b(id, 62 + i * 129.5, 840, 123, 84, title, '', color));
   }
@@ -191,7 +192,7 @@ export class UI {
     g.fillText('STAFFCRAFT', W / 2, 90);
     g.fillStyle = '#b8bccc';
     g.font = 'italic 28px Georgia, serif';
-    g.fillText(this.page === 'help' ? 'How to play' : this.page === 'moves' ? 'Use your whole body' : this.page === 'fight' ? 'How to win' : this.page === 'works' ? 'What the town can build' : this.state.room ? 'Your own room' : 'The valley of Emberfall', W / 2, 152);
+    g.fillText(this.page === 'help' ? 'How to play' : this.page === 'moves' ? 'Use your whole body' : this.page === 'fight' ? 'How to win' : this.page === 'works' ? 'What the town can build' : this.state.room ? 'Your own room' : this.state.map.name, W / 2, 152);
     if (this.page === 'help') this.paintHelp(g);
     if (this.page === 'works') this.paintWorks(g);
     if (this.page === 'moves') this.paintRows(g, MOVES, 58);
@@ -236,12 +237,12 @@ export class UI {
       g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 20); g.fill();
       g.strokeStyle = b.color; g.lineWidth = on ? 6 : 2.5; g.stroke();
       const title = b.id === 'turn' ? `Turning: ${this.snap ? 'snap' : 'smooth'}` : b.id === 'powers' ? `Powers: ${this.state.powers}` : b.id === 'music' ? `Music: ${this.state.music}` : b.title;
-      const sky = this.state.sky, sub = b.id === 'sky' ? sky.note : pick?.note ?? b.sub;
+      const sky = b.id === 'map' ? this.state.map : this.state.sky, place = b.id === 'sky' || b.id === 'map', sub = place ? sky.note : pick?.note ?? b.sub;
       if (sub) {
         const wide = b.w > 500;
         g.textAlign = 'left';
-        g.fillStyle = b.id === 'sky' ? sky.color : b.color; g.font = `bold ${wide ? 38 : 31}px system-ui, sans-serif`;
-        g.fillText(b.id === 'sky' ? `Weather: ${sky.name}  ›` : title, b.x + 18, b.y + 29, b.id === 'sky' ? b.w - 36 : wide ? 180 : 270);
+        g.fillStyle = place ? sky.color : b.color; g.font = `bold ${wide ? 38 : 31}px system-ui, sans-serif`;
+        g.fillText(place ? `${b.id === 'sky' ? 'Weather' : 'Map'}: ${sky.name}  ›` : title, b.x + 18, b.y + 29, place ? b.w - 36 : wide ? 180 : 270);
         g.fillStyle = '#d0d4e0'; g.font = `${wide ? 24 : 20}px system-ui, sans-serif`;
         const best = pick ? pick.best : this.state.best[b.id === 'defend' ? 'town' : b.id];
         if (wide || pick) g.fillText(sub, b.x + 18, b.y + b.h - (wide ? 24 : 15), b.w - 36);
@@ -430,6 +431,7 @@ export class UI {
     else if (id === 'turn') { this.snap = this.actions.toggleTurn(); this.paint(); }
     else if (id === 'powers') this.actions.powers();
     else if (id === 'sky') this.actions.sky();
+    else if (id === 'map') this.actions.map();
     else if (id === 'dragon') this.actions.dragon();
     else if (id.startsWith('pick:')) this.actions.pick(id.slice(5) as MenuChoice);
     else if (id === 'music') this.actions.music();

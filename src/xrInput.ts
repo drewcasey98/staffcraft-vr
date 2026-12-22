@@ -556,7 +556,7 @@ export class XRInput {
     geo.setDrawRange(0, n);
     geo.attributes.position.needsUpdate = true;
     this.arc.visible = true;
-    const ok = !!hit && Math.hypot(hit.x, hit.z) < PLAY_RADIUS - 1;
+    const ok = !!hit && Math.hypot(hit.x, hit.z) < PLAY_RADIUS - 1 && hit.y > -20;
     (this.arc.material as THREE.LineBasicMaterial).color.set(ok ? '#bfe8ff' : '#ff7070');
     this.teleportTarget = ok ? hit : null;
     this.marker.visible = ok;

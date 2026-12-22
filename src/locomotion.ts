@@ -110,6 +110,18 @@ export class Locomotion {
   onSlam: (drop: number) => void = () => {};
   private slamFrom: number | null = null;
 
+  /** Thrown into the air at this speed (m/s), whatever the player was doing; or knocked sideways as well. */
+  hop(up: number) { this.shove(0, up, 0); }
+  shove(x: number, up: number, z: number) {
+    if (!this.enabled) return;
+    this.dash = null; this.ferry = null; this.flying = this.grounded = false;
+    this.vy = Math.max(this.vy, up); this.vel.x += x; this.vel.z += z;
+    this.floorY += 0.05;
+  }
+  /** Height of the feet, and which way the rig is turned. */
+  get level() { return this.floorY; }
+  get facing() { return this.player.rotation.y; }
+
   /** Lose some of the speed (having just gone through a wall). */
   brake(k: number) { this.vel.multiplyScalar(k); }
 

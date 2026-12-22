@@ -121,7 +121,8 @@ export class Stage {
   ground(x: number, z: number) {
     const p = this.platform;
     if (p && (x - p.x) ** 2 + (z - p.z) ** 2 < p.r * p.r) return p.y;
-    return this.terrain.height(x, z);
+    // over the edge of an island, as far as anyone standing on it is concerned, the ground goes on
+    return Math.max(-6, this.terrain.height(x, z));
   }
 
   /** Rumble the controller, weaker the further away the event is. */

@@ -199,6 +199,16 @@ class Pool {
 
   private touch(i: number) { if (i < this.lo) this.lo = i; if (i > this.hi) this.hi = i; }
 
+  dispose() {
+    const g = this.mesh.geometry;
+    this.mesh.removeFromParent();
+    // the box itself is shared with every other pool
+    for (const name of ['position', 'normal', 'uv']) g.deleteAttribute(name);
+    g.setIndex(null);
+    g.dispose();
+    this.mesh.dispose();
+  }
+
   /** Sends changed instance data to the GPU. */
   flush() {
     if (this.hi >= 0) {
@@ -282,9 +292,9 @@ export class Physics {
     this.groundBody = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     const H = LAND / 2;
     for (const [x, z, hx, hz] of [[0, H + 150, H + 300, 150], [0, -H - 150, H + 300, 150], [H + 150, 0, 150, H], [-H - 150, 0, 150, H]]) {
-      this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(x, -0.5, z).setFriction(0.9), this.groundBody);
+      this.apron.push(this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(x, -0.5, z).setFriction(0.9), this.groundBody));
     }
-    this.world.createCollider(RAPIER.ColliderDesc.cuboid(H + 300, 0.5, H + 300).setTranslation(0, -8.2, 0).setFriction(0.9), this.groundBody);
+    this.pan = this.world.createCollider(RAPIER.ColliderDesc.cuboid(H + 300, 0.5, H + 300).setTranslation(0, -8.2, 0).setFriction(0.9), this.groundBody);
 
     const box = new THREE.BoxGeometry(1, 1, 1), material = pieceMaterial(atlas);
     this.makePool = (cap, sphere) => { const pool = new Pool(scene, box, material, cap, sphere); this.pools.push(pool); return pool; };
@@ -326,12 +336,39 @@ export class Physics {
     this.treeColliders.delete(t);
   }
 
+  /** Clears every tree out of the simulation. */
+  fell() { for (const t of [...this.treeColliders.keys()]) this.removeTree(t); }
+
   // ---------------------------------------------------------------- making and removing pieces
 
-  newStructure() { return this.nextStructure++; }
+  newStructure() { if (this.lift) this.raised.set(this.nextStructure, this.lift); return this.nextStructure++; }
+
+  /** The flat land outside the map, and the floor under it all. Over floating islands both are far below. */
+  private apron: RAPIER.Collider[] = [];
+  private pan!: RAPIER.Collider;
+  sink(on: boolean) {
+    for (const c of this.apron) { const p = c.translation(); c.setTranslationWrtParent({ x: p.x, y: on ? -62 : -0.5, z: p.z }); }
+    this.pan.setTranslationWrtParent({ x: 0, y: on ? -63 : -8.2, z: 0 });
+  }
+
+  /** Height of the ground that what is being built stands on. */
+  lift = 0;
+  private raised = new Map<number, number>();
 
   /** From here on permanent pieces belong to the village... */
-  startVillage() { this.waiting = []; }
+  startVillage() { this.waiting = []; this.lift = 0; }
+
+  /** Takes the whole village away for good, to make room for another. */
+  raze() {
+    this.restore();
+    for (const p of this.pieces) { this.dropBody(p); p.gone = true; this.live.delete(p); this.loose.delete(p); }
+    this.pieces.length = 0;
+    this.byStructure.clear(); this.raised.clear(); this.buckets.clear(); this.sturdy.clear();
+    this.queue.length = 0; this.seen.clear();
+    this.guarded = -1;
+    for (const pool of this.pools) if (pool.sphere) pool.dispose();
+    this.pools = this.pools.filter((pool) => !pool.sphere);
+  }
 
   /** ...until here, when they are shared out between the blocks of the map that will draw them. */
   finishVillage() {
@@ -631,7 +668,7 @@ export class Physics {
       for (let i = 0; i < list.length; i++) {
         const A = list[i], a = bb[i];
         if (A.kind !== 'fixed') continue;
-        A.grounded = a.y0 < this.floorY + 0.12;
+        A.grounded = a.y0 < this.floorY + (this.raised.get(id) ?? 0) + 0.12;
         if (A.grounded) continue;
         for (let j = 0; j < list.length; j++) {
           if (i === j) continue;

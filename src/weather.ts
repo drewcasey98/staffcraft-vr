@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Stage } from './stage';
 import type { Piece } from './pieces';
+import { land } from './realm';
 
 /**
  * The hour and the weather. Both change what powers do: rain puts fires out
@@ -35,7 +36,7 @@ export class Weather {
   private wet = 0;
   private night = 0;
   private mesh: THREE.Mesh;
-  private u = { uTime: { value: 0 }, uAt: { value: new THREE.Vector3() }, uSlant: { value: new THREE.Vector2() }, uAmount: { value: 0 }, uCover: { value: 0 }, uLight: { value: 1 } };
+  private u = { uTime: { value: 0 }, uAt: { value: new THREE.Vector3() }, uSlant: { value: new THREE.Vector2() }, uAmount: { value: 0 }, uCover: { value: 0 }, uLight: { value: 1 }, uFlake: { value: 0 }, uTint: { value: new THREE.Color('#b8ccdf') } };
   private strikeT = 4;
   private answerT = 0;
   private soakT = 0;
@@ -61,24 +62,25 @@ export class Weather {
     this.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: this.u,
       vertexShader: /* glsl */ `
-        attribute vec4 seed; uniform float uTime; uniform vec3 uAt; uniform vec2 uSlant; uniform float uAmount; uniform float uCover;
+        attribute vec4 seed; uniform float uTime; uniform vec3 uAt; uniform vec2 uSlant; uniform float uAmount; uniform float uCover; uniform float uFlake;
         varying float vA;
         void main() {
-          float speed = 11.0 + seed.w * 5.0;
+          float speed = mix(11.0 + seed.w * 5.0, 1.1 + seed.w * 0.9, uFlake);
           vec3 p = vec3(seed.x * ${BOX.toFixed(1)}, seed.y * ${TALL.toFixed(1)} - uTime * speed, seed.z * ${BOX.toFixed(1)});
-          p.xz += uSlant * uTime * speed;
+          p.xz += uSlant * uTime * speed * (1.0 + uFlake * 3.0) + uFlake * 0.5 * vec2(sin(uTime * 0.9 + seed.x * 40.0), cos(uTime * 0.7 + seed.z * 40.0));
           vec3 size = vec3(${BOX.toFixed(1)}, ${TALL.toFixed(1)}, ${BOX.toFixed(1)});
           p = mod(p - uAt + size * 0.5, size) - size * 0.5 + uAt;
           vec3 fall = normalize(vec3(uSlant.x, -1.0, uSlant.y));
           vec3 side = normalize(cross(fall, p - cameraPosition));
           float away = length(p.xz - uAt.xz);
-          vA = step(seed.w, uAmount) * smoothstep(0.5, 2.0, away) * (1.0 - smoothstep(8.0, 11.0, away)) * smoothstep(uCover - 0.5, uCover + 0.5, away + 0.01) * (1.0 - position.y * 0.8);
-          p += side * position.x * (0.0035 + away * 0.0009) - fall * position.y * (0.38 + seed.w * 0.25);
+          vA = step(seed.w, uAmount) * smoothstep(0.5, 2.0, away) * (1.0 - smoothstep(8.0, 11.0, away)) * smoothstep(uCover - 0.5, uCover + 0.5, away + 0.01) * (1.0 - position.y * 0.8 * (1.0 - uFlake));
+          float fat = 0.009 + seed.x * 0.012 + away * 0.001;
+          p += uFlake > 0.5 ? side * position.x * fat + vec3(0.0, 1.0, 0.0) * (position.y * 2.0 - 1.0) * fat : side * position.x * (0.0035 + away * 0.0009) - fall * position.y * (0.38 + seed.w * 0.25);
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
       fragmentShader: /* glsl */ `
-        uniform float uLight; varying float vA;
-        void main() { if (vA < 0.01) discard; gl_FragColor = vec4(vec3(0.72, 0.8, 0.9) * uLight, vA * 0.42); }`,
+        uniform float uLight; uniform float uFlake; uniform vec3 uTint; varying float vA;
+        void main() { if (vA < 0.01) discard; gl_FragColor = vec4(uTint * uLight, vA * mix(0.42, 0.85, uFlake)); }`,
     }));
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 6;
@@ -88,13 +90,22 @@ export class Weather {
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, uniforms: { uK: { value: 0 } },
       vertexShader: 'varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position, 1.0); }',
       fragmentShader: 'uniform float uK; varying vec2 vP; void main() { float d = max(0.0, 1.0 - length(vP)); gl_FragColor = vec4(vec3(1.0, 0.56, 0.2) * d * d * 1.3 * uK, 1.0); }',
-    }), Math.max(1, lamps.length));
+    }), 160);
+    this.pools.count = Math.min(160, lamps.length);
     this.pools.frustumCulled = false;
     this.pools.visible = false;
     stage.scene.add(this.mesh, this.pools);
   }
 
   get rain() { return this.wet; }
+
+  /** A new map, with lamps of its own. */
+  lay(lamps: Piece[]) {
+    this.lamps = lamps;
+    this.pools.count = Math.min(160, lamps.length);
+    this.nearLamp = null; this.poolT = 0;
+    this.set(this.kind, true);
+  }
 
   /** The next choice on the menu. */
   cycle() { this.pick = (this.pick + 1) % SKIES.length; this.turn = 0; this.choose(); }
@@ -200,22 +211,26 @@ export class Weather {
 
     // --- rain
     this.u.uTime.value = (this.u.uTime.value + realDt * (stage.frozen ? 0 : 1)) % 3600;
-    this.mesh.visible = this.wet > 0;
+    // snow and ash come down slowly, and always a little of it; rain in the pass is more snow
+    const flake = this.indoors ? null : land.now.fall, amount = flake === 'snow' ? 0.3 + this.wet * 0.7 : flake ? 0.16 + this.wet * 0.2 : this.wet;
+    this.mesh.visible = amount > 0;
+    this.u.uFlake.value = flake ? 1 : 0;
+    this.u.uTint.value.set(flake === 'snow' ? '#ffffff' : flake ? '#7a6864' : '#d8e6f2');
     fx.sfx.bed(this.wet * 0.5, Math.min(1, WIND[kind] / 6) * (0.7 + 0.3 * Math.sin(this.u.uTime.value * 0.7)) * 0.4);
-    if (this.wet > 0) {
+    if (amount > 0) {
       this.u.uAt.value.copy(head);
-      this.u.uAmount.value = this.wet;
+      this.u.uAmount.value = amount;
       this.u.uSlant.value.set(nature.breeze.x * 0.05, nature.breeze.z * 0.05);
       this.u.uLight.value = stage.world.daylight;
       if ((this.coverT -= realDt) <= 0) { this.coverT = 0.3; this.u.uCover.value = stage.physics.raycast(this.v.copy(head).setY(head.y + 0.3), new THREE.Vector3(0, 1, 0), 14) ? 2.6 : 0; }
-      if (Math.random() < realDt * 40 * this.wet) {
+      if (!flake && Math.random() < realDt * 40 * this.wet) {
         const a = Math.random() * 6.283, r = 1.5 + Math.random() * 8;
         this.v.set(head.x + Math.cos(a) * r, 0, head.z + Math.sin(a) * r);
         this.v.y = Math.max(stage.ground(this.v.x, this.v.z), stage.terrain.waterDepth(this.v.x, this.v.z) > 0 ? stage.terrain.waterLevel : -99) + 0.05;
         fx.smoke.emit(this.v, new THREE.Vector3(0, 0.7, 0), this.c.set('#dfeaf4'), 0.22, { size: 0.09, grow: 1.6, alpha: 0.3, drag: 1 });
       }
       // everyone out in it is soaked
-      if ((this.soakT -= dt) <= 0) { this.soakT = 2; for (const t of stage.targets) if (t.alive) t.soak?.(3); }
+      if (this.wet > 0 && (this.soakT -= dt) <= 0) { this.soakT = 2; for (const t of stage.targets) if (t.alive) t.soak?.(3); }
     }
 
     // --- the storm's own lightning

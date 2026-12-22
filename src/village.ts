@@ -3,7 +3,7 @@ import type { Physics } from './pieces';
 import { TILE } from './atlas';
 import type { Keepout, Plaza, Road } from './terrain';
 import { buildDistricts } from './town';
-import { Builder, col, gate, house, Props, ROW, THICK, vary, windmill, Y_AXIS, type Building, type HouseOpts, type Opening, type Spinner, type Town } from './build';
+import { Builder, reseed, col, gate, house, Props, ROW, THICK, vary, windmill, Y_AXIS, type Building, type HouseOpts, type Opening, type Spinner, type Town } from './build';
 
 /**
  * The village of Emberfall, built piece by piece. Everything here is a physics
@@ -51,16 +51,55 @@ export interface Village {
   restore(): void;
 }
 
-export function buildVillage(ph: Physics): Village {
+/** Builds a village: `plan` puts everything where it goes, with these tools. */
+export function raise(ph: Physics, plan: (town: Town) => void): Village {
   const keepouts: Keepout[] = [];
   const props = new Props(ph, keepouts);
   const buildings: Building[] = [];
   const spinners: Spinner[] = [];
-  const town: Town = {
+  reseed();
+  ph.startVillage();
+  plan({
     ph, keepouts, props, spinners,
     building: (name, b, height) => { buildings.push({ name, x: b.x, z: b.z, height, structure: b.structure }); },
+  });
+  ph.finishVillage();
+  return {
+    keepouts,
+    buildings, lamps: props.lamps,
+    update: (dt) => { for (const s of spinners) s.update(dt); },
+    restore: () => { for (const s of spinners) s.restore(); },
   };
-  ph.startVillage();
+}
+
+/** The fountain in the middle and the well beside it. The water in both is real. */
+export function waters({ ph, keepouts }: Town) {
+  {
+    const b = new Builder(ph, 0, 0, Math.PI / 8, keepouts).clear(2.8);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      b.box(Math.cos(a) * 2.1, 0.3, Math.sin(a) * 2.1, 1.74, 0.6, 0.5, TILE.marble, { rot: new THREE.Quaternion().setFromAxisAngle(Y_AXIS, -a + Math.PI / 2), density: 2.4 });
+    }
+    b.box(0, 0.03, 0, 3.4, 0.06, 3.4, TILE.cobble); // the basin floor: the water in it is real, and can be drawn off
+    b.box(0, 0.75, 0, 1.2, 1.02, 1.2, TILE.marble, { density: 2.4 });
+    b.box(0, 1.7, 0, 0.8, 0.88, 0.8, TILE.marble, { density: 2.4 });
+    b.box(0, 2.34, 0, 1.1, 0.4, 1.1, TILE.marble, { density: 2.4 });
+    b.box(0, 3.2, 0, 0.5, 1.3, 0.5, TILE.ice, { tint: col('#8fe8ff'), glow: 1.5, rot: new THREE.Quaternion().setFromAxisAngle(Y_AXIS, 0.6) });
+  }
+  {
+    const b = new Builder(ph, 6.2, -3.6, 0.5, keepouts).clear(1.6);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      b.box(Math.cos(a) * 0.8, 0.4, Math.sin(a) * 0.8, 0.9, 0.8, 0.3, TILE.cobble, { rot: new THREE.Quaternion().setFromAxisAngle(Y_AXIS, -a + Math.PI / 2) });
+    }
+    for (const s of [-1, 1]) b.box(s * 1.15, 1.2, 0, 0.14, 2.4, 0.14, TILE.beam);
+    b.box(0, 2.3, 0, 2.5, 0.14, 0.14, TILE.beam);
+    b.roof(2.8, 1.0, 2.37, 0.6, TILE.roof, col('#b85c2c'), 0.25, 0.1);
+  }
+}
+
+export const buildVillage = (ph: Physics) => raise(ph, (town) => {
+  const { keepouts, props } = town;
   const H = Math.PI / 2;
 
   const cream = col('#fff3d6'), white = col('#ffffff'), rose = col('#ffc2b4'), sage = col('#cfeac0'), ochre = col('#ffd98a'), sky = col('#c4def6'), apricot = col('#ffc890');
@@ -180,28 +219,7 @@ export function buildVillage(ph: Physics): Village {
   gate(town, 0, 31, [23, 23], [red, blue]);
 
   // ---- the plaza: fountain, well, market
-  {
-    const b = new Builder(ph, 0, 0, Math.PI / 8, keepouts).clear(2.8);
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      b.box(Math.cos(a) * 2.1, 0.3, Math.sin(a) * 2.1, 1.74, 0.6, 0.5, TILE.marble, { rot: new THREE.Quaternion().setFromAxisAngle(Y_AXIS, -a + H), density: 2.4 });
-    }
-    b.box(0, 0.03, 0, 3.4, 0.06, 3.4, TILE.cobble); // the basin floor: the water in it is real, and can be drawn off
-    b.box(0, 0.75, 0, 1.2, 1.02, 1.2, TILE.marble, { density: 2.4 });
-    b.box(0, 1.7, 0, 0.8, 0.88, 0.8, TILE.marble, { density: 2.4 });
-    b.box(0, 2.34, 0, 1.1, 0.4, 1.1, TILE.marble, { density: 2.4 });
-    b.box(0, 3.2, 0, 0.5, 1.3, 0.5, TILE.ice, { tint: col('#8fe8ff'), glow: 1.5, rot: new THREE.Quaternion().setFromAxisAngle(Y_AXIS, 0.6) });
-  }
-  {
-    const b = new Builder(ph, 6.2, -3.6, 0.5, keepouts).clear(1.6);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      b.box(Math.cos(a) * 0.8, 0.4, Math.sin(a) * 0.8, 0.9, 0.8, 0.3, TILE.cobble, { rot: new THREE.Quaternion().setFromAxisAngle(Y_AXIS, -a + H) });
-    }
-    for (const s of [-1, 1]) b.box(s * 1.15, 1.2, 0, 0.14, 2.4, 0.14, TILE.beam);
-    b.box(0, 2.3, 0, 2.5, 0.14, 0.14, TILE.beam);
-    b.roof(2.8, 1.0, 2.37, 0.6, TILE.roof, rust, 0.25, 0.1);
-  }
+  waters(town);
   props.stall(-5.6, 4.2, 2.2, col('#d8523a'));
   props.stall(5.4, 4.6, -2.3, col('#3f78c8'));
   props.stall(-5.2, -5.0, 0.85, col('#e0b23a'));
@@ -212,12 +230,4 @@ export function buildVillage(ph: Physics): Village {
   props.fence(11, 12.5, 19.5, 12.5); props.fence(-17, 16.5, -11, 16.5);
 
   buildDistricts(town);
-  ph.finishVillage();
-
-  return {
-    keepouts,
-    buildings, lamps: props.lamps,
-    update: (dt) => { for (const s of spinners) s.update(dt); },
-    restore: () => { for (const s of spinners) s.restore(); },
-  };
-}
+});

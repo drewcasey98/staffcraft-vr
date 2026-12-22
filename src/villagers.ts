@@ -69,19 +69,26 @@ export class Villagers {
   /** The buildings that are still in the way. */
   private up: Ward[] = [];
 
-  constructor(private stage: Stage, buildings: Building[], count = NAMES.length) {
-    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), count * PARTS.length);
-    this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.castShadow = true;
-    stage.scene.add(this.mesh);
+  /** Learns which buildings there are. */
+  settle(buildings: Building[]) {
+    this.every = [];
     for (const b of buildings) {
       if (Math.hypot(b.x - HEART.x, b.z - HEART.z) > REACH || b.height < 4 || b.name === 'gate') continue;
-      const box = stage.physics.footprint(b.structure);
+      const box = this.stage.physics.footprint(b.structure);
       if (!box) continue;
       const cx = (box.min.x + box.max.x) / 2, cz = (box.min.y + box.max.y) / 2, toward = Math.atan2(HEART.z - cz, HEART.x - cx);
       // people go in on the side that faces the square
       const door = new THREE.Vector3(cx + Math.cos(toward) * ((box.max.x - box.min.x) / 2 + 0.7), 0, cz + Math.sin(toward) * ((box.max.y - box.min.y) / 2 + 0.7));
       this.every.push({ b, label: `the ${b.name}`, min: box.min, max: box.max, whole: 1, fallen: false, door });
     }
+    this.wards = this.every;
+  }
+
+  constructor(private stage: Stage, buildings: Building[], count = NAMES.length) {
+    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), count * PARTS.length);
+    this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.castShadow = true;
+    stage.scene.add(this.mesh);
+    this.settle(buildings);
     const pick = <T,>(l: T[]) => l[Math.floor(Math.random() * l.length)];
     for (let i = 0; i < count; i++) {
       const child = NAMES[i].startsWith('Little') || NAMES[i] === 'Pim';

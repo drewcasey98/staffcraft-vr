@@ -2,7 +2,11 @@ import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { buildAtlas } from './atlas';
 import { Physics } from './pieces';
-import { buildVillage, ROADS, PLAZAS, SPAWN } from './village';
+import { SPAWN } from './village';
+import { land, type RealmId } from './realm';
+import { realm, REALMS, settle } from './realms';
+import { Scenery } from './scenery';
+import { Wilds } from './wilds';
 import { Terrain } from './terrain';
 import { World } from './world';
 import { Mount } from './mount';
@@ -26,7 +30,7 @@ import './masters';
 import './imps';
 import { Boons } from './boons';
 import { Villagers } from './villagers';
-import { Game, TOWN_HP } from './game';
+import { Game, TOWN_HP, type Mode } from './game';
 import { Music } from './music';
 import { type MenuChoice, UI } from './ui';
 import { Hud } from './hud';
@@ -103,14 +107,22 @@ async function start() {
   const atlas = buildAtlas();
   const physics = new Physics();
   await physics.init(scene, atlas);
-  const village = buildVillage(physics);
-  const terrain = new Terrain(scene, ROADS, PLAZAS, village.keepouts);
+  /** The map picked on the menu. Some kinds of game are only played in Emberfall; free roam is wherever this says. */
+  let map: RealmId = 'emberfall';
+  try { if (!ROOM_PAGE) map = realm(localStorage.getItem('staffcraft.map')).id; } catch { /* private browsing */ }
+  settle(map);
+  physics.sink(land.now.isles);
+  const village = land.now.build(physics);
+  const terrain = new Terrain(scene, village.keepouts);
   terrain.onChange = (tile, heights, cells, size, x, z) => physics.setGround(tile, heights, cells, size, x, z);
   terrain.pushToPhysics();
   const world = new World(scene, village.keepouts, terrain);
   const meadow = new Meadow(scene, terrain, standalone ? 11000 : 34000);
   const water = new Water(scene, terrain, world.sunDir);
   for (const t of world.trees) physics.addTree(t);
+  const scenery = new Scenery(scene, terrain);
+  const dress = () => { scenery.lay(); meadow.lay(); water.lay(); };
+  dress();
 
   const fx = new Fx(scene);
   const stage = new Stage(scene, camera, physics, fx, terrain, world);
@@ -130,7 +142,10 @@ async function start() {
   player.add(boundary.group);
   const room = new Room(stage, player, atlas);
   const table = new Tabletop(stage, player, horde);
-  horde.edge = (p) => (table.on ? table.edge(p) : null);
+  const wilds = new Wilds(stage, horde, locomotion);
+  wilds.onNote = (title, sub, color) => ui.say(title, sub, color, 2.6);
+  wilds.reset();
+  horde.edge = (p) => (table.on ? table.edge(p) : wilds.edge(p));
   table.onNote = (title, sub) => ui.say(title, sub, '#ffd98a', 3.5);
   /** The middle of what there is to see: the player, or the village on the table. */
   const here = () => (table.on ? table.centre : stage.head);
@@ -172,6 +187,7 @@ async function start() {
     nature.restore();
     world.restore();
     for (const t of world.trees) physics.addTree(t);
+    wilds.reset();
     if (table.on) table.trim(); else if (roomMode) clearSite();
     fx.clearMarks();
     fx.sfx.restore();
@@ -196,7 +212,56 @@ async function start() {
         return;
       }
     }
-    locomotion.place(0, 12, player.rotation.y);
+    locomotion.place(land.now.stand[0], land.now.stand[1], player.rotation.y);
+  };
+
+  /** Leaves the map being played for another: everything on this one goes, and the other is laid out in its place. */
+  const travel = (id: RealmId) => {
+    if (land.now.id === id) return;
+    casting.end();
+    spells.reset(); bending.reset();
+    game.works.stand(false);
+    folk.stop();
+    titan.stop(true); mount.reset();
+    physics.raze();
+    physics.fell();
+    village.restore();
+    terrain.restore();
+    settle(id);
+    const next = land.now.build(physics);
+    Object.assign(village, { update: next.update, restore: next.restore, keepouts: next.keepouts, lamps: next.lamps });
+    village.buildings.splice(0, Infinity, ...next.buildings);
+    terrain.lay(next.keepouts);
+    terrain.pushToPhysics();
+    physics.sink(land.now.isles);
+    world.grow(next.keepouts);
+    for (const t of world.trees) physics.addTree(t);
+    dress();
+    nature.restore();
+    folk.settle(village.buildings);
+    weather.lay(village.lamps);
+    wilds.reset();
+    fx.clearMarks();
+    fx.sfx.restore();
+    renderer.shadowMap.needsUpdate = true;
+  };
+  /** Where a kind of game is played: on the map that was picked, unless it needs Emberfall. */
+  const mapFor = (mode: Mode): RealmId => (ROOM_PAGE || roomMode || game.homeOnly(mode, realm(map)) ? 'emberfall' : map);
+  /** Building a map takes a moment, and in a headset a picture that stops is unpleasant: the view goes dark first. */
+  const veil = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 8), new THREE.MeshBasicMaterial({ color: '#05060a', side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
+  veil.renderOrder = 1000; veil.visible = false; veil.frustumCulled = false;
+  camera.add(veil);
+  let journey: { go: () => void; t: number; gone: boolean } | null = null;
+  /** `wait`: seconds before setting off, in which another choice can still be made. */
+  const journeyTo = (go: () => void, wait = 0) => { if (!journey || journey.gone || journey.t < 0) journey = { go, t: -wait, gone: false }; };
+  const onJourney = (dt: number) => {
+    if (!journey) return;
+    journey.t += dt;
+    const k = journey.gone ? 1 - (journey.t - 0.15) / 0.7 : journey.t / 0.25;
+    veil.visible = k > 0;
+    veil.material.opacity = THREE.MathUtils.clamp(k, 0, 1);
+    if (!journey.gone && k > 1.2) { journey.go(); journey.gone = true; journey.t = 0; }
+    else if (journey.gone && k <= 0) { journey = null; veil.visible = false; }
   };
 
   // --- Which powers are equipped. A loadout is either the wizard's spells or the four elements.
@@ -262,7 +327,7 @@ async function start() {
     story: { chip: `${game.story.label}  ${game.story.mission.name}`, note: game.missionNote, color: '#ffd98a' },
     trial: { chip: game.trials.trial.name, note: game.trials.note, color: '#8fe0ff' },
     defend: { chip: `Build: ${game.works.coins} points`, note: 'Eight waves. What stands is your score', color: '#7ae0c0', best: game.best.town },
-  }, works: { coins: game.works.coins, rows: game.works.rows }, fighting: game.playing, sky: SKIES[weather.pick], music: music.label });
+  }, works: { coins: game.works.coins, rows: game.works.rows }, fighting: game.playing, sky: SKIES[weather.pick], map: { name: realm(map).name, note: realm(map).note, color: realm(map).color }, music: music.label });
   let roomMode = false;
   /** What to start once the room has been read again. */
   let roomNext: MenuChoice | null = null;
@@ -283,15 +348,21 @@ async function start() {
       ui.hide();
       if (choice === 'elements') {
         setLoadout(ELEMENTS, false);
-        game.start('free');
-        ui.say('The Elements', 'Fire, water, earth and air', '#5fd0ff', 2.6);
-        equipGroup(gi);
+        const go = () => { game.start('free'); ui.say('The Elements', 'Fire, water, earth and air', '#5fd0ff', 2.6); equipGroup(gi); };
+        if (mapFor('free') !== land.now.id) journeyTo(go); else go();
       } else {
         // from the table back to the room itself
         if (roomMode && choice !== 'table' && table.on) { table.end(); enterRoom(); roomNext = choice; return; }
         setLoadout(choice === 'free' ? WIZARD : battlePowers === 'elements' ? ELEMENTS : WIZARD, false);
-        game.start(choice);
+        if (mapFor(choice) !== land.now.id) journeyTo(() => game.start(choice)); else game.start(choice);
       }
+    },
+    map: () => {
+      map = REALMS[(REALMS.findIndex((r) => r.id === map) + 1) % REALMS.length].id;
+      try { localStorage.setItem('staffcraft.map', map); } catch { /* private browsing */ }
+      // straight there, unless a fight is on: then it is for the next one
+      if (!game.playing) journeyTo(() => { const { name, arrive, color } = realm(map); game.start('free'); ui.say(name, arrive, color, 3.2); pushMenu(); if (ui.open) ui.show(); }, 1);
+      pushMenu();
     },
     rebuild: () => { rebuild(); ui.hide(); },
     toggleTurn: () => (locomotion.snapTurn = !locomotion.snapTurn),
@@ -313,6 +384,7 @@ async function start() {
   const folk = new Villagers(stage, village.buildings);
   const game = new Game(stage, horde, {
     banner: (title, sub, color, seconds) => ui.say(title, sub, color, seconds),
+    land: (mode) => { const to = mapFor(mode); if (to === land.now.id) return false; travel(to); return true; },
     rebuild: (keep) => { rebuild(); if (keep) clearOfHouses(); },
     place: (x, z, yaw) => { titan.stop(true); mount.reset(); if (!roomMode) locomotion.place(x, z, yaw); },
     finished: () => { casting.end(); pushMenu(); ui.show(); },
@@ -562,7 +634,7 @@ async function start() {
   equip(0, 0, 'quiet');
   pushMenu();
   // start outside the gate, looking up the road at the village and the mountains behind it
-  locomotion.place(SPAWN.x, SPAWN.z, 0);
+  locomotion.place(...land.now.spawn);
 
   // --- moves made with the whole body
   const body = new BodyMoves();
@@ -600,6 +672,7 @@ async function start() {
   const frame = (realDt: number, aimOverride?: Aim | null) => {
     elapsed += realDt;
     frameNo++;
+    onJourney(realDt);
     const inVR = renderer.xr.isPresenting;
 
     // --- the player moves in real time, whatever the world is doing
@@ -739,6 +812,7 @@ async function start() {
     weather.indoors = roomMode;
     weather.update(worldDt, realDt);
     nature.update(worldDt);
+    if (!roomMode) wilds.update(worldDt, ui.open ? 0 : realDt, game.fighting);
     village.update(worldDt);
 
     // --- physics; when a huge collapse makes a step expensive, step every other frame so the view stays smooth
@@ -780,6 +854,7 @@ async function start() {
     terrain.update(elapsed, here());
     meadow.update(here(), realDt);
     water.setLight(world.daylight, world.skyColor);
+    scenery.update(realDt, world.daylight, world.skyColor);
     world.update(realDt);
     ui.update(realDt, game.pain, game.playing && game.hp < 30, elapsed);
     hud.stand(table.on ? player : null, (bar) => table.sign(bar, camera.position));
@@ -836,7 +911,7 @@ async function start() {
         setQuality: (q: number) => { quality = q; applyQuality(); },
         titan, weather, mount, table, setTable: (f: typeof testTable) => { testTable = f; }, setHands: (f: typeof testHands) => { testHands = f; },
         setGrips: (f: (() => Aim | null) | null) => { testGrips = f; },
-        meadow, water, nature, body, bodyMove,
+        meadow, water, nature, body, bodyMove, wilds, scenery, land, travel, setMap: (id: RealmId) => { map = id; },
       },
     });
   }
