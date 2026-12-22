@@ -54,6 +54,12 @@ export const SONGS: Record<string, Song> = {
   cinder: { bpm: 126, bar: 16, root: 52, scale: EMBER, chords: [0, 0, 1, 0, 3, 1, 6, 0], pulse: '0.02.00.0.02.010', low: 'X..x..X...x.X...', hits: '........o.....oo', brass: 'X..X..X.........', lead: [[4, 8], [5, 4], [4, 4], [3, 4], [2, 4], [1, 8], [1, 8], [2, 4], [3, 4], [2, 16], [5, 8], [7, 8], [8, 6], [7, 2], [5, 8], [6, 8], [5, 4], [3, 4], [4, 16]], voice: 'horn', metal: '....m.......m...' },
 };
 
+// each master has the duel's drive with a colour of their own
+SONGS.ashka = { ...SONGS.duel, bpm: 148, root: 50, scale: EMBER, chords: SONGS.cinder.chords, voice: 'horn' };
+SONGS.maren = { ...SONGS.duel, bpm: 126, root: 53, scale: DORIAN, pluck: '0.4.7.4.2.4.9.4.', voice: 'violin' };
+SONGS.orrin = { ...SONGS.duel, bpm: 112, root: 45, scale: PHRYG, low: SONGS.colossus.low, hits: SONGS.colossus.hits, voice: 'horn' };
+SONGS.sael = { ...SONGS.duel, bpm: 156, root: 57, scale: LYDIAN, pulse: SONGS.dragon.pulse, voice: 'flute' };
+
 interface Sample { midi: number; buf: AudioBuffer }
 type Voice = 'strings' | 'short' | 'choir' | 'horn' | 'flute' | 'violin' | 'harp' | 'drum' | 'tom' | 'tick' | 'swell' | 'anvil';
 export type Bank = Partial<Record<Voice, Sample[]>>;

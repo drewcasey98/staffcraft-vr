@@ -19,6 +19,7 @@ import './serpent';
 import './dragon';
 import './rival';
 import './squad';
+import './masters';
 import './imps';
 import { Boons } from './boons';
 import { Villagers } from './villagers';
@@ -246,7 +247,7 @@ async function start() {
   };
 
   const earFwd = new THREE.Vector3(), earUp = new THREE.Vector3(), earTurn = new THREE.Quaternion();
-  const pushMenu = () => ui.setState({ best: game.best, difficulty: game.difficulty, powers: battlePowers === 'elements' ? 'Elements' : 'Spells', room: roomMode, boss: game.pick, music: music.label });
+  const pushMenu = () => ui.setState({ best: game.best, difficulty: game.difficulty, powers: battlePowers === 'elements' ? 'Elements' : 'Spells', room: roomMode, boss: game.pick, rival: game.rivalPick, music: music.label });
   let roomMode = false;
 
   // --- wildfire, water and wind
@@ -272,6 +273,7 @@ async function start() {
     rebuild: () => { rebuild(); ui.hide(); },
     toggleTurn: () => (locomotion.snapTurn = !locomotion.snapTurn),
     boss: () => { game.cycleBoss(); pushMenu(); },
+    rival: () => { game.cycleRival(); pushMenu(); },
     music: () => { music.cycle(); pushMenu(); },
     difficulty: (mode) => { game.cycleDifficulty(mode); pushMenu(); },
     powers: () => {

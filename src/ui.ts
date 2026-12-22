@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Aim } from './spells';
-import { BOSSES, MODES, DIFFICULTY, type Mode } from './game';
+import { BOSSES, RIVALS, MODES, DIFFICULTY, type Mode } from './game';
 
 /**
  * Everything the player reads in the world: the menu that floats in front of
@@ -17,6 +17,8 @@ export interface MenuActions {
   difficulty(mode: Mode): void;
   /** Step the boss fight to the next boss. */
   boss(): void;
+  /** Step the duel to the next rival. */
+  rival(): void;
   /** Switch the powers used in battles between spells and elements. */
   powers(): void;
   /** Music on, soft or off. */
@@ -24,7 +26,7 @@ export interface MenuActions {
   close(): void;
 }
 /** What the menu shows that the game decides. */
-export interface MenuState { best: Record<string, number>; difficulty: Record<string, number>; powers: string; room: boolean; boss: number; music: string }
+export interface MenuState { best: Record<string, number>; difficulty: Record<string, number>; powers: string; room: boolean; boss: number; rival: number; music: string }
 
 interface Button { id: string; x: number; y: number; w: number; h: number; title: string; sub: string; color: string }
 
@@ -72,7 +74,7 @@ export class UI {
   private page: 'main' | 'help' | 'moves' | 'fight' = 'main';
   /** Which column of the controls page to light up. */
   usingHands = false;
-  private state: MenuState = { best: {}, difficulty: {}, powers: 'Spells', room: false, boss: 0, music: 'on' };
+  private state: MenuState = { best: {}, difficulty: {}, powers: 'Spells', room: false, boss: 0, rival: 0, music: 'on' };
   private banner: THREE.Mesh;
   private bannerCanvas = document.createElement('canvas');
   private bannerTex: THREE.CanvasTexture;
@@ -150,7 +152,7 @@ export class UI {
       b(m.id, 62, y, 900, h, m.name, m.blurb, m.color);
       // battle modes carry their own difficulty switch at the right-hand end
       if (m.id in this.state.difficulty) b(`diff:${m.id}`, 62 + 900 - 196, y + h - 47, 180, 40, '');
-      if (m.id === 'colossus') b('boss', 62 + 262, y + 6, 262, 40, '');
+      if (m.id === 'colossus' || m.id === 'duel') b(m.id === 'duel' ? 'rival' : 'boss', 62 + 262, y + 6, 262, 40, '');
     });
     b('help', 62, 740, 142, 84, 'How to play', '', '#ffe07a');
     b('powers', 213, 740, 142, 84, '');
@@ -204,8 +206,8 @@ export class UI {
         g.fillText(`${lvl.name}  ›`, b.x + b.w / 2, b.y + b.h / 2 + 1);
         continue;
       }
-      const foe = BOSSES[this.state.boss];
-      if (b.id === 'boss') {
+      const row = b.id === 'boss' || b.id === 'colossus', foe = row ? BOSSES[this.state.boss] : RIVALS[this.state.rival];
+      if (b.id === 'boss' || b.id === 'rival') {
         g.fillStyle = on ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.35)';
         g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 14); g.fill();
         g.strokeStyle = foe.color; g.lineWidth = on ? 4 : 2; g.stroke();
@@ -217,14 +219,14 @@ export class UI {
       g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 20); g.fill();
       g.strokeStyle = b.color; g.lineWidth = on ? 6 : 2.5; g.stroke();
       const title = b.id === 'turn' ? `Turning: ${this.snap ? 'snap' : 'smooth'}` : b.id === 'powers' ? `Powers: ${this.state.powers}` : b.id === 'music' ? `Music: ${this.state.music}` : b.title;
-      const sub = b.id === 'colossus' ? foe.blurb : b.sub;
+      const sub = b.id === 'colossus' || b.id === 'duel' ? foe.blurb : b.sub;
       if (sub) {
         g.textAlign = 'left';
         g.fillStyle = b.color; g.font = 'bold 38px system-ui, sans-serif';
         g.fillText(title, b.x + 28, b.y + b.h * 0.35);
         g.fillStyle = '#d0d4e0'; g.font = '24px system-ui, sans-serif';
         g.fillText(sub, b.x + 28, b.y + b.h * 0.76, 660);
-        const best = this.state.best[b.id === 'colossus' ? foe.id : b.id === 'defend' ? 'town' : b.id];
+        const best = this.state.best[b.id === 'colossus' || b.id === 'duel' ? foe.id : b.id === 'defend' ? 'town' : b.id];
         if (best) { g.textAlign = 'right'; g.fillStyle = '#ffe07a'; g.font = 'bold 26px system-ui, sans-serif'; g.fillText(`Best ${best}`, b.x + b.w - 24, b.y + 19); }
         g.textAlign = 'center';
       } else {
@@ -375,6 +377,7 @@ export class UI {
     else if (id === 'turn') { this.snap = this.actions.toggleTurn(); this.paint(); }
     else if (id === 'powers') this.actions.powers();
     else if (id === 'boss') this.actions.boss();
+    else if (id === 'rival') this.actions.rival();
     else if (id === 'music') this.actions.music();
     else if (id.startsWith('diff:')) this.actions.difficulty(id.slice(5) as Mode);
     else if (id === 'close') this.actions.close();

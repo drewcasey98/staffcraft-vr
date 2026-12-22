@@ -95,7 +95,7 @@ export const MAGE_PARTS: PartDef[] = [
 export type BossKind = 'colossus' | 'serpent' | 'dragon' | 'cinder';
 /** Enemies with a job in a squad (squad.ts). */
 export type SquadKind = 'archer' | 'guard' | 'burrower' | 'harrier';
-export type EnemyKind = 'golem' | 'brute' | SquadKind | 'rival' | 'imp' | 'ogre' | BossKind;
+export type EnemyKind = 'golem' | 'brute' | SquadKind | 'rival' | 'ashka' | 'maren' | 'orrin' | 'sael' | 'imp' | 'ogre' | BossKind;
 /** Where a bone is in the world this frame. */
 export interface Bone { p: THREE.Vector3; q: THREE.Quaternion }
 

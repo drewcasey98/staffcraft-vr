@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Stage } from './stage';
 import type { Boon } from './boons';
 import { HEART, type Villagers } from './villagers';
+import { dressArena, type MasterKind } from './masters';
 import type { BossKind, SquadKind, Enemy, Horde } from './enemies';
 import { PLAY_RADIUS } from './terrain';
 
@@ -11,7 +12,7 @@ export const MODES: { id: Mode; name: string; blurb: string }[] = [
   { id: 'free', name: 'Free Play', blurb: 'The village is yours. Nothing fights back.' },
   { id: 'siege', name: 'Golem Siege', blurb: 'Waves of stone golems. How long can you last?' },
   { id: 'defend', name: 'Save the Village', blurb: 'Eight waves come for the town. What still stands is your score.' },
-  { id: 'duel', name: 'Rival Duel', blurb: 'Three rounds against another mage.' },
+  { id: 'duel', name: 'Rival Duel', blurb: '' },
   { id: 'colossus', name: 'Boss Fight', blurb: '' },
 ];
 
@@ -21,6 +22,15 @@ export const BOSSES: { id: BossKind; name: string; blurb: string; color: string;
   { id: 'serpent', name: 'Lake Serpent', blurb: 'Always soaked: lightning. The gem is on its brow.', color: '#4fc8ff', intro: 'The lake is moving', hp: 3900, at: [-39, 66], you: [-14, 40, 0.75 * Math.PI], end: 'The lake is still' },
   { id: 'dragon', name: 'Storm Dragon', blurb: 'Meet it in the air. Tear a wing and it falls.', color: '#b8a0ff', intro: 'Look up', hp: 3600, at: [0, -74], you: [0, 30, 0], end: 'The sky clears' },
   { id: 'cinder', name: 'Cinder King', blurb: 'Put its fire out with water, then break it.', color: '#ff9a3a', intro: 'The grass is starting to smoke', hp: 4400, at: [0, -42], you: [0, 22, 0], end: 'The fire dies' },
+];
+
+/** Who a duel can be against, and where each of them waits. The first is best of three rounds; the masters fight one long one. */
+export const RIVALS: { id: 'duel' | MasterKind; name: string; blurb: string; color: string; intro: string; at: [number, number]; you: [number, number, number]; end: string }[] = [
+  { id: 'duel', name: 'The Rival', blurb: 'Three rounds against another mage.', color: '#c060ff', intro: 'Best the other mage three times', at: [0, 0], you: [0, 14, 0], end: 'The Rival yields' },
+  { id: 'ashka', name: 'Ashka, Fire', blurb: 'In the arena. Never stops coming. Water wears her down.', color: '#ff8a3a', intro: 'The braziers in the arena are lit', at: [62, -63], you: [62, -52, 0], end: 'Ashka bows' },
+  { id: 'maren', name: 'Maren, Water', blurb: 'On the lake, over drifting ice. Stone and lightning hurt her.', color: '#4fc0ff', intro: 'Someone is standing on the lake', at: [-40, 66], you: [-16.5, 65, Math.PI / 2], end: 'Maren sinks away' },
+  { id: 'orrin', name: 'Orrin, Earth', blurb: 'At the old stones. Break his armor. Wind wears him down.', color: '#d8a860', intro: 'The old stones have a keeper', at: [-81, -72], you: [-78, -52, 0.2], end: 'Orrin sits down' },
+  { id: 'sael', name: 'Sael, Air', blurb: 'Among hanging stones on the castle green. Fire hurts him.', color: '#c8baff', intro: 'The wind is holding up the stones', at: [0, -54], you: [0, -34, 0], end: 'The wind drops' },
 ];
 
 export interface GameHooks {
@@ -89,6 +99,8 @@ export class Game {
   difficulty: Record<string, number> = { siege: 1, defend: 1, duel: 1, colossus: 1, haunt: 1 };
   /** Which boss the boss fight is against (an index into BOSSES). */
   pick = 0;
+  /** And who the duel is against (an index into RIVALS). */
+  rivalPick = 0;
   private state: 'idle' | 'fight' | 'pause' | 'choose' | 'over' = 'idle';
   private timer = 0;
   private sinceHurt = 99;
@@ -119,6 +131,7 @@ export class Game {
       for (const k of Object.keys(this.difficulty)) if (Number.isInteger(saved[k]) && DIFFICULTY[saved[k]]) this.difficulty[k] = saved[k];
     } catch { /* keep the defaults */ }
     try { const n = Number(localStorage.getItem('staffcraft.boss') ?? 0); if (BOSSES[n]) this.pick = n; } catch { /* the first one, then */ }
+    try { const n = Number(localStorage.getItem('staffcraft.rival') ?? 0); if (RIVALS[n]) this.rivalPick = n; } catch { /* the first one, then */ }
     horde.onKill = (e) => this.killed(e);
     horde.onPerfect = (at) => {
       if (this.playing && this.mode !== 'defend') this.score += Math.round(100 * this.level.score);
@@ -137,12 +150,19 @@ export class Game {
   }
 
   get foe() { return BOSSES[this.pick]; }
+  get rival() { return RIVALS[this.rivalPick]; }
+  private get master() { return this.mode === 'duel' && this.rivalPick > 0; }
   /** Best scores are kept for every boss separately. */
-  scoreKey(mode: Mode = this.mode) { return mode === 'colossus' ? this.foe.id : mode === 'defend' ? 'town' : mode; }
+  scoreKey(mode: Mode = this.mode) { return mode === 'colossus' ? this.foe.id : mode === 'duel' ? this.rival.id : mode === 'defend' ? 'town' : mode; }
 
   cycleBoss() {
     this.pick = (this.pick + 1) % BOSSES.length;
     try { localStorage.setItem('staffcraft.boss', String(this.pick)); } catch { /* private browsing */ }
+  }
+
+  cycleRival() {
+    this.rivalPick = (this.rivalPick + 1) % RIVALS.length;
+    try { localStorage.setItem('staffcraft.rival', String(this.rivalPick)); } catch { /* private browsing */ }
   }
 
   get playing() { return this.mode !== 'free'; }
@@ -157,7 +177,7 @@ export class Game {
   get nightmare() { return this.playing && this.level.name === 'Nightmare'; }
 
   /** The piece of music that fits what is going on. */
-  get tune() { return !this.playing || this.state === 'over' ? 'valley' : this.boss && BOSSES.some((b) => b.id === this.boss!.kind) ? this.boss.kind : this.mode === 'colossus' ? this.foe.id : this.mode; }
+  get tune() { return !this.playing || this.state === 'over' ? 'valley' : this.boss && BOSSES.some((b) => b.id === this.boss!.kind) ? this.boss.kind : this.mode === 'colossus' ? this.foe.id : this.mode === 'duel' ? this.rival.id : this.mode; }
 
   /** How much of the band should be playing, 0 to 1. */
   get heat() {
@@ -181,6 +201,7 @@ export class Game {
   private get line(): string {
     if (this.mode === 'siege' || this.mode === 'haunt') return `Wave ${this.wave}   ·   ${this.score} points`;
     if (this.mode === 'defend') return `Wave ${this.wave} of ${NIGHTS}   ·   ${this.score} points   ·   People ${this.folk.left}/${this.folk.count}`;
+    if (this.master) return this.rival.name;
     if (this.mode === 'duel') return `Round ${this.round} of 3`;
     if (this.mode === 'colossus') return `${Math.floor(this.clock / 60)}:${String(Math.floor(this.clock % 60)).padStart(2, '0')}`;
     return '';
@@ -192,7 +213,7 @@ export class Game {
     const hp = `♥ ${Math.max(0, Math.ceil(this.hp))}`;
     if (this.mode === 'siege' || this.mode === 'haunt') return `${hp}   Wave ${this.wave}   ${this.score}`;
     if (this.mode === 'defend') return `${hp}   Town ${this.townHp}   ${this.folk.left} people`;
-    if (this.mode === 'duel') return `${hp}   Round ${this.round} of 3`;
+    if (this.mode === 'duel') return this.master ? `${hp}   ${this.rival.name}` : `${hp}   Round ${this.round} of 3`;
     return `${hp}   ${Math.floor(this.clock / 60)}:${String(Math.floor(this.clock % 60)).padStart(2, '0')}`;
   }
 
@@ -224,7 +245,7 @@ export class Game {
     if (mode === 'siege') { this.hooks.place(0, 12, 0); this.hooks.banner('Golem Siege', 'They are coming out of the ground', '#ffb040', 2.6); }
     if (mode === 'haunt') this.hooks.banner('Golems in the House', 'They are under the floor. Stay where you have room to move', '#7affd0', 3);
     if (mode === 'defend') { this.folk.start(); this.hooks.place(0, 9, 0); this.hooks.banner('Save the Village', 'They have come for the town, not for you', '#7ae0c0', 3); }
-    if (mode === 'duel') { this.hooks.place(0, 14, 0); this.hooks.banner('Rival Duel', 'Best the other mage three times', '#c060ff', 2.6); }
+    if (mode === 'duel') { const r = this.rival; this.hooks.place(...r.you); if (this.master) dressArena(this.stage, r.id, new THREE.Vector3(r.at[0], 0, r.at[1])); this.hooks.banner(this.master ? r.name : 'Rival Duel', r.intro, r.color, 2.8); }
     if (mode === 'colossus') { const f = this.foe; this.hooks.place(...f.you); this.hooks.banner(f.name, f.intro, f.color, 2.8); }
   }
 
@@ -296,7 +317,7 @@ export class Game {
     this.stage.slowMo(0.3, 1.5);
     this.stage.fx.sfx.fanfare(false);
     const best = this.record();
-    const sub = this.mode === 'siege' || this.mode === 'haunt' ? `You reached wave ${this.wave} with ${this.score} points${best ? '. A new best' : ''}` : this.mode === 'defend' ? `${why || 'You fell'} in wave ${this.wave}. ${this.score} points${best ? ', a new best' : ''}` : this.mode === 'duel' ? `The Rival wins round ${this.round}` : `The ${this.foe.name} still stands`;
+    const sub = this.mode === 'siege' || this.mode === 'haunt' ? `You reached wave ${this.wave} with ${this.score} points${best ? '. A new best' : ''}` : this.mode === 'defend' ? `${why || 'You fell'} in wave ${this.wave}. ${this.score} points${best ? ', a new best' : ''}` : this.mode === 'duel' ? (this.master ? `${this.rival.name.split(',')[0]} is still standing` : `The Rival wins round ${this.round}`) : `The ${this.foe.name} still stands`;
     this.hooks.banner('Defeated', sub, '#ff5a4a', 4.2);
   }
 
@@ -379,6 +400,7 @@ export class Game {
 
   private nextRound() {
     this.round++;
+    if (this.master) { this.boss = this.horde.spawn(this.rival.id as MasterKind, ...this.rival.at); this.stage.fx.sfx.warn(); return; }
     const [x, z] = this.spawnPoint(14, 22);
     this.boss = this.horde.spawn('rival', x, z, (280 + 90 * this.round) * (this.nightmare ? 1.6 : 1), 0.85 + this.round * 0.15);
     this.hooks.banner(`Round ${this.round}`, this.round === 3 ? 'The Rival is done holding back' : '', '#c060ff', 2);
@@ -469,7 +491,8 @@ export class Game {
       if (!this.boss) {
         // any golems the rival summoned crumble with it
         for (const e of [...this.horde.list]) e.die();
-        if (this.round >= 3) this.win('Victory', 'The Rival yields', 3000 + Math.ceil(this.hp) * 10);
+        if (this.master) this.win('Victory', this.rival.end, 2500 + Math.ceil(this.hp) * 15);
+        else if (this.round >= 3) this.win('Victory', 'The Rival yields', 3000 + Math.ceil(this.hp) * 10);
         else { this.state = 'pause'; this.timer = 3; this.hooks.banner(`Round ${this.round} is yours`, 'The village rebuilds. Your wounds stay', '#9fe39a', 2.4); this.stage.fx.sfx.fanfare(true); }
       }
     } else if (this.mode === 'colossus') {

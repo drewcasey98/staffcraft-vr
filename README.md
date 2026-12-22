@@ -15,7 +15,7 @@ Open the menu with **Y**, from the bottom slot of the power wheel, or by touchin
 | Free Play | The village is yours. Nothing fights back. |
 | Golem Siege | Waves of stone golems dig out of the ground and march on you. A brute joins every third wave and a boss every fifth. Your best score is kept. |
 | Save the Village | Eight waves come for the town and its sixteen people, not for you. Golems break houses and chase anyone in the street; the villagers run for the nearest solid building, and run again if it falls. Stand in front of a golem or hurt it and it turns on you. A thread of light stands over each one. The town has a health bar of its own (1000): it falls with every building and every person lost, and whatever is left at the end of each wave is what that wave scores. At zero, or with everyone gone, it ends. Nothing is rebuilt between waves unless you pick the Night Masons. |
-| Rival Duel | Three rounds against another mage who blinks, fires hex bolts, calls down fire and summons golems. |
+| Rival Duel | Touch the name to choose who. The Rival is best of three rounds: a mage who blinks, fires hex bolts, calls down fire and summons golems. The four masters fight one long duel each, on ground of their own. See below. |
 | Boss Fight | One great enemy. Touch its name on the menu to choose which. See below. |
 | The Elements | Free play with fire, water, earth and air instead of spells: ten moves per element. |
 | Your Room | Mixed reality. Your real room becomes breakable. See below. |
@@ -30,6 +30,17 @@ From the second wave on, Golem Siege and Save the Village send enemies with jobs
 - **Shield carriers** walk in a line with the golems behind them. The shield takes the blow until it breaks, so go round, go over, or hit it hard. They charge.
 - **Burrowers** circle behind you with only a fin showing, then come up under your feet. A stomp or any heavy blow on the ground throws them out, stunned.
 - **Harriers** dive from above, and pick up fallen archers to set them on another roof. Freeze or stun one and it drops.
+
+### The four masters
+
+People your own size who fight with what you fight with (`src/masters.ts`). Each fight has three phases.
+
+| Master | Where | How they fight | What wears them down |
+|---|---|---|---|
+| Ashka, Fire | The arena, ringed with braziers | Always coming forward: jabs, a twelve metre whip (duck, jump or cut it), a leap that ends in flames, a stream that turns after you | Water |
+| Maren, Water | The lake, over drifting ice | From range: splinters of ice, geysers under your feet, a wall of water, one great drop that follows you. Get close and she turns to mist | Stone and lightning |
+| Orrin, Earth | The old standing stones | Armored. Boulders, stone teeth, quakes, a charge through anything. Puts his armor back on if you let him | Wind |
+| Sael, Air | The castle green, among stones that hang in the air | Dives, fans of cutting wind, whirlwinds, lightning | Fire |
 
 ### The four bosses
 
@@ -198,6 +209,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/boss.ts` | Phases and strings of moves, shared by the bosses |
 | `src/giant.ts`, `src/colossus.ts`, `src/cinder.ts` | What the two giants share, the Colossus, the Cinder King |
 | `src/serpent.ts`, `src/dragon.ts` | The Lake Serpent and the Storm Dragon |
+| `src/masters.ts` | The four masters and their arenas |
 | `src/rival.ts` | The other mage |
 | `src/game.ts` | Game modes, health, waves, scoring |
 | `src/imps.ts`, `src/route.ts` | The golems that come into the real room, and finding a way round things |
