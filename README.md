@@ -167,6 +167,7 @@ With an element equipped, your arms are enough (`src/moves.ts`):
 - **Raise** both open hands from the waist and a wall of the element rises in front of you. **Shove** both palms at it and it flies.
 - **Stomp** by jumping and landing, or by throwing both hands down. In the air that drops you like a hammer.
 - **Giant form** (`src/titan.ts`): damage you deal fills the gold bar under your health. When it is full, hold both arms up to the sky. For twenty seconds you are a giant of stone, fire, water or storm, five times your size, and your real fists and steps do the damage. In Free Play the bar fills by itself.
+- **A dragon of your own** (`src/mount.ts`): beat the Storm Dragon and it comes when you hold your right arm straight up. It flies where you look, goes through what is in the way, and breathes lightning where a closed fist points. Your casting hand stays free. In battles it tires the way your own flight does.
 
 ## Controls
 
@@ -179,6 +180,7 @@ With an element equipped, your arms are enough (`src/moves.ts`):
 | How long you can fly | As long as you like in Free Play and The Elements. In a battle about 8 seconds (14 against the Storm Dragon), shown by the blue line under your health; landing for 3 seconds brings it all back | The same | The same |
 | Steer in the air | You are pushed away from your own flames: aim them behind you to go forward, at the sky to come down | The same | The same |
 | Raise, shove, stomp, giant | Both hands up from the waist, both palms forward, both hands down (or jump), both arms held to the sky | The same | Z, X, V, B |
+| The dragon | Right arm held straight up calls it and sends it off. Close a fist for its breath, pinch left to hang still | The same. Left stick back (or left trigger) to slow, forward for speed, grip for its breath | N, F, S, Shift |
 | Menu and game modes | **Y**, or the wheel's bottom slot | The wheel's bottom slot, or the ring's silver stud | M or Tab |
 | Walk | Left stick (click it to sprint) | | WASD, Shift to sprint |
 | Turn | Right stick (smooth, or snap from the menu) | Turn your body | Mouse |
@@ -263,6 +265,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/ride.ts` | The wave, the ice ramp and the flying slab |
 | `src/moves.ts` | Recognizing raise, shove, stomp and arms to the sky |
 | `src/titan.ts` | Giant form |
+| `src/mount.ts` | The dragon you ride |
 | `src/xrInput.ts` | Controllers, hand tracking, staff, teleport arc, palm-push and fist gestures, ring twisting |
 | `src/boundary.ts` | The play-area outline on the floor |
 | `src/room.ts` | Mixed reality: the real room as breakable blocks |

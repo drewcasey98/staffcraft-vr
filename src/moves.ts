@@ -8,11 +8,12 @@ import * as THREE from 'three';
  * - raise: both hands sweep up from the hips, and a wall rises;
  * - shove: both hands push away from you, and the wall goes with them;
  * - stomp: both hands slam down, or a hop lands, and the ground shakes;
- * - giant: both arms held up to the sky (only looked for when it would work).
+ * - giant: both arms held up to the sky (only looked for when it would work);
+ * - call: the right arm alone held straight up, which brings the dragon (or sends it off).
  *
  * Distances are in the player's own size, so a giant's gestures count the same.
  */
-export type BodyMove = 'raise' | 'shove' | 'stomp' | 'giant';
+export type BodyMove = 'raise' | 'shove' | 'stomp' | 'giant' | 'call';
 
 interface Sample { t: number; l: THREE.Vector3; r: THREE.Vector3; h: number }
 
@@ -21,11 +22,13 @@ const RAISE = 0.36, RAISE_FROM = -0.42, RAISE_TO = -0.24; // how far up both han
 const SHOVE = 0.26, SHOVE_TO = 0.4; // how far forward, and how far in front they end up
 const SLAM = 0.42, SLAM_FROM = -0.3;
 const HOP = 0.11; // the head goes up and comes back down at least this far
-const SKY = 0.12, SKY_HOLD = 0.75; // hands above the eyes, and for how long
+const SKY = 0.12, SKY_HOLD = 0.75, CALL_HOLD = 0.9; // hands above the eyes, and for how long
 
 export class BodyMoves {
   /** The player could turn giant now: arms held up mean that, not a wall. */
   giantReady = false;
+  /** There is a dragon to call. */
+  dragonReady = false;
   /** 0 to 1 while the arms are held up. */
   reaching = 0;
   onMove: (m: BodyMove, forward: THREE.Vector3) => void = () => {};
@@ -59,6 +62,11 @@ export class BodyMoves {
       this.armsUp += dt;
       this.reaching = Math.min(1, this.armsUp / SKY_HOLD);
       if (this.armsUp > SKY_HOLD) { this.armsUp = this.reaching = 0; this.fire('giant', 2); }
+      return;
+    }
+    if (this.dragonReady && this.rest <= 0 && now.r.y > SKY + 0.1 && now.l.y < -0.2) {
+      this.armsUp += dt;
+      if (this.armsUp > CALL_HOLD) { this.armsUp = 0; this.fire('call', 2.5); }
       return;
     }
     this.armsUp = this.reaching = 0;

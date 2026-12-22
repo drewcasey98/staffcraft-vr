@@ -17,6 +17,8 @@ export interface MenuActions {
   difficulty(mode: Mode): void;
   /** Step what a row is about (which boss, which rival, which mission) to the next one. */
   pick(row: MenuChoice): void;
+  /** Call the dragon (or hear why it does not come). */
+  dragon(): void;
   /** Pay for the next level of something in town. */
   build(id: string): boolean;
   /** Change the weather. */
@@ -47,6 +49,7 @@ const MOVES: [string, string, string][] = [
   ['Raise', '#9fe39a', 'With an element chosen, sweep both open hands up from your waist: a wall of it rises in front of you.'],
   ['Shove', '#9fe39a', 'Push both palms at that wall and it flies at whoever is behind it.'],
   ['Stomp', '#9fe39a', 'Jump and land, or throw both hands down hard. In the air it brings you down like a hammer.'],
+  ['Dragon', '#c8b8ff', 'Once you have beaten the Storm Dragon: hold your right arm straight up. It flies where you look.'],
   ['Wave Rider', '#8fd8ff', 'A water power. Hold to surf where you point. Point up and the wave freezes into a ramp.'],
   ['Stone Rider', '#e0b070', 'An earth power. Hold to fly on a slab of rock, straight through houses. Let go to park it.'],
   ['Giant', '#ffd98a', 'Hurting enemies fills the gold bar under your health. When it is full, hold both arms up to the sky. For twenty seconds you are a giant made of your element.'],
@@ -86,6 +89,7 @@ export class UI {
   private bannerLeft = 0;
   private bannerTotal = 1;
   private vignette: THREE.Mesh;
+  private lastEye = new THREE.Vector3();
   private tmp = new THREE.Vector3();
   private fwd = new THREE.Vector3();
   private inv = new THREE.Matrix4();
@@ -167,12 +171,8 @@ export class UI {
     });
     // and one card for the place itself
     { const i = ROWS.length, y = 184 + (1 + Math.floor((i - 1) / 2)) * pitch, x = 62 + ((i - 1) % 2) * 456; b('sky', x, y, i % 2 ? 900 : 444, h, 'Weather', '-', '#bfe8ff'); }
-    b('help', 62, 840, 142, 84, 'How to play', '', '#ffe07a');
-    b('powers', 213, 840, 142, 84, '');
-    b('rebuild', 364, 840, 142, 84, 'Rebuild village');
-    b('turn', 515, 840, 142, 84, '');
-    b('music', 666, 840, 142, 84, '');
-    b('close', 817, 840, 145, 84, 'Close', '', '#ffffff');
+    const small: [string, string, string][] = [['help', 'How to play', '#ffe07a'], ['powers', '', '#bfe8ff'], ['dragon', 'Dragon', '#c8b8ff'], ['rebuild', 'Rebuild', '#bfe8ff'], ['turn', '', '#bfe8ff'], ['music', '', '#bfe8ff'], ['close', 'Close', '#ffffff']];
+    small.forEach(([id, title, color], i) => b(id, 62 + i * 129.5, 840, 123, 84, title, '', color));
   }
 
   private paint() {
@@ -428,6 +428,7 @@ export class UI {
     else if (id === 'turn') { this.snap = this.actions.toggleTurn(); this.paint(); }
     else if (id === 'powers') this.actions.powers();
     else if (id === 'sky') this.actions.sky();
+    else if (id === 'dragon') this.actions.dragon();
     else if (id.startsWith('pick:')) this.actions.pick(id.slice(5) as MenuChoice);
     else if (id === 'music') this.actions.music();
     else if (id.startsWith('diff:')) this.actions.difficulty(id.slice(5) as Mode);
@@ -471,6 +472,9 @@ export class UI {
 
   private placeBanner(k: number) {
     this.camera.getWorldPosition(this.tmp);
+    // it travels with you, so that nobody on a dragon flies through the words
+    if (k < 1) this.banner.position.add(this.tmp).sub(this.lastEye);
+    this.lastEye.copy(this.tmp);
     this.camera.getWorldDirection(this.fwd).setY(0);
     if (this.fwd.lengthSq() < 1e-4) this.fwd.set(0, 0, -1);
     this.fwd.normalize();

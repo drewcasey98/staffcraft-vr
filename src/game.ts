@@ -47,6 +47,8 @@ export interface GameHooks {
   place(x: number, z: number, yaw: number): void;
   /** The round is over and the player is back in free play: show the menu. */
   finished(): void;
+  /** Something fell. */
+  fell(kind: string): void;
   /** Between waves, with something in the purse: time to build. */
   build(): void;
   /** What the sky and the weather should be doing; null for whatever the player chose. */
@@ -392,6 +394,7 @@ export class Game {
     if (boons.n('thirst')) this.hp = Math.min(this.maxHp, this.hp + 6 * boons.n('thirst'));
     if (burst) { const at = e.pos.clone(); this.stage.after(0.14, () => this.stage.blast(at, { radius: this.mode === 'haunt' ? 1.5 : 5.5, strength: this.mode === 'haunt' ? 3 : 9, damage: 35 * burst, breakRadius: this.mode === 'haunt' ? 0.4 : 1, maxBreak: 5, fx: this.mode === 'haunt' ? 0.5 : 1.4, color: new THREE.Color('#ff8a4a') })); }
     if (e === this.boss) this.boss = null;
+    this.hooks.fell(e.kind);
   }
 
   /** Somewhere around the player for an enemy to appear: inside the valley, on dry land, and not in the middle of a house if that can be helped. */

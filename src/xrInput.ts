@@ -315,6 +315,9 @@ export class XRInput {
   }
 
   /** World positions of the left and right hands (null when one isn't tracked). */
+  /** The left hand is pinching (or its trigger is held), whatever for. */
+  get leftPinch() { return !!this.bySide.left?.selecting; }
+
   handPositions(): (THREE.Vector3 | null)[] {
     return [this.left, this.right].map((h) => (h && h.source ? (h.isHand ? h.hand.joints['wrist'] ?? h.ray : h.grip).getWorldPosition(new THREE.Vector3()) : null));
   }

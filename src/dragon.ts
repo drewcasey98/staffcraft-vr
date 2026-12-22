@@ -9,13 +9,14 @@ import { TILE } from './atlas';
  * they go, so it can be met up there. Tear a wing and it falls: for a while it
  * is on the ground with everyone else. Tear both and it stays there.
  */
-const NECK = 1, HEAD = 5, JAW = 6, TAIL = 7, TAILS = 7, WING = 14, LEG = 18; // bone numbers
-const BONES = 20;
+export const HEAD = 5;
+const NECK = 1, JAW = 6, TAIL = 7, TAILS = 7, WING = 14, LEG = 18; // bone numbers
+export const BONES = 20, TAIL_BONES = TAILS;
 const VOLT = new THREE.Color('#b8a0ff'), WHITE = new THREE.Color('#f4eeff'), DEEP = new THREE.Color('#5a3fd8');
 const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0), Zed = new THREE.Vector3(0, 0, 1);
 const O = new THREE.Vector3();
 
-function parts(): PartDef[] {
+export function dragonParts(): PartDef[] {
   const out: PartDef[] = [], S = TILE.scales, H = TILE.hide, zero: [number, number, number] = [0, 0, 0];
   const add = (bone: number, size: [number, number, number], offset: [number, number, number], tile: number, tint: string, o: Partial<PartDef> = {}) => out.push({ size, offset, tile, tint, bone, pivot: zero, swing: 'none', bright: tile === S ? 2.1 : tile === H ? 1.6 : 1, ...o });
   const SKIN = '#9aa2ec', DARK = '#7078c4', BELLY = '#d8d0f0', FIN = '#8f7af0', GOLD = '#e8d6a0';
@@ -61,6 +62,68 @@ function parts(): PartDef[] {
   return out;
 }
 
+/** Everything there is to know about how a dragon is holding itself. */
+export interface Rig { bones: { p: THREE.Vector3; q: THREE.Quaternion }[]; tail: THREE.Vector3[]; at: THREE.Vector3; pitch: number; flap: number; flapping: number; gape: number; gaze: THREE.Vector3; folded: number; scale: number; time: number;
+  /** The neck is carried low and forward, out of a rider's view. */
+  low?: boolean }
+const lookM = new THREE.Matrix4();
+function orient(q: THREE.Quaternion, d: THREE.Vector3) {
+  if (Math.abs(d.y) > 0.98) { q.setFromUnitVectors(Zed, d); return; }
+  q.setFromRotationMatrix(lookM.lookAt(d, O, UP));
+}
+
+/** Hangs the neck, head, tail, wings and legs on a body that has been put in place (bone 0). `tuck` is how the legs are held. */
+export function flesh(r: Rig, landed: boolean, tuck: number, ground: (x: number, z: number) => number) {
+  const s = r.scale, body = r.bones[0];
+  // neck: a curve from the shoulders up and forward to where it is looking
+  const base = new THREE.Vector3(0, 0.25, 1.05).multiplyScalar(s).applyQuaternion(body.q).add(body.p);
+  const out = new THREE.Vector3(0, r.low ? 0.12 : 0.75, 0.9).normalize().applyQuaternion(body.q);
+  const dir = new THREE.Vector3();
+  let p = base;
+  for (let i = 0; i < 4; i++) {
+    dir.copy(out).lerp(r.gaze, i / 4).normalize();
+    const b = r.bones[NECK + i];
+    p = p.clone().addScaledVector(dir, 0.52 * s);
+    b.p.copy(p).addScaledVector(dir, -0.2 * s);
+    orient(b.q, dir);
+  }
+  const h = r.bones[HEAD], j = r.bones[JAW];
+  h.p.copy(p).addScaledVector(r.gaze, 0.3 * s);
+  orient(h.q, r.gaze);
+  j.q.setFromAxisAngle(X, r.gape * 0.6).premultiply(h.q);
+  j.p.set(0, -0.2, 0.14).multiplyScalar(s).applyQuaternion(h.q).add(h.p);
+  // tail trails behind like a rope
+  let ahead = new THREE.Vector3(0, 0, -1.55).multiplyScalar(s).applyQuaternion(body.q).add(body.p);
+  const back = new THREE.Vector3(0, 0, -1).applyQuaternion(body.q);
+  for (let i = 0; i < TAILS; i++) {
+    const t = r.tail[i];
+    t.addScaledVector(back, 0.12 * s).add(new THREE.Vector3(0, Math.sin(r.time * 2.2 - i * 0.6) * 0.03 * s, 0));
+    if (t.distanceToSquared(ahead) < 0.01) t.copy(ahead).addScaledVector(back, 0.7 * s);
+    dir.subVectors(t, ahead).normalize();
+    t.copy(ahead).addScaledVector(dir, 0.7 * s);
+    t.y = Math.max(t.y, ground(t.x, t.z) + 0.5);
+    const b = r.bones[TAIL + i];
+    b.p.copy(ahead).add(t).multiplyScalar(0.5);
+    orient(b.q, dir.negate());
+    ahead = t;
+  }
+  // wings
+  const beat = Math.sin(r.flap) * 0.62 * r.flapping;
+  for (const side of [-1, 1]) {
+    const a = r.bones[side < 0 ? WING : WING + 2], b = r.bones[side < 0 ? WING + 1 : WING + 3];
+    const up = (beat + 0.12) * (1 - r.folded) + 0.75 * r.folded, tip = (Math.sin(r.flap - 0.9) * 0.7 * r.flapping - 0.05) * (1 - r.folded) - 1.5 * r.folded;
+    a.p.set(side * 0.5, 0.35, 0.45).multiplyScalar(s).applyQuaternion(body.q).add(body.p);
+    a.q.setFromEuler(new THREE.Euler(0, side * 0.5 * r.folded, side * up, 'YZX')).premultiply(body.q);
+    b.p.set(side * 2.28, 0, 0.05).multiplyScalar(s).applyQuaternion(a.q).add(a.p);
+    b.q.setFromEuler(new THREE.Euler(0, side * (0.12 + 0.6 * r.folded), side * tip, 'YZX')).premultiply(a.q);
+  }
+  for (const side of [-1, 1]) {
+    const l = r.bones[side < 0 ? LEG : LEG + 1];
+    l.p.set(side * 0.46, -0.25, -0.75).multiplyScalar(s).applyQuaternion(body.q).add(body.p);
+    l.q.setFromAxisAngle(X, tuck).premultiply(body.q);
+  }
+}
+
 export class StormDragon extends Boss {
   private readonly at3 = new THREE.Vector3();
   private readonly vel = new THREE.Vector3();
@@ -85,7 +148,7 @@ export class StormDragon extends Boss {
   private q1 = new THREE.Quaternion();
 
   constructor(horde: Horde, x: number, z: number, hp = 3600) {
-    super(horde, 'dragon', 2.4, hp, parts(), x, z, 3400, 200);
+    super(horde, 'dragon', 2.4, hp, dragonParts(), x, z, 3400, 200);
     this.cover = ['breast'];
     const k = hp / 3600;
     this.armor('breast', 380 * k);
@@ -439,63 +502,12 @@ export class StormDragon extends Boss {
     this.flap += dt * (this.landed ? 0 : 5.2) * Math.max(0.4, this.flapping);
     body.p.copy(this.at3);
     if (!this.landed) body.p.y += -Math.sin(this.flap) * 0.35 * this.flapping;
-    // neck: a curve from the shoulders up and forward to where it is looking
-    const base = this.v.set(0, 0.25, 1.05).multiplyScalar(s).applyQuaternion(body.q).add(body.p).clone();
-    const out = this.w.set(0, 0.75, 0.9).normalize().applyQuaternion(body.q).clone();
-    const dir = new THREE.Vector3();
-    let p = base;
-    for (let i = 0; i < 4; i++) {
-      dir.copy(out).lerp(this.gaze, i / 4).normalize();
-      const b = this.bones[NECK + i];
-      p = p.clone().addScaledVector(dir, 0.52 * s);
-      b.p.copy(p).addScaledVector(dir, -0.2 * s);
-      this.orient(b.q, dir);
-    }
-    const h = this.bones[HEAD], j = this.bones[JAW];
-    h.p.copy(p).addScaledVector(this.gaze, 0.3 * s);
-    this.orient(h.q, this.gaze);
-    j.q.setFromAxisAngle(X, this.gape * 0.6).premultiply(h.q);
-    j.p.set(0, -0.2, 0.14).multiplyScalar(s).applyQuaternion(h.q).add(h.p);
-    // tail trails behind like a rope
-    let ahead = this.v.set(0, 0, -1.55).multiplyScalar(s).applyQuaternion(body.q).add(body.p).clone();
-    const back = new THREE.Vector3(0, 0, -1).applyQuaternion(body.q);
-    for (let i = 0; i < TAILS; i++) {
-      const t = this.tail[i];
-      t.addScaledVector(back, 0.12 * s).add(this.w.set(0, Math.sin(this.time * 2.2 - i * 0.6) * 0.03 * s, 0));
-      if (t.distanceToSquared(ahead) < 0.01) t.copy(ahead).addScaledVector(back, 0.7 * s);
-      dir.subVectors(t, ahead).normalize();
-      t.copy(ahead).addScaledVector(dir, 0.7 * s);
-      t.y = Math.max(t.y, this.stage.ground(t.x, t.z) + 0.5);
-      const b = this.bones[TAIL + i];
-      b.p.copy(ahead).add(t).multiplyScalar(0.5);
-      this.orient(b.q, dir.negate());
-      ahead = t;
-    }
-    // wings
-    const beat = Math.sin(this.flap) * 0.62 * this.flapping, fold = this.landed ? 1 : 0;
-    this.folded += (fold - this.folded) * Math.min(1, dt * 3);
-    for (const side of [-1, 1]) {
-      const a = this.bones[side < 0 ? WING : WING + 2], b = this.bones[side < 0 ? WING + 1 : WING + 3];
-      const up = (beat + 0.12) * (1 - this.folded) + 0.75 * this.folded, tip = (Math.sin(this.flap - 0.9) * 0.7 * this.flapping - 0.05) * (1 - this.folded) - 1.5 * this.folded;
-      a.p.set(side * 0.5, 0.35, 0.45).multiplyScalar(s).applyQuaternion(body.q).add(body.p);
-      a.q.setFromEuler(new THREE.Euler(0, side * 0.5 * this.folded, side * up, 'YZX')).premultiply(body.q);
-      b.p.set(side * 2.28, 0, 0.05).multiplyScalar(s).applyQuaternion(a.q).add(a.p);
-      b.q.setFromEuler(new THREE.Euler(0, side * (0.12 + 0.6 * this.folded), side * tip, 'YZX')).premultiply(a.q);
-    }
-    for (const side of [-1, 1]) {
-      const l = this.bones[side < 0 ? LEG : LEG + 1];
-      l.p.set(side * 0.46, -0.25, -0.75).multiplyScalar(s).applyQuaternion(body.q).add(body.p);
-      const tuck = this.move === 'swoop' ? -0.7 : this.landed ? Math.sin(this.time * 5) * 0.12 * (this.stun > 0 ? 0 : 1) : 1.0;
-      l.q.setFromAxisAngle(X, tuck).premultiply(body.q);
-    }
+    flesh({ bones: this.bones, tail: this.tail, at: this.at3, pitch: this.pitch, flap: this.flap, flapping: this.flapping, gape: this.gape, gaze: this.gaze, folded: this.folded, scale: s, time: this.time }, this.landed,
+      this.move === 'swoop' ? -0.7 : this.landed ? Math.sin(this.time * 5) * 0.12 * (this.stun > 0 ? 0 : 1) : 1.0, (x, z) => this.stage.ground(x, z));
+    this.folded += ((this.landed ? 1 : 0) - this.folded) * Math.min(1, dt * 3);
     super.pose(dt);
   }
   private folded = 0;
-
-  private orient(q: THREE.Quaternion, d: THREE.Vector3) {
-    if (Math.abs(d.y) > 0.98) { q.setFromUnitVectors(Zed, d); return; }
-    q.setFromRotationMatrix(this.m.lookAt(d, O, UP));
-  }
 
   protected centre(out: THREE.Vector3) { out.copy(this.at3); }
   protected barSpot(out: THREE.Vector3) { out.copy(this.at3).y += 6.5; }

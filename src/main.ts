@@ -5,6 +5,7 @@ import { Physics } from './pieces';
 import { buildVillage, ROADS, PLAZAS, SPAWN } from './village';
 import { Terrain } from './terrain';
 import { World } from './world';
+import { Mount } from './mount';
 import { SKIES, Weather } from './weather';
 import { Meadow, Water } from './field';
 import { Nature } from './nature';
@@ -122,6 +123,7 @@ async function start() {
     (x, y, z) => Math.max(terrain.frozen(x, z) * (y - terrain.height(x, z) < 0.4 ? 1 : 0), bending.ride.icy(x, y, z) ? 1 : 0));
   const bending = new Bending(stage, locomotion);
   const titan = new Titan(stage, player, locomotion);
+  const mount = new Mount(stage, locomotion);
   const hud = new Hud(camera);
   const boundary = new Boundary();
   player.add(boundary.group);
@@ -283,6 +285,7 @@ async function start() {
     rebuild: () => { rebuild(); ui.hide(); },
     toggleTurn: () => (locomotion.snapTurn = !locomotion.snapTurn),
     pick: (row) => { if (row === 'colossus') game.cycleBoss(); else if (row === 'duel') game.cycleRival(); else if (row === 'story') game.cycleMission(); pushMenu(); },
+    dragon: () => callDragon(),
     build: (id) => { const ok = game.works.buy(id); if (ok) pushMenu(); return ok; },
     sky: () => { weather.cycle(); try { localStorage.setItem('staffcraft.sky', SKIES[weather.pick].id); } catch { /* private browsing */ } pushMenu(); },
     music: () => { music.cycle(); pushMenu(); },
@@ -300,13 +303,20 @@ async function start() {
   const game = new Game(stage, horde, {
     banner: (title, sub, color, seconds) => ui.say(title, sub, color, seconds),
     rebuild: (keep) => { rebuild(); if (keep) clearOfHouses(); },
-    place: (x, z, yaw) => { titan.stop(true); if (!roomMode) locomotion.place(x, z, yaw); },
+    place: (x, z, yaw) => { titan.stop(true); mount.reset(); if (!roomMode) locomotion.place(x, z, yaw); },
     finished: () => { casting.end(); pushMenu(); ui.show(); },
     sky: (kind) => { if (kind) weather.set(kind, true); else weather.choose(true); },
+    fell: (kind) => { if (kind === 'dragon' && mount.tame()) stage.after(3.5, () => ui.say('The dragon is yours', 'Hold your right arm straight up to call it', '#c8b8ff', 5)); },
     build: () => { casting.end(); pushMenu(); ui.show('works'); },
     guard: () => Math.max(bending.guard, titan.active ? 0.65 : 0),
   }, folk, village.buildings);
-  locomotion.onHopOff = () => bending.ride.drop();
+  locomotion.onHopOff = () => { bending.ride.drop(); mount.dismiss(); };
+  mount.onMounted = () => { bending.ride.drop(); ui.say('Look where you want to fly', renderer.xr.isPresenting ? 'Close your right fist: it breathes lightning. Pinch left to hang still. Right arm up to get off' : 'F breathes lightning. S to hang still. Space to get off', '#c8b8ff', 5); };
+  const callDragon = () => {
+    if (roomMode) return;
+    if (!mount.tamed) ui.say('It does not know you yet', 'Beat the Storm Dragon, in Boss Fight or at the end of the Story', '#c8b8ff', 3.5);
+    else { ui.hide(); bending.ride.drop(); mount.call(); }
+  };
   locomotion.onSpent = () => { ui.say('Out of lift', 'Touch down to catch your breath', '#8fdcff', 2.2); fx.sfx.whoosh(); stage.onHaptic(0.5, 150); };
   nature.onNote = (title, sub, color) => ui.say(title, sub, color, 3.5);
   const toggleMenu = () => {
@@ -323,7 +333,7 @@ async function start() {
     palmPush: (aim) => { if (!ui.open && loadout === WIZARD && !bending.canShove(aim.dir)) spells.palmPush(aim); },
     cycleSpell: (step) => { cycle(step); xr.haptic(0.3, 30); },
     menu: toggleMenu,
-    teleport: (target) => { tips.done[0] = true; bending.ride.drop(); locomotion.dashTo(target); },
+    teleport: (target) => { tips.done[0] = true; if (mount.riding) return; bending.ride.drop(); locomotion.dashTo(target); },
     groundY: (x, z) => terrain.height(x, z),
   });
   stage.onHaptic = (s, ms) => xr.haptic(s, ms);
@@ -403,6 +413,7 @@ async function start() {
     player.updateMatrixWorld(true);
     locomotion.enabled = false;
     xr.canTeleport = false;
+    mount.reset();
     room.begin();
     horde.den = room;
     pushMenu();
@@ -499,6 +510,7 @@ async function start() {
     if (digit) equip(gi, (Number(digit[1]) + 9) % 10);
     if (e.code === 'KeyG') equipGroup(gi + 1); // next element
     if (e.code === 'KeyR') rebuild();
+    if (e.code === 'KeyN' && !e.repeat && desktopActive && !ui.open) callDragon();
     if (e.code === 'KeyC' && !e.repeat && desktopActive && !ui.open && !wheel.isOpen) {
       deskWheel.x = deskWheel.y = 0;
       openWheel(camera.getWorldPosition(new THREE.Vector3()).add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(0.55)));
@@ -543,7 +555,8 @@ async function start() {
     if (ui.open || boons.open || wheel.isOpen) return;
     casting.end();
     if (m === 'raise') bending.raiseWall(forward);
-    else if (m === 'giant') { bending.ride.drop(); titan.start(power().move && loadout === ELEMENTS ? power().move!.element : 'earth'); }
+    else if (m === 'call') callDragon();
+    else if (m === 'giant') { bending.ride.drop(); mount.dismiss(); titan.start(power().move && loadout === ELEMENTS ? power().move!.element : 'earth'); }
     else if (m === 'shove') bending.shove(forward);
     else if (m === 'stomp' && !locomotion.slam()) bending.stomp();
   };
@@ -581,6 +594,8 @@ async function start() {
       xr.dualCast = both;
       xr.update(realDt);
       titan.update(ui.open ? 0 : realDt, realDt, xr.handPositions());
+      xr.canTeleport = !roomMode && !mount.riding;
+      if (!ui.open) mount.fly(realDt, camera.getWorldDirection(facing), -xr.move.y, mount.riding && xr.leftPinch && !both);
       locomotion.update(realDt, ui.open ? idle : xr.move, true);
       if (Math.hypot(xr.move.x, xr.move.y) > 0.4) tips.done[0] = true;
       player.updateMatrixWorld(true);
@@ -639,6 +654,7 @@ async function start() {
     } else {
       camera.rotation.set(pitch, yaw, 0, 'YXZ');
       titan.update(ui.open ? 0 : realDt, realDt, testHands ? testHands() : [null, null]);
+      if (!ui.open) mount.fly(realDt, camera.getWorldDirection(facing), keys.has('KeyS') ? -1 : keys.has('ShiftLeft') ? 1 : 0, false);
       locomotion.update(realDt, desktopActive && !ui.open ? desktopInput() : idle, false);
       player.updateMatrixWorld(true);
       spells.reach = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
@@ -658,6 +674,12 @@ async function start() {
     const dt = ui.open ? 0 : stage.tick(realDt);
     if (ui.open) stage.tick(0);
     const worldDt = stage.frozen ? 0 : dt;
+
+    // on the dragon's back the fists are not flames: it breathes where they point
+    const breathe = mount.riding ? bending.grips.R ?? bending.grips.L : null;
+    if (mount.riding) bending.grips.R = bending.grips.L = null;
+    mount.update(ui.open ? 0 : realDt, worldDt, breathe);
+    body.dragonReady = mount.tamed && !roomMode && !titan.active;
 
     const aim = aimOverride !== undefined ? aimOverride : inVR ? xr.aim() : desktopActive ? desktopAim() : null;
     const bend = !!power().move;
@@ -791,7 +813,7 @@ async function start() {
         setRoomMode: (on: boolean) => { if (on) { roomMode = true; enterRoom(); } else leaveRoom(); },
         setLook: (y: number, p: number) => { yaw = y; pitch = p; },
         setQuality: (q: number) => { quality = q; applyQuality(); },
-        titan, weather, setHands: (f: typeof testHands) => { testHands = f; },
+        titan, weather, mount, setHands: (f: typeof testHands) => { testHands = f; },
         setGrips: (f: (() => Aim | null) | null) => { testGrips = f; },
         meadow, water, nature, body, bodyMove,
       },

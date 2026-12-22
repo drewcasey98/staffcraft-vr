@@ -239,6 +239,13 @@ export class Physics {
   private nextStructure = 0;
   private pools: Pool[] = [];
   private main!: Pool;
+  /** Boxes that are only looked at: drawn like every other piece, but nothing can touch them. The owner moves them and calls `flush`. */
+  puppet(specs: { size: THREE.Vector3; tile: number; tint: THREE.Color; glow?: number }[]) {
+    const pool = this.makePool(specs.length, null), list = specs.map((s) => ({ ...s, pos: new THREE.Vector3(0, -80, 0), quat: new THREE.Quaternion(), glow: s.glow ?? 0, fit: false, window: false, uvOff: new THREE.Vector3(Math.random(), Math.random(), Math.random()), radius: s.size.length() / 2, pool: null, index: -1 }) as unknown as Piece);
+    for (const p of list) { pool.take(p); pool.write(p, this.tmpM); }
+    return { list, mesh: pool.mesh, move: () => { for (const p of list) pool.write(p, this.tmpM); pool.flush(); } };
+  }
+
   private makePool!: (cap: number, sphere: THREE.Sphere | null) => Pool;
   /** Pieces of the village under construction, waiting for `finishVillage` to hand them to a block of the map. */
   private waiting: Piece[] | null = null;
