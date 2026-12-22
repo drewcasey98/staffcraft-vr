@@ -654,6 +654,7 @@ export class Physics {
 
   /** Turns a frozen piece into a real falling body. */
   release(p: Piece): boolean {
+    if (this.glances(p)) return false;
     if (p.gone || p.kind !== 'fixed' || p.locked) return false;
     this.setWindow(p, false);
     if (p.bucket) this.harden(p.bucket); // what stands beside it has to be there to fall against
@@ -707,6 +708,7 @@ export class Physics {
    * Returns the new fragments.
    */
   fracture(p: Piece): Piece[] {
+    if (this.glances(p)) return [];
     if (p.gone || p.owner || p.locked) return [];
     const dims = [p.size.x, p.size.y, p.size.z];
     if (Math.max(...dims) < 0.3) return [];
@@ -790,6 +792,7 @@ export class Physics {
       for (const e of this.pendingList) {
         if (e.at > this.time) { keep.push(e); continue; }
         e.p.pending = false;
+        if (e.p.structure === this.guarded && Math.random() < 0.8) continue;
         if (this.release(e.p)) {
           e.p.body.setAngvel({ x: (Math.random() - 0.5) * 1.2, y: (Math.random() - 0.5) * 0.6, z: (Math.random() - 0.5) * 1.2 }, true);
           if (this.collapses.length < 4) this.collapses.push(e.p.pos.clone());
@@ -1001,6 +1004,7 @@ export class Physics {
   readonly focus = new THREE.Vector3();
 
   private impulse(p: Piece, v: THREE.Vector3, spin = 0) {
+    if (p.kind !== 'dynamic' || !p.body) return;
     p.body.applyImpulse(v, true);
     if (this.throwing) p.thrown = this.time;
     if (spin > 0) {
@@ -1014,6 +1018,10 @@ export class Physics {
    * An explosion. Shatters the pieces nearest the centre, knocks frozen pieces
    * loose, hurts enemies, and throws everything nearby outward.
    */
+  /** A building that is being guarded: most of what hits it glances off. */
+  guarded = -1;
+  private glances(p: Piece) { return p.structure === this.guarded && p.kind === 'fixed' && Math.random() < 0.78; }
+
   explode(center: THREE.Vector3, radius: number, strength: number, o: ExplodeOpts = {}) {
     const breakR = o.breakRadius ?? 0;
     const releaseR = o.release ?? radius * 0.72;
@@ -1029,6 +1037,8 @@ export class Physics {
         if (!best || d < best.d) owners.set(p.owner, { p, d });
         continue;
       }
+      // the player's own magic (the kind that hurts enemies) never touches what the player is guarding
+      if (o.damage && p.structure === this.guarded && p.kind === 'fixed') continue;
       if (o.spare !== undefined && p.tile === o.spare && p.kind !== 'dynamic') continue;
       if (o.vaporize && d < o.vaporize && p.kind !== 'kinematic') { gone.push(p); continue; }
       if (d < breakR && !p.frag) near.push({ p, d });

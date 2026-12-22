@@ -16,6 +16,7 @@ Open the menu with **Y**, from the bottom slot of the power wheel, or by touchin
 | Golem Siege | Waves of stone golems dig out of the ground and march on you. A brute joins every third wave and a boss every fifth. Your best score is kept. |
 | Save the Village | Eight waves come for the town and its sixteen people, not for you. Golems break houses and chase anyone in the street; the villagers run for the nearest solid building, and run again if it falls. Stand in front of a golem or hurt it and it turns on you. A thread of light stands over each one. The town has a health bar of its own (1000): it falls with every building and every person lost, and whatever is left at the end of each wave is what that wave scores. At zero, or with everyone gone, it ends. Nothing is rebuilt between waves unless you pick the Night Masons. |
 | Rival Duel | Touch the name to choose who. The Rival is best of three rounds: a mage who blinks, fires hex bolts, calls down fire and summons golems. The four masters fight one long duel each, on ground of their own. See below. |
+| Story | Fifteen missions across five parts of the valley, each part ending in something large. Touch the mission name to go back to one you have reached. See below. |
 | Boss Fight | One great enemy. Touch its name on the menu to choose which. See below. |
 | The Elements | Free play with fire, water, earth and air instead of spells: ten moves per element. |
 | Your Room | Mixed reality. Your real room becomes breakable. See below. |
@@ -30,6 +31,10 @@ From the second wave on, Golem Siege and Save the Village send enemies with jobs
 - **Shield carriers** walk in a line with the golems behind them. The shield takes the blow until it breaks, so go round, go over, or hit it hard. They charge.
 - **Burrowers** circle behind you with only a fin showing, then come up under your feet. A stomp or any heavy blow on the ground throws them out, stunned.
 - **Harriers** dive from above, and pick up fallen archers to set them on another roof. Freeze or stun one and it drops.
+
+### Story
+
+Missions ask for different things: beat everyone who comes, keep a building standing (your own magic leaves it alone), hold a circle of light, break the stones that call golems, gather sparks from the rooftops, beat a master, or beat a boss. You pick an upgrade between missions, keep it to the end of that part of the valley, and earn up to three stars for the health you have left. Progress is saved in the browser.
 
 ### The four masters
 
@@ -209,6 +214,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/boss.ts` | Phases and strings of moves, shared by the bosses |
 | `src/giant.ts`, `src/colossus.ts`, `src/cinder.ts` | What the two giants share, the Colossus, the Cinder King |
 | `src/serpent.ts`, `src/dragon.ts` | The Lake Serpent and the Storm Dragon |
+| `src/story.ts` | The fifteen missions and what each asks of you |
 | `src/masters.ts` | The four masters and their arenas |
 | `src/rival.ts` | The other mage |
 | `src/game.ts` | Game modes, health, waves, scoring |

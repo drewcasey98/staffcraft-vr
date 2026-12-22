@@ -3,12 +3,15 @@ import type { Stage } from './stage';
 import type { Boon } from './boons';
 import { HEART, type Villagers } from './villagers';
 import { dressArena, type MasterKind } from './masters';
+import { AREAS, MISSIONS, Story, type Sky } from './story';
+import type { Building } from './build';
 import type { BossKind, SquadKind, Enemy, Horde } from './enemies';
 import { PLAY_RADIUS } from './terrain';
 
-export type Mode = 'free' | 'siege' | 'defend' | 'duel' | 'colossus' | 'haunt';
+export type Mode = 'free' | 'siege' | 'defend' | 'duel' | 'colossus' | 'haunt' | 'story';
 
 export const MODES: { id: Mode; name: string; blurb: string }[] = [
+  { id: 'story', name: 'Story', blurb: '' },
   { id: 'free', name: 'Free Play', blurb: 'The village is yours. Nothing fights back.' },
   { id: 'siege', name: 'Golem Siege', blurb: 'Waves of stone golems. How long can you last?' },
   { id: 'defend', name: 'Save the Village', blurb: 'Eight waves come for the town. What still stands is your score.' },
@@ -42,6 +45,8 @@ export interface GameHooks {
   place(x: number, z: number, yaw: number): void;
   /** The round is over and the player is back in free play: show the menu. */
   finished(): void;
+  /** What the sky and the weather should be doing. */
+  sky(kind: Sky): void;
   /** 0..1: how much of a hit the player's own shield turns away right now. */
   guard(): number;
 }
@@ -96,7 +101,7 @@ export class Game {
   pain = 0;
   best: Record<string, number> = {};
   /** Difficulty level (an index into DIFFICULTY) for each battle mode. */
-  difficulty: Record<string, number> = { siege: 1, defend: 1, duel: 1, colossus: 1, haunt: 1 };
+  difficulty: Record<string, number> = { siege: 1, defend: 1, duel: 1, colossus: 1, haunt: 1, story: 1 };
   /** Which boss the boss fight is against (an index into BOSSES). */
   pick = 0;
   /** And who the duel is against (an index into RIVALS). */
@@ -107,6 +112,11 @@ export class Game {
   private toSpawn: { kind: 'golem' | 'brute' | 'imp' | 'ogre' | SquadKind | BossKind; at: number }[] = [];
   private clock = 0;
   private addTimer = 0;
+  readonly story: Story;
+  /** How far into the story the player has come, and how well each mission went (1 to 3 stars). */
+  saga: { open: number; stars: number[] } = { open: 0, stars: [] };
+  /** The mission just played was won, and the next is waiting. */
+  private onward = false;
   private boss: Enemy | null = null;
   private get waves() { return this.mode === 'siege' || this.mode === 'defend' || this.mode === 'haunt'; }
   /** The way the next wave comes from. */
@@ -114,11 +124,14 @@ export class Game {
   /** The upgrade for the coming wave has been picked. */
   private chosen = false;
 
-  constructor(private stage: Stage, private horde: Horde, private hooks: GameHooks, private folk: Villagers) {
+  constructor(private stage: Stage, private horde: Horde, private hooks: GameHooks, private folk: Villagers, buildings: Building[]) {
+    this.story = new Story(stage, horde, buildings, (...a) => hooks.banner(...a));
+    try { const s = JSON.parse(localStorage.getItem('staffcraft.story') ?? 'null'); if (s && Number.isInteger(s.open) && s.open >= 0 && s.open < MISSIONS.length && Array.isArray(s.stars)) { this.saga = s; this.story.index = s.open; } } catch { /* from the beginning */ }
     stage.onStrike = (at, r) => folk.strike(at, r);
     folk.onLost = (name, left) => { if (this.state === 'fight') this.hooks.banner(`${name} is lost`, left ? `${left} still need you` : '', '#ff8a7a', 1.6); };
     folk.onFallen = (label) => { if (this.state === 'fight') this.hooks.banner(`${label[0].toUpperCase()}${label.slice(1)} has fallen`, '', '#ffb060', 1.6); };
     horde.quarry = (e) => {
+      if (this.mode === 'story') return this.story.quarry(e);
       if (!folk.active) return null;
       const f = stage.feet, d = Math.hypot(f.x - e.root.x, f.z - e.root.z);
       // stand in front of one, or hurt it, and it turns on you
@@ -165,11 +178,45 @@ export class Game {
     try { localStorage.setItem('staffcraft.rival', String(this.rivalPick)); } catch { /* private browsing */ }
   }
 
+  /** Picks the mission to play, among those reached so far. */
+  cycleMission() { this.story.index = this.story.index >= this.saga.open ? 0 : this.story.index + 1; }
+  get missionNote() { const n = this.saga.stars[this.story.index] ?? 0; return `${AREAS[this.story.area]}${n ? `. ${'★'.repeat(n)}${'☆'.repeat(3 - n)}` : ''}`; }
+
+  /** Opens the current mission: the place, the weather, and what they ask of you. */
+  private openMission() {
+    const m = this.story.mission;
+    this.hooks.sky(m.sky);
+    this.hooks.place(...m.you);
+    this.story.prepare();
+    this.boss = null;
+    this.hp = this.maxHp;
+    this.clock = 0;
+    this.chosen = this.onward = false;
+    this.state = 'pause';
+    this.timer = 5.2;
+    this.hooks.banner(`${this.story.label}  ${m.name}`, m.brief, '#ffd98a', 5);
+  }
+
+  /** A mission was won: stars for the health that is left, and on to the next one. */
+  private missionWon() {
+    const m = this.story.mission, i = this.story.index, part = this.hp / this.maxHp, stars = part > 0.7 ? 3 : part > 0.35 ? 2 : 1;
+    this.saga.stars[i] = Math.max(this.saga.stars[i] ?? 0, stars);
+    for (let k = 0; k < i; k++) this.saga.stars[k] ??= 0;
+    this.saga.open = Math.max(this.saga.open, Math.min(MISSIONS.length - 1, i + 1));
+    try { localStorage.setItem('staffcraft.story', JSON.stringify(this.saga)); } catch { /* private browsing */ }
+    this.stage.fx.sfx.fanfare(true);
+    this.stage.slowMo(0.5, 0.8);
+    this.boss = null;
+    const last = i % 3 === 2;
+    this.hooks.banner(last ? `${AREAS[this.story.area]} is safe  ${'★'.repeat(stars)}` : `Done  ${'★'.repeat(stars)}`, m.done, '#9fe39a', last ? 6 : 4.4);
+    if (last) { this.story.index = Math.min(MISSIONS.length - 1, i + 1); this.state = 'over'; this.timer = 6.5; } else { this.state = 'pause'; this.timer = 4.6; this.onward = true; }
+  }
+
   get playing() { return this.mode !== 'free'; }
   /** The town's health: what stands of it above the least it can live with, less the people it has lost. */
   get townHp() { return Math.max(0, Math.round(TOWN_HP * (this.folk.town - LEAST) / (1 - LEAST)) - LIFE * (this.folk.count - this.folk.left)); }
   /** Seconds the player can fly for, or null where nothing fights back. */
-  get flight() { return !this.playing ? null : (this.mode === 'colossus' && this.foe.id === 'dragon' ? FLIGHT_DRAGON : FLIGHT) * (1 + 0.4 * this.stage.boons.n('lift')); }
+  get flight() { return !this.playing || (this.mode === 'story' && this.story.mission.goal.do === 'gather') ? null : (this.boss?.kind === 'dragon' || (this.mode === 'colossus' && this.foe.id === 'dragon') ? FLIGHT_DRAGON : FLIGHT) * (1 + 0.4 * this.stage.boons.n('lift')); }
   get maxHp() { return MAX_HP + 25 * this.stage.boons.n('heart'); }
   /** The difficulty of the fight going on now. */
   get level() { return DIFFICULTY[this.difficulty[this.mode] ?? 1]; }
@@ -177,7 +224,7 @@ export class Game {
   get nightmare() { return this.playing && this.level.name === 'Nightmare'; }
 
   /** The piece of music that fits what is going on. */
-  get tune() { return !this.playing || this.state === 'over' ? 'valley' : this.boss && BOSSES.some((b) => b.id === this.boss!.kind) ? this.boss.kind : this.mode === 'colossus' ? this.foe.id : this.mode === 'duel' ? this.rival.id : this.mode; }
+  get tune() { return !this.playing || this.state === 'over' ? 'valley' : this.boss && BOSSES.some((b) => b.id === this.boss!.kind) ? this.boss.kind : this.mode === 'colossus' ? this.foe.id : this.mode === 'duel' ? this.rival.id : this.mode === 'story' ? (this.story.mission.goal.do === 'duel' ? this.story.mission.goal.who : this.story.mission.goal.do === 'boss' ? this.story.mission.goal.who : this.story.mission.goal.do === 'protect' ? 'defend' : 'siege') : this.mode; }
 
   /** How much of the band should be playing, 0 to 1. */
   get heat() {
@@ -202,6 +249,7 @@ export class Game {
     if (this.mode === 'siege' || this.mode === 'haunt') return `Wave ${this.wave}   ·   ${this.score} points`;
     if (this.mode === 'defend') return `Wave ${this.wave} of ${NIGHTS}   ·   ${this.score} points   ·   People ${this.folk.left}/${this.folk.count}`;
     if (this.master) return this.rival.name;
+    if (this.mode === 'story') return this.story.status;
     if (this.mode === 'duel') return `Round ${this.round} of 3`;
     if (this.mode === 'colossus') return `${Math.floor(this.clock / 60)}:${String(Math.floor(this.clock % 60)).padStart(2, '0')}`;
     return '';
@@ -213,6 +261,7 @@ export class Game {
     const hp = `♥ ${Math.max(0, Math.ceil(this.hp))}`;
     if (this.mode === 'siege' || this.mode === 'haunt') return `${hp}   Wave ${this.wave}   ${this.score}`;
     if (this.mode === 'defend') return `${hp}   Town ${this.townHp}   ${this.folk.left} people`;
+    if (this.mode === 'story') return `${hp}   ${this.story.status}`;
     if (this.mode === 'duel') return this.master ? `${hp}   ${this.rival.name}` : `${hp}   Round ${this.round} of 3`;
     return `${hp}   ${Math.floor(this.clock / 60)}:${String(Math.floor(this.clock % 60)).padStart(2, '0')}`;
   }
@@ -240,8 +289,10 @@ export class Game {
     this.timer = 2.4;
     const fx = this.stage.fx;
     this.folk.stop();
+    if (mode !== 'story') { this.hooks.sky('day'); this.stage.physics.guarded = -1; }
     if (mode === 'free') { this.hooks.place(0, 40, 0); return; }
     fx.sfx.fanfare(true);
+    if (mode === 'story') this.openMission();
     if (mode === 'siege') { this.hooks.place(0, 12, 0); this.hooks.banner('Golem Siege', 'They are coming out of the ground', '#ffb040', 2.6); }
     if (mode === 'haunt') this.hooks.banner('Golems in the House', 'They are under the floor. Stay where you have room to move', '#7affd0', 3);
     if (mode === 'defend') { this.folk.start(); this.hooks.place(0, 9, 0); this.hooks.banner('Save the Village', 'They have come for the town, not for you', '#7ae0c0', 3); }
@@ -317,7 +368,7 @@ export class Game {
     this.stage.slowMo(0.3, 1.5);
     this.stage.fx.sfx.fanfare(false);
     const best = this.record();
-    const sub = this.mode === 'siege' || this.mode === 'haunt' ? `You reached wave ${this.wave} with ${this.score} points${best ? '. A new best' : ''}` : this.mode === 'defend' ? `${why || 'You fell'} in wave ${this.wave}. ${this.score} points${best ? ', a new best' : ''}` : this.mode === 'duel' ? (this.master ? `${this.rival.name.split(',')[0]} is still standing` : `The Rival wins round ${this.round}`) : `The ${this.foe.name} still stands`;
+    const sub = this.mode === 'siege' || this.mode === 'haunt' ? `You reached wave ${this.wave} with ${this.score} points${best ? '. A new best' : ''}` : this.mode === 'defend' ? `${why || 'You fell'} in wave ${this.wave}. ${this.score} points${best ? ', a new best' : ''}` : this.mode === 'story' ? `${why || 'You fell'}. Choose Story to try again` : this.mode === 'duel' ? (this.master ? `${this.rival.name.split(',')[0]} is still standing` : `The Rival wins round ${this.round}`) : `The ${this.foe.name} still stands`;
     this.hooks.banner('Defeated', sub, '#ff5a4a', 4.2);
   }
 
@@ -422,6 +473,16 @@ export class Game {
     if (this.state === 'pause') {
       this.timer -= dt;
       if (this.timer > 0) return;
+      if (this.mode === 'story') {
+        if (!this.onward) { this.state = 'fight'; this.story.begin(); this.boss = this.story.boss; return; }
+        if (!this.chosen) { this.state = 'choose'; this.stage.boons.offer(this.mode, this.nightmare, false, `Next: ${MISSIONS[this.story.index + 1].name}`); return; }
+        this.story.index++;
+        this.horde.clear();
+        this.stage.clearTimers();
+        this.hooks.rebuild();
+        this.openMission();
+        return;
+      }
       if (this.waves && this.wave > 0 && !this.chosen) { this.state = 'choose'; this.stage.boons.offer(this.mode, this.nightmare, this.mode === 'defend' && this.folk.town < 0.97, `Health ${Math.ceil(this.hp)} of ${this.maxHp}${this.mode === 'defend' ? `   ·   Town ${this.townHp} of ${TOWN_HP}` : ''}`); return; }
       this.chosen = false;
       this.state = 'fight';
@@ -438,6 +499,11 @@ export class Game {
     if (this.state === 'choose') return; // until a card is taken
 
     this.clock += dt;
+    if (this.mode === 'story') {
+      const end = this.story.update(dt);
+      if (end?.won) this.missionWon(); else if (end) this.lose(end.why);
+      return;
+    }
     // enemies queued for this wave appear one after another
     for (let i = this.toSpawn.length - 1; i >= 0; i--) {
       const s = this.toSpawn[i];

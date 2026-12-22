@@ -247,7 +247,11 @@ async function start() {
   };
 
   const earFwd = new THREE.Vector3(), earUp = new THREE.Vector3(), earTurn = new THREE.Quaternion();
-  const pushMenu = () => ui.setState({ best: game.best, difficulty: game.difficulty, powers: battlePowers === 'elements' ? 'Elements' : 'Spells', room: roomMode, boss: game.pick, rival: game.rivalPick, music: music.label });
+  const pushMenu = () => ui.setState({ best: game.best, difficulty: game.difficulty, powers: battlePowers === 'elements' ? 'Elements' : 'Spells', room: roomMode, picks: {
+    colossus: { chip: game.foe.name, note: game.foe.blurb, color: game.foe.color, best: game.best[game.foe.id] },
+    duel: { chip: game.rival.name, note: game.rival.blurb, color: game.rival.color, best: game.best[game.rival.id] },
+    story: { chip: `${game.story.label}  ${game.story.mission.name}`, note: game.missionNote, color: '#ffd98a' },
+  }, music: music.label });
   let roomMode = false;
 
   // --- wildfire, water and wind
@@ -272,8 +276,7 @@ async function start() {
     },
     rebuild: () => { rebuild(); ui.hide(); },
     toggleTurn: () => (locomotion.snapTurn = !locomotion.snapTurn),
-    boss: () => { game.cycleBoss(); pushMenu(); },
-    rival: () => { game.cycleRival(); pushMenu(); },
+    pick: (row) => { if (row === 'colossus') game.cycleBoss(); else if (row === 'duel') game.cycleRival(); else if (row === 'story') game.cycleMission(); pushMenu(); },
     music: () => { music.cycle(); pushMenu(); },
     difficulty: (mode) => { game.cycleDifficulty(mode); pushMenu(); },
     powers: () => {
@@ -291,8 +294,9 @@ async function start() {
     rebuild: (keep) => { rebuild(); if (keep) clearOfHouses(); },
     place: (x, z, yaw) => { titan.stop(true); if (!roomMode) locomotion.place(x, z, yaw); },
     finished: () => { casting.end(); pushMenu(); ui.show(); },
+    sky: () => {},
     guard: () => Math.max(bending.guard, titan.active ? 0.65 : 0),
-  }, folk);
+  }, folk, village.buildings);
   locomotion.onHopOff = () => bending.ride.drop();
   locomotion.onSpent = () => { ui.say('Out of lift', 'Touch down to catch your breath', '#8fdcff', 2.2); fx.sfx.whoosh(); stage.onHaptic(0.5, 150); };
   nature.onNote = (title, sub, color) => ui.say(title, sub, color, 3.5);

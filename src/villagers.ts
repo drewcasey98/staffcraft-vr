@@ -32,7 +32,7 @@ interface Person {
 /** A building that counts. */
 export interface Ward { b: Building; label: string; min: THREE.Vector2; max: THREE.Vector2; whole: number; fallen: boolean; door: THREE.Vector3 }
 
-const NAMES = ['Maren', 'Old Tobb', 'Ysolde', 'Pim', 'Hanne', 'Corvin', 'Little Wren', 'Brask', 'Odile', 'Fenn', 'Sorrel', 'Goodwife Ash', 'Ivo', 'Tamsin', 'Rook', 'Bettany'];
+const NAMES = ['Marla', 'Old Tobb', 'Ysolde', 'Pim', 'Hanne', 'Corvin', 'Little Wren', 'Brask', 'Odile', 'Fenn', 'Sorrel', 'Goodwife Ash', 'Ivo', 'Tamsin', 'Rook', 'Bettany'];
 const CLOTH = ['#b8503a', '#3f6a9a', '#5a8a4a', '#c89a3a', '#7a4a8a', '#a86a3a', '#4a8a8a', '#c86a7a'], SKIN = ['#f0c8a0', '#d8a070', '#a86a42', '#7a4a30', '#f4d4b4'], HAIR = ['#3a2a1c', '#7a4a20', '#c89040', '#1c1a1c', '#b0a8a0', '#a84a20'];
 /** size, offset, hinge height (for limbs), which colour, which part. */
 const PARTS: { s: [number, number, number]; o: [number, number, number]; c: number; k: 'body' | 'legL' | 'legR' | 'armL' | 'armR' | 'head' | 'hat' | 'skirt' }[] = [

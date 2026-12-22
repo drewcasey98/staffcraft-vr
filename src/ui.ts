@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Aim } from './spells';
-import { BOSSES, RIVALS, MODES, DIFFICULTY, type Mode } from './game';
+import { MODES, DIFFICULTY, type Mode } from './game';
 
 /**
  * Everything the player reads in the world: the menu that floats in front of
@@ -15,10 +15,8 @@ export interface MenuActions {
   toggleTurn(): boolean; // returns true when snap turning is now on
   /** Step a battle mode's difficulty to the next level. */
   difficulty(mode: Mode): void;
-  /** Step the boss fight to the next boss. */
-  boss(): void;
-  /** Step the duel to the next rival. */
-  rival(): void;
+  /** Step what a row is about (which boss, which rival, which mission) to the next one. */
+  pick(row: MenuChoice): void;
   /** Switch the powers used in battles between spells and elements. */
   powers(): void;
   /** Music on, soft or off. */
@@ -26,16 +24,19 @@ export interface MenuActions {
   close(): void;
 }
 /** What the menu shows that the game decides. */
-export interface MenuState { best: Record<string, number>; difficulty: Record<string, number>; powers: string; room: boolean; boss: number; rival: number; music: string }
+export interface MenuState { best: Record<string, number>; difficulty: Record<string, number>; powers: string; room: boolean; picks: Partial<Record<MenuChoice, Pick>>; music: string }
+/** A row that has something to choose: what is chosen, a line about it, and the best score against it. */
+export interface Pick { chip: string; note: string; color: string; best?: number }
 
 interface Button { id: string; x: number; y: number; w: number; h: number; title: string; sub: string; color: string }
 
 const W = 1024, H = 940;
 const PANEL_W = 1.7, PANEL_H = PANEL_W * (H / W);
-const ROWS: { id: MenuChoice; name: string; blurb: string; color: string }[] = [
-  ...MODES.map((m, i) => ({ ...m, color: ['#9fe39a', '#ffb040', '#7ae0c0', '#c060ff', '#ff5a3a'][i] })),
-  { id: 'elements', name: 'The Elements', blurb: 'Bend fire, water, earth and air. Ten moves each.', color: '#5fd0ff' },
-];
+const COLORS: Partial<Record<MenuChoice, string>> = { story: '#ffd98a', free: '#9fe39a', siege: '#ffb040', defend: '#7ae0c0', duel: '#c060ff', colossus: '#ff5a3a' };
+const ROWS: { id: MenuChoice; name: string; blurb: string; color: string }[] = MODES.map((m) => ({ ...m, color: COLORS[m.id] ?? '#bfe8ff' }));
+ROWS.splice(2, 0, { id: 'elements', name: 'The Elements', blurb: 'Bend fire, water, earth and air. Free play.', color: '#5fd0ff' });
+/** Cards on the menu that always have something to choose. */
+const PICKS: MenuChoice[] = ['story', 'duel', 'colossus'];
 
 /** What your body can do, whatever power is chosen. */
 const MOVES: [string, string, string][] = [
@@ -74,7 +75,7 @@ export class UI {
   private page: 'main' | 'help' | 'moves' | 'fight' = 'main';
   /** Which column of the controls page to light up. */
   usingHands = false;
-  private state: MenuState = { best: {}, difficulty: {}, powers: 'Spells', room: false, boss: 0, rival: 0, music: 'on' };
+  private state: MenuState = { best: {}, difficulty: {}, powers: 'Spells', room: false, picks: {}, music: 'on' };
   private banner: THREE.Mesh;
   private bannerCanvas = document.createElement('canvas');
   private bannerTex: THREE.CanvasTexture;
@@ -146,13 +147,14 @@ export class UI {
       b('close', 790, 470, 172, 84, 'Close', '', '#ffffff');
       return;
     }
-    const pitch = 542 / ROWS.length, h = pitch - 11;
+    // cards two abreast; the story, which comes first, has the whole width
+    const lines = 1 + Math.ceil((ROWS.length - 1) / 2), pitch = 544 / lines, h = pitch - 12;
     ROWS.forEach((m, i) => {
-      const y = 184 + i * pitch;
-      b(m.id, 62, y, 900, h, m.name, m.blurb, m.color);
+      const y = 184 + (i ? 1 + Math.floor((i - 1) / 2) : 0) * pitch, w = i ? 444 : 900, x = i ? 62 + ((i - 1) % 2) * 456 : 62;
+      b(m.id, x, y, w, h, m.name, m.blurb, m.color);
       // battle modes carry their own difficulty switch at the right-hand end
-      if (m.id in this.state.difficulty) b(`diff:${m.id}`, 62 + 900 - 196, y + h - 47, 180, 40, '');
-      if (m.id === 'colossus' || m.id === 'duel') b(m.id === 'duel' ? 'rival' : 'boss', 62 + 262, y + 6, 262, 40, '');
+      if (m.id in this.state.difficulty) b(`diff:${m.id}`, x + w - 156, y + 9, 144, 38, '');
+      if (PICKS.includes(m.id)) b(`pick:${m.id}`, x + (i ? 14 : 200), y + (i ? 48 : 9), i ? 250 : 500, 38, '');
     });
     b('help', 62, 740, 142, 84, 'How to play', '', '#ffe07a');
     b('powers', 213, 740, 142, 84, '');
@@ -206,28 +208,37 @@ export class UI {
         g.fillText(`${lvl.name}  ›`, b.x + b.w / 2, b.y + b.h / 2 + 1);
         continue;
       }
-      const row = b.id === 'boss' || b.id === 'colossus', foe = row ? BOSSES[this.state.boss] : RIVALS[this.state.rival];
-      if (b.id === 'boss' || b.id === 'rival') {
+      const pick = this.state.picks[(b.id.startsWith('pick:') ? b.id.slice(5) : b.id) as MenuChoice];
+      if (b.id.startsWith('pick:')) {
+        if (!pick) continue;
         g.fillStyle = on ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.35)';
         g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 14); g.fill();
-        g.strokeStyle = foe.color; g.lineWidth = on ? 4 : 2; g.stroke();
-        g.fillStyle = foe.color; g.font = 'bold 28px system-ui, sans-serif';
-        g.fillText(`${foe.name}  ›`, b.x + b.w / 2, b.y + b.h / 2 + 1);
+        g.strokeStyle = pick.color; g.lineWidth = on ? 4 : 2; g.stroke();
+        g.fillStyle = pick.color; g.font = 'bold 25px system-ui, sans-serif';
+        g.fillText(`${pick.chip}  ›`, b.x + b.w / 2, b.y + b.h / 2 + 1, b.w - 20);
         continue;
       }
       g.fillStyle = on ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.05)';
       g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 20); g.fill();
       g.strokeStyle = b.color; g.lineWidth = on ? 6 : 2.5; g.stroke();
       const title = b.id === 'turn' ? `Turning: ${this.snap ? 'snap' : 'smooth'}` : b.id === 'powers' ? `Powers: ${this.state.powers}` : b.id === 'music' ? `Music: ${this.state.music}` : b.title;
-      const sub = b.id === 'colossus' || b.id === 'duel' ? foe.blurb : b.sub;
+      const sub = pick?.note ?? b.sub;
       if (sub) {
+        const wide = b.w > 500;
         g.textAlign = 'left';
-        g.fillStyle = b.color; g.font = 'bold 38px system-ui, sans-serif';
-        g.fillText(title, b.x + 28, b.y + b.h * 0.35);
-        g.fillStyle = '#d0d4e0'; g.font = '24px system-ui, sans-serif';
-        g.fillText(sub, b.x + 28, b.y + b.h * 0.76, 660);
-        const best = this.state.best[b.id === 'colossus' || b.id === 'duel' ? foe.id : b.id === 'defend' ? 'town' : b.id];
-        if (best) { g.textAlign = 'right'; g.fillStyle = '#ffe07a'; g.font = 'bold 26px system-ui, sans-serif'; g.fillText(`Best ${best}`, b.x + b.w - 24, b.y + 19); }
+        g.fillStyle = b.color; g.font = `bold ${wide ? 38 : 31}px system-ui, sans-serif`;
+        g.fillText(title, b.x + 18, b.y + 29, wide ? 180 : 270);
+        g.fillStyle = '#d0d4e0'; g.font = `${wide ? 24 : 20}px system-ui, sans-serif`;
+        const best = pick ? pick.best : this.state.best[b.id === 'defend' ? 'town' : b.id];
+        if (wide || pick) g.fillText(sub, b.x + 18, b.y + b.h - (wide ? 24 : 15), b.w - 36);
+        else {
+          // two lines beside the best score
+          const words = sub.split(' '), room = b.w - (best ? 170 : 36);
+          let line = '', y = b.y + 63;
+          for (const word of words) { if (g.measureText(line + word).width > room && line) { g.fillText(line, b.x + 18, y); line = ''; y += 24; } line += word + ' '; }
+          g.fillText(line, b.x + 18, y);
+        }
+        if (best) { g.textAlign = 'right'; g.fillStyle = '#ffe07a'; g.font = 'bold 22px system-ui, sans-serif'; g.fillText(`Best ${best}`, b.x + b.w - 14, b.y + 68); }
         g.textAlign = 'center';
       } else {
         g.fillStyle = b.color; g.font = `bold ${b.w < 250 ? 26 : 30}px system-ui, sans-serif`;
@@ -376,8 +387,7 @@ export class UI {
     else if (id === 'rebuild') this.actions.rebuild();
     else if (id === 'turn') { this.snap = this.actions.toggleTurn(); this.paint(); }
     else if (id === 'powers') this.actions.powers();
-    else if (id === 'boss') this.actions.boss();
-    else if (id === 'rival') this.actions.rival();
+    else if (id.startsWith('pick:')) this.actions.pick(id.slice(5) as MenuChoice);
     else if (id === 'music') this.actions.music();
     else if (id.startsWith('diff:')) this.actions.difficulty(id.slice(5) as Mode);
     else if (id === 'close') this.actions.close();
@@ -399,9 +409,15 @@ export class UI {
     if (sub) {
       g.font = '42px system-ui, sans-serif';
       g.lineWidth = 9;
-      g.strokeText(sub, 512, 200, 1000);
-      g.fillStyle = '#f0f0f6';
-      g.fillText(sub, 512, 200, 1000);
+      // a longer line, such as what somebody says, goes on two
+      const lines = [''];
+      for (const word of sub.split(' ')) { if (lines.length < 2 && g.measureText(lines[lines.length - 1] + word).width > 940) lines.push(''); lines[lines.length - 1] += word + ' '; }
+      lines.forEach((line, i) => {
+        const y = lines.length > 1 ? 178 + i * 50 : 200;
+        g.strokeText(line.trim(), 512, y, 1000);
+        g.fillStyle = '#f0f0f6';
+        g.fillText(line.trim(), 512, y, 1000);
+      });
     }
     this.bannerTex.needsUpdate = true;
     this.bannerLeft = this.bannerTotal = seconds;
