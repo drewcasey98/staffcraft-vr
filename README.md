@@ -72,6 +72,8 @@ The valley is a real place with things in it that powers use up and leave marked
 
 The quick way to change power, built for bare hands: **close your left hand into a fist** (or hold **X** on a controller). A wheel of powers opens in the air where your hand is and stays put. Move your fist toward the power you want and **open your hand** (or let go of X). The world runs in slow motion while the wheel is open, so you can switch in the middle of a fight. The slot at the bottom opens the menu. Letting go in the middle changes nothing.
 
+The left fist is also a flamethrower. It pours fire instead of opening the wheel when it is plainly aimed at something: the arm is straight, or the knuckles point at the ground, or the right fist is closed as well. And from an open wheel, **punch forward** through the flame in the middle and the wheel gives way to fire. It keeps burning until you open the hand.
+
 With the elements, the middle of the wheel has four element tokens (fire up, water right, earth down, air left). A short flick onto one and letting go switches element and keeps the move you last used with it. Resting on one for a moment turns the outer ring into that element's ten moves, so any move of any element is one gesture away.
 
 ### The ring
@@ -114,7 +116,7 @@ The three shields (Bubble Shield, Stone Guard, Wind Wall) turn away part of ever
 | Cast | Right trigger (tap or hold) | Right-hand pinch | Left click |
 | Pick a power | Hold **X**, move to a power on the wheel, let go. **B** steps to the next, or use the ring | Close the left fist alone, move to a power on the wheel, open the hand. Also the ring | Hold C and move the mouse, or 1 to 0 |
 | Pick an element | The wheel's inner tokens | The wheel's inner tokens, or a stud on the ring | Hold C, or G next element |
-| Flamethrowers and flight | Squeeze a grip: that hand pours fire, whatever power is chosen. Both grips pointed at the ground lift you. **A** to drop | Close the right fist, or both fists, and point the knuckles | Hold F (aim at the ground to fly). Space to drop |
+| Flamethrowers and flight | Squeeze a grip: that hand pours fire, whatever power is chosen. Both grips pointed at the ground lift you. **A** to drop | Close the right fist, or both, and point the knuckles. The left alone: punch forward, or hold the arm straight | Hold F (aim at the ground to fly). Space to drop |
 | How long you can fly | As long as you like in Free Play and The Elements. In a battle about 8 seconds (14 against the Storm Dragon), shown by the blue line under your health; landing for 3 seconds brings it all back | The same | The same |
 | Steer in the air | You are pushed away from your own flames: aim them behind you to go forward, at the sky to come down | The same | The same |
 | Menu and game modes | **Y**, or the wheel's bottom slot | The wheel's bottom slot, or the ring's silver stud | M or Tab |
@@ -199,7 +201,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 
 ## Tuning notes
 
-Values that are guesses until tried on a headset: how tightly the left hand must close to count as a fist and how far it must open again (`curl` and the 1.0 and 1.3 thresholds in `readWheel`, `xrInput.ts`), the size of the power wheel (`R_ITEMS`, `R_INNER`, `R_DEAD` in `wheel.ts`), how the ribbon effects look and what they cost on the headset (`flow.ts`, and the jet settings in `elements.ts`), where the ring sits behind the left controller (`GRIP_TO_GAUNTLET` in `xrInput.ts`), how far a twist of the hand turns the ring (`GAIN` in `ring.ts`) and how close the right hand must be to take hold of it (`xrInput.ts`), the push it takes to lift off and the flying speed (`LIFT_OFF`, `FLY_MAX` in `locomotion.ts`), the palm-push speed threshold (`xrInput.ts`), the physics budget and the cap on moving pieces (`budgetMs` in `pieces.ts`, `QUALITY` in `main.ts`), enemy health and damage (`enemies.ts`, `game.ts`), and everything about how the headset reports a room in mixed reality (`room.ts`).
+Values that are guesses until tried on a headset: how tightly the left hand must close to count as a fist and how far it must open again (`curl` and the 1.0 and 1.3 thresholds in `readFist`, `xrInput.ts`), how far a punch goes and how straight an arm must be to turn the left fist to fire (`PUNCH`, `STRAIGHT`, `STEEP` in `xrInput.ts`), the size of the power wheel (`R_ITEMS`, `R_INNER`, `R_DEAD` in `wheel.ts`), how the ribbon effects look and what they cost on the headset (`flow.ts`, and the jet settings in `elements.ts`), where the ring sits behind the left controller (`GRIP_TO_GAUNTLET` in `xrInput.ts`), how far a twist of the hand turns the ring (`GAIN` in `ring.ts`) and how close the right hand must be to take hold of it (`xrInput.ts`), the push it takes to lift off and the flying speed (`LIFT_OFF`, `FLY_MAX` in `locomotion.ts`), the palm-push speed threshold (`xrInput.ts`), the physics budget and the cap on moving pieces (`budgetMs` in `pieces.ts`, `QUALITY` in `main.ts`), enemy health and damage (`enemies.ts`, `game.ts`), and everything about how the headset reports a room in mixed reality (`room.ts`).
 
 ## Ideas for next versions
 

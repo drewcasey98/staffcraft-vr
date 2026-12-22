@@ -13,6 +13,9 @@ import type { Ability, Group } from './abilities';
  * With the elements there is a small inner ring too: a short move picks the
  * element (up fire, right water, down earth, left air), a longer one picks a
  * move. The slot at the bottom opens the game menu.
+ *
+ * For bare hands the flame in the middle is a way through: punch the fist
+ * straight forward and the wheel gives way to the flamethrower (see XRInput).
  */
 export interface WheelCallbacks {
   select(group: number, item: number): void;
@@ -27,7 +30,7 @@ type Hover = { kind: 'item'; i: number } | { kind: 'group'; g: number } | { kind
 const CELL = 128, COLS = 8;
 const R_DEAD = 0.024, R_INNER = 0.064, R_ITEMS = 0.112, R_GROUPS = 0.043;
 const STEP = Math.PI / 6;
-const PER_GROUP = 11, GROUP_CELLS = 48, MENU_CELL = 56;
+const PER_GROUP = 11, GROUP_CELLS = 48, MENU_CELL = 56, FIRE_CELL = 57;
 
 function shade(hex: string, k: number) {
   const c = new THREE.Color(hex).multiplyScalar(k);
@@ -116,6 +119,8 @@ export class Wheel {
   /** Add this to the player rig: the wheel is placed in the rig's coordinates so it stays put while you fly. */
   readonly group = new THREE.Group();
   isOpen = false;
+  /** How far the fist has been punched toward fire, 0 to 1; null when that is not how fire is made. */
+  fire: number | null = null;
   private groups: Group[] = [];
   private atlas: THREE.CanvasTexture;
   private atlasCanvas = document.createElement('canvas');
@@ -123,6 +128,7 @@ export class Wheel {
   private slots: THREE.Mesh[] = [];
   private petals: THREE.Mesh[] = [];
   private menuSlot: THREE.Mesh;
+  private fireSlot: THREE.Mesh;
   private halo: THREE.Mesh;
   private mark: THREE.Mesh;
   private cursor: THREE.Mesh;
@@ -210,6 +216,11 @@ export class Wheel {
     this.menuSlot.renderOrder = 22;
     this.menuSlot.position.set(0, -R_ITEMS, 0.001);
     setCell(this.menuSlot, MENU_CELL);
+    this.fireSlot = new THREE.Mesh(plane(), new THREE.MeshBasicMaterial({ map: this.atlas, ...overlay }));
+    this.fireSlot.renderOrder = 22;
+    this.fireSlot.scale.setScalar(0.034);
+    this.fireSlot.visible = false;
+    setCell(this.fireSlot, FIRE_CELL);
 
     this.labelCanvas.width = 512; this.labelCanvas.height = 144;
     this.labelTex = new THREE.CanvasTexture(this.labelCanvas);
@@ -219,7 +230,7 @@ export class Wheel {
     this.label.position.set(0, 0.215, 0);
     this.label.renderOrder = 22;
 
-    this.group.add(this.back, this.halo, this.mark, ...this.slots, ...this.petals, this.menuSlot, this.label, this.cursor);
+    this.group.add(this.back, this.halo, this.mark, ...this.slots, ...this.petals, this.menuSlot, this.fireSlot, this.label, this.cursor);
     this.group.visible = false;
   }
 
@@ -233,6 +244,7 @@ export class Wheel {
       medallion(g, GROUP_CELLS + gi, grp.color, grp.glyph);
     });
     medallion(g, MENU_CELL, '#cfd6e6', 'menu');
+    medallion(g, FIRE_CELL, '#ff8a3a', 'fire');
     this.atlas.needsUpdate = true;
     this.shown = -1;
   }
@@ -265,6 +277,8 @@ export class Wheel {
     this.isOpen = true;
     this.openT = 0;
     this.closing = 0;
+    this.fire = null;
+    this.fireSlot.visible = false;
     this.hover = null;
     this.dwell = 0;
     this.shown = -1;
@@ -302,6 +316,7 @@ export class Wheel {
   /** Follow the hand (rig coordinates) while the wheel is held open. */
   track(hand: THREE.Vector3, dt: number) {
     if (!this.isOpen) return;
+    if (this.fire !== null && !this.fireSlot.visible) { this.fireSlot.visible = true; this.paintLabel(); }
     this.group.updateMatrix();
     const l = this.local.copy(hand).applyMatrix4(new THREE.Matrix4().copy(this.group.matrix).invert());
     this.point(l.x, l.y, dt);
@@ -313,6 +328,7 @@ export class Wheel {
     const reach = Math.hypot(x, y), lim = 0.16;
     this.cursor.position.set(reach > lim ? (x / reach) * lim : x, reach > lim ? (y / reach) * lim : y, 0.003);
     const h = this.pick(x, y);
+    this.cursor.visible = this.fire === null || reach > R_DEAD * 0.7; // do not cover the flame in the middle
     if (!this.same(h, this.hover)) {
       this.hover = h;
       this.dwell = 0;
@@ -341,7 +357,8 @@ export class Wheel {
     if (!h) {
       const cur = this.groups[this.equipped.g]?.items[this.equipped.i];
       title = cur?.name ?? ''; color = cur?.color ?? '#fff';
-      sub = this.groups.length > 1 ? 'Short move: element.  Long move: power' : 'Move toward a power, then let go';
+      if (this.fire !== null) sub = this.groups.length > 1 ? 'Near: element.  Far: power.  Punch: fire' : 'Move: choose a power.  Punch forward: fire';
+      else sub = this.groups.length > 1 ? 'Short move: element.  Long move: power' : 'Move toward a power, then let go';
     } else if (h.kind === 'item') { const it = grp.items[h.i]; title = it.name; sub = it.hint; color = it.color; }
     else if (h.kind === 'group') { const gg = this.groups[h.g]; title = gg.name; sub = gg.hint; color = gg.color; }
     else { title = 'Menu'; sub = 'Game modes, difficulty, rebuild'; color = '#cfd6e6'; }
@@ -385,6 +402,9 @@ export class Wheel {
     this.slots.forEach((m, i) => { if (m.visible) grow(m, h?.kind === 'item' && h.i === i, 0.048); });
     this.petals.forEach((m, i) => grow(m, (h?.kind === 'group' && h.g === i) || (h?.kind !== 'group' && this.shown === i), 0.036));
     grow(this.menuSlot, h?.kind === 'menu', 0.044);
+    const f = this.fire ?? 0;
+    this.fireSlot.scale.setScalar(0.034 * (1 + f * 1.6));
+    (this.fireSlot.material as THREE.MeshBasicMaterial).opacity = e * (0.75 + 0.25 * f);
     // the glow sits behind whatever is highlighted, in its colour
     const target = !h ? null : h.kind === 'item' ? this.slots[h.i] : h.kind === 'group' ? this.petals[h.g] : this.menuSlot;
     this.halo.visible = !!target;
@@ -401,6 +421,7 @@ export class Wheel {
   private setOpacity(k: number) {
     this.mat.opacity = k;
     (this.back.material as THREE.MeshBasicMaterial).opacity = k;
+    (this.fireSlot.material as THREE.MeshBasicMaterial).opacity = k;
     (this.label.material as THREE.MeshBasicMaterial).opacity = k;
     (this.mark.material as THREE.MeshBasicMaterial).opacity = 0.9 * k;
     (this.halo.material as THREE.MeshBasicMaterial).opacity = k;

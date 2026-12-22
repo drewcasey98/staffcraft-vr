@@ -402,7 +402,7 @@ async function start() {
   const TIPS: [string, string, string][] = [
     ['To move', 'Pinch and hold your LEFT finger and thumb, aim the arc, let go', 'Left stick walks. Or hold the left trigger, aim the arc, let go'],
     ['To fly', 'Close BOTH fists and point your knuckles at the ground', 'Squeeze BOTH grips and point them at the ground'],
-    ['To change power', 'Close your LEFT fist, move it to a power, open your hand', 'Hold X, move to a power, let go'],
+    ['To change power', 'Close your LEFT fist, move it to a power, open your hand. Punch forward for fire', 'Hold X, move to a power, let go'],
   ];
   const tips = { t: 3, next: 0, done: [false, false, false], shown: [0, 0, 0] };
   let roomNote = 0;
@@ -551,10 +551,11 @@ async function start() {
       const grip = xr.wheelGrip ? xr.wheelPoint() : null;
       if (grip && !wheel.isOpen) openWheel(grip);
       if (wheel.isOpen) {
+        wheel.fire = xr.leftIsHand ? xr.punch : null;
         if (grip) wheel.track(player.worldToLocal(grip), realDt);
         if (!xr.wheelGrip) wheel.close(!xr.wheelLost);
       }
-      // grips (or clenched fists) pour fire from the hands whatever power is chosen, and that is also how you fly
+      // grips (or aimed fists) pour fire from the hands whatever power is chosen, and that is also how you fly
       bending.grips.R = ui.open || wheel.isOpen ? null : xr.flameAim('right');
       bending.grips.L = ui.open || wheel.isOpen ? null : xr.flameAim('left');
       if (xr.fistOf('right') && casting.held) casting.end();

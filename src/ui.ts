@@ -221,11 +221,12 @@ export class UI {
   /** The controls, side by side for bare hands and for controllers. */
   private paintHelp(g: CanvasRenderingContext2D) {
     const rows: [string, string, string][] = [
-      ['Walk', 'Pinch your LEFT finger and thumb and hold. An arc shows where you will go. Let go to glide there.', 'Left stick walks, right stick turns. Or hold the left trigger, aim the arc, let go.'],
-      ['Fly', 'Close BOTH fists and point your knuckles at the ground. Fire lifts you. Open your hands to hover. In battles you tire: watch the blue line, land to rest.', 'Squeeze BOTH grips and point them at the ground. Let go to hover. In battles you tire: watch the blue line, land to rest.'],
+      ['Walk', 'Pinch and hold your LEFT finger and thumb, aim the arc, let go to glide there.', 'Left stick walks, right stick turns. Or hold the left trigger, aim the arc, let go.'],
+      ['Fly', 'Close BOTH fists, knuckles to the ground. Open your hands to hover. In battles, land to rest.', 'Squeeze BOTH grips, pointed at the ground. Let go to hover. In battles, land to rest.'],
       ['Steer', 'The fire pushes you the other way: aim it behind you to go forward, at the sky to come down.', 'The same: you always move away from your own flames.'],
       ['Cast', 'Pinch your RIGHT finger and thumb. Hold to charge, or hold and draw a line for cutting powers.', 'Right trigger. Hold to charge, or hold and draw.'],
       ['Powers', 'Close your LEFT fist alone. A wheel opens: move your fist to a power, open your hand.', 'Hold X: the wheel opens. Move to a power, let go. B steps to the next power.'],
+      ['Fire', 'Close your RIGHT fist. LEFT fist: punch it forward, or close it with your arm straight.', 'Squeeze a grip: that hand pours fire.'],
       ['Defend', 'Cut, hit, turn or catch what they throw. Do it as the closing ring turns gold and they reel.', 'The same. A perfect counter slows time and adds half again to your damage.'],
       ['Menu', 'Bottom slot of the power wheel.', 'Y, or the bottom slot of the wheel.'],
     ];
@@ -245,17 +246,17 @@ export class UI {
       const words = text.split(' ');
       let line = '', yy = y;
       for (const word of words) {
-        if (g.measureText(line + word).width > w && line) { g.fillText(line.trim(), x, yy); line = ''; yy += 25; }
+        if (g.measureText(line + word).width > w && line) { g.fillText(line.trim(), x, yy); line = ''; yy += 23; }
         line += word + ' ';
       }
       g.fillText(line.trim(), x, yy);
     };
     rows.forEach((r, i) => {
-      const y = top + 54 + i * 82;
+      const y = top + 50 + i * 73;
       g.textAlign = 'left';
       g.fillStyle = '#ffe07a'; g.font = 'bold 30px Georgia, serif';
       g.fillText(r[0], x0, y + 12);
-      g.fillStyle = '#e8eaf2'; g.font = '21px system-ui, sans-serif';
+      g.fillStyle = '#e8eaf2'; g.font = '20px system-ui, sans-serif';
       wrap(r[1], cx[0] + 4, y, cw - 8);
       wrap(r[2], cx[1] + 4, y, cw - 8);
     });

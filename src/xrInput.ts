@@ -55,6 +55,11 @@ const GRIP_TO_GAUNTLET = new THREE.Matrix4()
  * gauntlet and teleports. Works the same with Touch controllers or bare hands
  * because the Quest maps a pinch to the same "select" event as the trigger.
  */
+// Telling a left fist that wants fire from one that wants the power wheel (metres)
+const PUNCH = 0.11; // a push away from you this long, through the wheel, turns it into fire
+const STRAIGHT = 0.62; // shoulder to knuckles: past this the arm is straight, and the fist is aimed at something
+const STEEP = -0.8; // knuckles this far down are aimed at the ground, to fly
+
 export class XRInput {
   readonly staff = new THREE.Group();
   readonly crystal: THREE.Mesh;
@@ -86,7 +91,12 @@ export class XRInput {
   wheelGrip = false;
   private wheelButton = false;
   private flameLatch = false;
-  /** The wheel was let go because the hand went out of sight, not because it opened. */
+  /** How far a bare left fist has been pushed through the wheel, 0 to 1. At 1 it becomes a flamethrower. */
+  punch = 0;
+  private wheelT = 0;
+  private from = new THREE.Vector3();
+  private ahead = new THREE.Vector3();
+  /** The wheel closed without a choice: the hand went out of sight, or turned to fire. */
   wheelLost = false;
   /** Off while the game menu is up. */
   canWheel = true;
@@ -163,6 +173,7 @@ export class XRInput {
   get right() { return this.bySide.right ?? null; }
   get left() { return this.bySide.left ?? null; }
   /** True when the casting hand is a bare hand rather than a controller. */
+  get leftIsHand() { return !!this.left?.isHand; }
   get rightIsHand() { return !!this.right?.isHand; }
 
   setSpellColor(c: THREE.Color) {
@@ -347,9 +358,11 @@ export class XRInput {
   }
 
   /**
-   * Fists and grips. With bare hands the left fist alone holds the power wheel;
-   * the right fist, or both fists together, pour fire (see flameAim). With
-   * controllers the wheel is the X button and the grips are the flamethrowers.
+   * Fists and grips. With bare hands the right fist pours fire (see flameAim).
+   * The left fist opens the power wheel, and pours fire instead when it is
+   * plainly aimed: the arm is straight, the knuckles point at the ground, the
+   * right fist is closed too, or it is punched forward through the open wheel.
+   * With controllers the wheel is the X button and the grips are the flamethrowers.
    */
   private readWheel(dt: number) {
     const l = this.left, r = this.right;
@@ -361,9 +374,11 @@ export class XRInput {
         const seen = this.readFist(l, dt);
         if (!seen && this.wheelGrip && !l.fist) this.wheelLost = true;
         if (l.fist) l.noTeleport = true; else if (!l.selecting) l.noTeleport = false;
-        // both fists at once are flamethrowers, not the wheel
         if (!l.fist) this.flameLatch = false;
-        else if (!this.wheelGrip && !!r?.fist) this.flameLatch = true;
+        else if (!this.flameLatch && seen && this.wantsFire(l, !!r?.fist, dt)) {
+          this.flameLatch = true;
+          this.wheelLost = this.wheelGrip;
+        }
         on = l.fist && !this.flameLatch;
       } else {
         on = this.wheelButton;
@@ -373,11 +388,42 @@ export class XRInput {
       }
     }
     this.wheelGrip = on && this.canWheel;
+    if (!this.wheelGrip) this.punch = 0;
+  }
+
+  /** Whether a closed left fist is meant as a flamethrower. Once it is, it stays one until the hand opens. */
+  private wantsFire(l: HandState, rightFist: boolean, dt: number): boolean {
+    const wrist = l.hand.joints['wrist'], knuckle = l.hand.joints['middle-finger-phalanx-proximal'];
+    if (!wrist || !knuckle) return false;
+    const k = knuckle.getWorldPosition(new THREE.Vector3());
+    const dir = k.clone().sub(wrist.getWorldPosition(new THREE.Vector3())).normalize();
+    const head = this.camera.getWorldPosition(new THREE.Vector3());
+    const rel = k.sub(head); // from the head, so that flying or walking does not count as a push
+    if (!this.wheelGrip) {
+      this.wheelT = 0;
+      this.punch = 0;
+      const look = this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+      this.from.copy(rel);
+      this.ahead.copy(rel).setY(0);
+      if (this.ahead.length() < 0.15) this.ahead.copy(look);
+      this.ahead.normalize();
+      if (rightFist || dir.y < STEEP) return true;
+      // the left shoulder is about here; an arm stretched out from it is aiming
+      const arm = rel.clone().sub(new THREE.Vector3(look.z * 0.18, -0.22, -look.x * 0.18));
+      return arm.length() > STRAIGHT && arm.normalize().dot(dir) > 0.75;
+    }
+    this.wheelT += dt;
+    const moved = rel.sub(this.from), forward = moved.dot(this.ahead), side = moved.addScaledVector(this.ahead, -forward).length();
+    // choosing moves the fist up, down and across; a punch goes straight away from you
+    this.punch = THREE.MathUtils.clamp((forward - side * 0.75) / (PUNCH * 0.6), 0, 1) * THREE.MathUtils.clamp(forward / PUNCH, 0, 1);
+    if (this.punch >= 1) return true;
+    // the right fist followed a moment later: both were meant as flames
+    return rightFist && (this.wheelT < 0.5 || Math.hypot(forward, side) < 0.03);
   }
 
   /**
    * Where a hand is pouring fire, or null. A squeezed grip on a controller; with
-   * bare hands the right fist, or the left one when both are clenched. The flame
+   * bare hands the right fist, or the left one when it is aimed (readWheel). The flame
    * leaves along the forearm, the way the knuckles point.
    */
   flameAim(side: Side): Aim | null {
