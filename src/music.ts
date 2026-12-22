@@ -1,4 +1,4 @@
-import type { Sfx } from './effects';
+import type { Sfx } from './sound';
 
 /**
  * The score. Nothing is recorded: a small orchestra is synthesized once, note
@@ -179,20 +179,21 @@ function filterChain(_c: BaseAudioContext, to: AudioNode, f: BiquadFilterNode) {
 
 /** Play every instrument once and keep the recordings. Runs off the main thread. */
 export async function buildBank(onVoice?: (v: Voice, s: Sample[]) => void): Promise<Bank> {
-  const bank: Bank = {};
+  const bank: Bank = {}, echo = hall(new OfflineAudioContext(2, 1, RATE));
   // what the valley needs first, then drums, then the rest
   for (const v of ['harp', 'strings', 'flute', 'short', 'drum', 'tom', 'tick', 'horn', 'swell', 'choir', 'violin', 'anvil'] as Voice[]) {
     const { notes, len, wet, make } = MAKE[v], tail = wet > 0.3 ? 1.2 : 0.4;
     const made = await Promise.all(notes.map(async (midi) => {
       const ctx = new OfflineAudioContext(2, Math.ceil(RATE * (len + tail)), RATE);
       const dry = ctx.createGain(), send = ctx.createGain(), room = ctx.createConvolver();
-      room.normalize = true; room.buffer = hall(ctx); send.gain.value = wet * 1.5;
+      room.normalize = true; room.buffer = echo; send.gain.value = wet * 1.5;
       dry.connect(ctx.destination); dry.connect(send).connect(room).connect(ctx.destination);
       make(ctx, dry, hz(midi), len);
       return { midi, buf: await ctx.startRendering() };
     }));
     bank[v] = made;
     onVoice?.(v, made);
+    await new Promise((go) => setTimeout(go, 30)); // let the game draw between instruments
   }
   return bank;
 }
@@ -262,7 +263,7 @@ export class Music {
     // a different piece: fade, then start from its top
     if (this.next !== this.song) {
       this.fade -= dt / 1.1;
-      if (this.fade <= 0) { this.song = this.next; this.step = 0; this.pass = 0; this.when = now + 0.12; }
+      if (this.fade <= 0) { this.song = this.next; this.step = 0; this.pass = 0; this.when = now + 0.12; this.mixes.clear(); }
     } else this.fade = Math.min(1, this.fade + dt / 0.5);
     const calm = SONGS[this.song].calm;
     this.master.gain.setTargetAtTime([0, 0.2, 0.42][this.volume] * Math.max(0, this.fade) * (calm ? 0.8 : 1), now, 0.08);
@@ -296,10 +297,8 @@ export class Music {
     const len = s.bar * six;
     if (i === 0) {
       const tones = [0, 2, 4].map((k) => note(chord + k));
-      this.hit('strings', near(note(chord), 36), t, len * 1.05, s.calm ? 0.5 : 0.75, 'pad');
-      for (const m of tones) this.hit('strings', near(m, 53), t, len * 1.05, s.calm ? 0.4 : 0.42, 'pad');
-      if (!s.calm) for (const m of tones) this.hit('choir', near(m, 57), t, len * 1.05, 0.62, 'choir');
-      if (!s.calm) this.hit('choir', near(note(chord), 45), t, len * 1.05, 0.55, 'choir');
+      this.chord('strings', [[near(note(chord), 36), s.calm ? 0.5 : 0.75], ...tones.map((m): [number, number] => [near(m, 53), s.calm ? 0.4 : 0.42])], t, len * 1.05, 'pad');
+      if (!s.calm) this.chord('choir', [...tones.map((m): [number, number] => [near(m, 57), 0.62]), [near(note(chord), 45), 0.55]], t, len * 1.05, 'choir');
       if (last && !s.calm) this.hit('swell', 60, t + len - 2, 3.4, 0.7, 'drums');
     }
     const p = s.pulse[i];
@@ -341,21 +340,51 @@ export class Music {
   }
 
   private hit(v: Voice, midi: number, t: number, dur: number, gain: number, layer: Layer, pan = 0) {
-    const set = this.bank[v], ctx = this.ctx!;
     // nobody hears a silent layer, so don't play it
-    if (!set || (!SONGS[this.song].calm && this.heat < LAYERS[layer][0] - 0.02)) return;
+    if (!this.bank[v] || this.silent(layer)) return;
+    let to: AudioNode = this.gains[layer];
+    if (pan) { const p = this.ctx!.createStereoPanner(); p.pan.value = pan; p.connect(to); to = p; }
+    this.sing(this.ctx!, v, midi, Math.max(t, this.ctx!.currentTime), dur, gain, to, () => { if (pan) to.disconnect(); });
+  }
+
+  private silent(layer: Layer) { return !SONGS[this.song].calm && this.heat < LAYERS[layer][0] - 0.02; }
+
+  /** One note on one instrument. */
+  private sing(ctx: BaseAudioContext, v: Voice, midi: number, at: number, dur: number, gain: number, to: AudioNode, done?: () => void) {
+    const set = this.bank[v]!;
     let best = set[0];
     for (const s of set) if (Math.abs(s.midi - midi) < Math.abs(best.midi - midi)) best = s;
     const src = ctx.createBufferSource(), g = ctx.createGain(), rate = 2 ** ((midi - best.midi) / 12);
     src.buffer = best.buf; src.playbackRate.value = rate;
-    const at = Math.max(t, ctx.currentTime), end = at + Math.min(dur, best.buf.duration / rate), out = Math.min(0.5, 0.12 + dur * 0.15);
+    const end = at + Math.min(dur, best.buf.duration / rate), out = Math.min(0.5, 0.12 + dur * 0.15);
     g.gain.setValueAtTime(gain, at);
-    g.gain.setValueAtTime(gain, end);
     g.gain.setTargetAtTime(0, end, out / 2);
-    let to: AudioNode = g;
-    if (pan) { const p = ctx.createStereoPanner(); p.pan.value = pan; g.connect(p); to = p; }
-    src.connect(g); to.connect(this.gains[layer]);
+    src.connect(g).connect(to);
     src.start(at); src.stop(end + out * 2.5);
-    src.onended = () => { to.disconnect(); };
+    src.onended = () => { src.disconnect(); g.disconnect(); done?.(); };
   }
+
+  /**
+   * Several notes held together. A chord that comes round again is mixed down
+   * the first time and played as one recording after that: held chords are
+   * most of the work in a battle piece.
+   */
+  private chord(v: Voice, notes: [number, number][], t: number, dur: number, layer: Layer) {
+    const ctx = this.ctx!;
+    if (!this.bank[v] || this.silent(layer)) return;
+    const key = `${this.song} ${v} ${notes.join(' ')}`, mix = this.mixes.get(key), at = Math.max(t, ctx.currentTime);
+    if (mix) {
+      const src = ctx.createBufferSource();
+      src.buffer = mix; src.connect(this.gains[layer]); src.start(at);
+      src.onended = () => src.disconnect();
+      return;
+    }
+    for (const [m, g] of notes) this.sing(ctx, v, m, at, dur, g, this.gains[layer]);
+    if (mix === null) return; // on its way
+    this.mixes.set(key, null);
+    const off = new OfflineAudioContext(2, Math.ceil(RATE * (dur + 1.3)), RATE);
+    for (const [m, g] of notes) this.sing(off, v, m, 0, dur, g, off.destination);
+    void off.startRendering().then((b) => { if (this.mixes.has(key)) this.mixes.set(key, b); });
+  }
+  private mixes = new Map<string, AudioBuffer | null>();
 }
