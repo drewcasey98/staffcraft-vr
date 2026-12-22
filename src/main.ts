@@ -19,6 +19,7 @@ import './serpent';
 import './dragon';
 import './rival';
 import { Boons } from './boons';
+import { Villagers } from './villagers';
 import { Game } from './game';
 import { Music } from './music';
 import { UI } from './ui';
@@ -265,13 +266,14 @@ async function start() {
     close: () => ui.hide(),
   });
   horde.onFirestorm = (at) => bending.firestorm(at);
+  const folk = new Villagers(stage, village.buildings);
   const game = new Game(stage, horde, {
     banner: (title, sub, color, seconds) => ui.say(title, sub, color, seconds),
     rebuild: (keep) => { rebuild(); if (keep) clearOfHouses(); },
     place: (x, z, yaw) => { if (!roomMode) locomotion.place(x, z, yaw); },
     finished: () => { casting.end(); pushMenu(); ui.show(); },
     guard: () => bending.guard,
-  });
+  }, folk);
   nature.onNote = (title, sub, color) => ui.say(title, sub, color, 3.5);
   const toggleMenu = () => {
     if (ui.open) ui.hide();
@@ -626,6 +628,7 @@ async function start() {
     music.play(game.tune, game.heat);
     music.update(realDt, stage.frozen || worldDt < realDt * 0.6);
     horde.update(worldDt);
+    folk.update(worldDt, horde.list);
     nature.update(worldDt);
     village.update(worldDt);
 
@@ -710,7 +713,7 @@ async function start() {
   if (import.meta.env.DEV) {
     Object.assign(window, {
       __game: {
-        music, boons,
+        music, boons, folk,
         THREE, scene, physics, spells, bending, camera, player, renderer, fx, locomotion, ring, wheel, openWheel, deskWheel, xr, frame, rebuild, SPELLS, MOVES, stage, horde, game, ui, hud, terrain, world, village, boundary, room, Room,
         selectSpell: (i: number) => { setLoadout(WIZARD, false); equip(0, i); },
         equip, equipGroup, cycle, casting,

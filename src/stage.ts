@@ -57,6 +57,8 @@ export class Stage {
   frozen = false;
   onHaptic: (strength: number, ms: number) => void = () => {};
   onHurt: (amount: number, from: THREE.Vector3) => void = () => {};
+  /** Something of the enemy's came down here (villagers had better not be under it). */
+  onStrike: (at: THREE.Vector3, radius: number) => void = () => {};
   /** A Repulse went off: enemy projectiles inside it are thrown back. `dir` is null for the all-round dome. */
   onRepulse: (center: THREE.Vector3, radius: number, dir: THREE.Vector3 | null) => void = () => {};
   /** Wildfire, water and wind: what powers feed on and leave changed. */
@@ -151,6 +153,7 @@ export class Stage {
     this.terrain.ripple(c, Math.min(2.2, o.strength / 6));
     if (o.fx !== 0) this.fx.explosion(c, o.fx ?? 1, color, o.smoke ?? true);
     if (o.hurtPlayer) {
+      this.onStrike(c, o.radius);
       const d = c.distanceTo(this.feet);
       if (d < o.radius) this.onHurt(o.hurtPlayer * (1 - 0.7 * (d / o.radius)), c);
     }

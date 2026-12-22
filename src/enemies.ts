@@ -158,7 +158,7 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   }
 
   protected get stage() { return this.horde.stage; }
-  protected get height() { return 2.1 * this.scale; }
+  get height() { return 2.1 * this.scale; }
 
   /** Shows a health bar over the enemy (bosses only). */
   protected addBar(width: number) {
@@ -617,6 +617,9 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   protected forward(out = new THREE.Vector3()) { return out.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); }
 }
 
+/** Something in the town that a golem would rather have than the player. */
+export interface Quarry { at: THREE.Vector3; person: boolean }
+
 /** A walking heap of mossy stone. Slow, tough, and it goes straight through walls. */
 export class Golem extends Enemy {
   private state: 'rise' | 'walk' | 'windup' | 'recover' | 'throw' = 'rise';
@@ -635,15 +638,23 @@ export class Golem extends Enemy {
     this.stage.terrain.ripple(this.root, 0.7);
   }
 
-  protected hurt(amount: number) { if (amount > 14 && this.state === 'walk') this.t = -0.2; }
+  /** What it is after, when that is not the player. */
+  private quarry: Quarry | null = null;
+  private lookT = 0;
+  /** Seconds it will still hold a grudge against whoever hurt it. */
+  angry = 0;
+
+  protected hurt(amount: number) { this.angry = 5; if (amount > 14 && this.state === 'walk') this.t = -0.2; }
   protected reeling() { if (this.state !== 'rise') { this.state = 'recover'; this.t = 0.6; } this.lift = 0; }
 
   protected think(dt: number) {
     const stage = this.stage;
-    const player = stage.feet;
     const s = this.scale;
     this.t += dt;
     const A = this.angles;
+    this.angry -= dt; this.lookT -= dt;
+    if (this.lookT <= 0) { this.lookT = 0.4; this.quarry = this.horde.quarry(this); }
+    const prey = this.quarry, player = prey ? prey.at : stage.feet;
     const dist = Math.hypot(player.x - this.root.x, player.z - this.root.z);
     switch (this.state) {
       case 'rise': {
@@ -669,8 +680,8 @@ export class Golem extends Enemy {
           if (stage.physics.smash(this.pos, 0.95 * s, this.forward(), 3.5) > 0) { stage.fx.dust(this.pos, 1.2); stage.fx.sfx.at(this.pos).crack(); }
         }
         this.throwCd -= dt;
-        if (dist < 1.9 * s + 0.6) { this.state = 'windup'; this.t = 0; }
-        else if (dist > 13 && this.throwCd <= 0) { this.state = 'throw'; this.t = 0; this.throwCd = 5 + Math.random() * 5; }
+        if (dist < 1.9 * s + (prey && !prey.person ? 1.4 : 0.6)) { this.state = 'windup'; this.t = 0; }
+        else if (!prey && dist > 13 && this.throwCd <= 0) { this.state = 'throw'; this.t = 0; this.throwCd = 5 + Math.random() * 5; }
         return;
       }
       case 'windup': {
@@ -683,7 +694,7 @@ export class Golem extends Enemy {
         if (this.t >= 0.8) {
           A.armL = A.armR = -0.9;
           const at = this.root.clone().addScaledVector(this.forward(), 1.5 * s);
-          stage.blast(at, { radius: 2.6 * s, strength: 6, breakRadius: 0.9, maxBreak: 3, hurtPlayer: this.kind === 'brute' ? 24 : 12, fx: 0.7 * s, color: new THREE.Color('#c9a56a') });
+          stage.blast(at, { radius: 2.6 * s, strength: prey ? 11 : 6, breakRadius: prey ? 1.5 : 0.9, maxBreak: prey ? 9 : 3, hurtPlayer: this.kind === 'brute' ? 24 : 12, fx: 0.7 * s, color: new THREE.Color('#c9a56a') });
           this.state = 'recover'; this.t = 0;
           this.strikeIn = Infinity;
         }
@@ -720,6 +731,8 @@ export class Horde {
   readonly list: Enemy[] = [];
   readonly shots: Shots;
   onKill: (e: Enemy) => void = () => {};
+  /** What this golem should go for (null for the player). */
+  quarry: (e: Golem) => Quarry | null = () => null;
   onPerfect: (at: THREE.Vector3) => void = () => {};
   /** Someone alight was caught in a wind. */
   onFirestorm: (at: THREE.Vector3) => void = () => {};

@@ -14,6 +14,7 @@ Open the menu with **Y**, from the bottom slot of the power wheel, or by touchin
 |---|---|
 | Free Play | The village is yours. Nothing fights back. |
 | Golem Siege | Waves of stone golems dig out of the ground and march on you. A brute joins every third wave and a boss every fifth. Your best score is kept. |
+| Save the Village | Eight waves come for the town and its sixteen people, not for you. Golems break houses and chase anyone in the street; the villagers run for the nearest solid building, and run again if it falls. Stand in front of a golem or hurt it and it turns on you. A thread of light stands over each one. You are scored on what still stands and who is still alive; losing half the town, or everyone, ends it. Nothing is rebuilt between waves unless you pick the Night Masons. |
 | Rival Duel | Three rounds against another mage who blinks, fires hex bolts, calls down fire and summons golems. |
 | Boss Fight | One great enemy. Touch its name on the menu to choose which. See below. |
 | The Elements | Free play with fire, water, earth and air instead of spells: ten moves per element. |
@@ -174,6 +175,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/serpent.ts`, `src/dragon.ts` | The Lake Serpent and the Storm Dragon |
 | `src/rival.ts` | The other mage |
 | `src/game.ts` | Game modes, health, waves, scoring |
+| `src/villagers.ts` | The townspeople, and which buildings count in Save the Village |
 | `src/boons.ts` | Upgrades and the cards that offer them |
 | `src/ui.ts` | The in-world menu, banners and the damage vignette |
 | `src/hud.ts` | The power card that flashes up in the middle of the view, and the health bar |

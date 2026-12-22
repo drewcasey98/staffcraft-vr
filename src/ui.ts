@@ -31,7 +31,7 @@ interface Button { id: string; x: number; y: number; w: number; h: number; title
 const W = 1024, H = 940;
 const PANEL_W = 1.7, PANEL_H = PANEL_W * (H / W);
 const ROWS: { id: MenuChoice; name: string; blurb: string; color: string }[] = [
-  ...MODES.map((m, i) => ({ ...m, color: ['#9fe39a', '#ffb040', '#c060ff', '#ff5a3a'][i] })),
+  ...MODES.map((m, i) => ({ ...m, color: ['#9fe39a', '#ffb040', '#7ae0c0', '#c060ff', '#ff5a3a'][i] })),
   { id: 'elements', name: 'The Elements', blurb: 'Bend fire, water, earth and air. Ten moves each.', color: '#5fd0ff' },
 ];
 

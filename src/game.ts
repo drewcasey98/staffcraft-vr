@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import type { Stage } from './stage';
 import type { Boon } from './boons';
+import { HEART, type Villagers } from './villagers';
 import type { BossKind, Enemy, Horde } from './enemies';
 import { PLAY_RADIUS } from './terrain';
 
-export type Mode = 'free' | 'siege' | 'duel' | 'colossus';
+export type Mode = 'free' | 'siege' | 'defend' | 'duel' | 'colossus';
 
 export const MODES: { id: Mode; name: string; blurb: string }[] = [
   { id: 'free', name: 'Free Play', blurb: 'The village is yours. Nothing fights back.' },
   { id: 'siege', name: 'Golem Siege', blurb: 'Waves of stone golems. How long can you last?' },
+  { id: 'defend', name: 'Save the Village', blurb: 'Eight waves want the town and its people, not you.' },
   { id: 'duel', name: 'Rival Duel', blurb: 'Three rounds against another mage.' },
   { id: 'colossus', name: 'Boss Fight', blurb: '' },
 ];
@@ -35,6 +37,9 @@ export interface GameHooks {
 }
 
 export const MAX_HP = 100;
+/** Waves in Save the Village, and the share of the town that has to stand. */
+const NIGHTS = 8, LEAST = 0.5;
+const BEACON = new THREE.Color('#ff1800');
 
 /** How hard each kind of fight is. Every battle mode keeps its own setting. */
 export const DIFFICULTY = [
@@ -57,7 +62,7 @@ export class Game {
   pain = 0;
   best: Record<string, number> = {};
   /** Difficulty level (an index into DIFFICULTY) for each battle mode. */
-  difficulty: Record<string, number> = { siege: 1, duel: 1, colossus: 1 };
+  difficulty: Record<string, number> = { siege: 1, defend: 1, duel: 1, colossus: 1 };
   /** Which boss the boss fight is against (an index into BOSSES). */
   pick = 0;
   private state: 'idle' | 'fight' | 'pause' | 'choose' | 'over' = 'idle';
@@ -67,10 +72,23 @@ export class Game {
   private clock = 0;
   private addTimer = 0;
   private boss: Enemy | null = null;
+  private get waves() { return this.mode === 'siege' || this.mode === 'defend'; }
+  /** The way the next wave comes from. */
+  private heading = 0;
   /** The upgrade for the coming wave has been picked. */
   private chosen = false;
 
-  constructor(private stage: Stage, private horde: Horde, private hooks: GameHooks) {
+  constructor(private stage: Stage, private horde: Horde, private hooks: GameHooks, private folk: Villagers) {
+    stage.onStrike = (at, r) => folk.strike(at, r);
+    folk.onLost = (name, left) => { if (this.state === 'fight') this.hooks.banner(`${name} is lost`, left ? `${left} still need you` : '', '#ff8a7a', 1.6); };
+    folk.onFallen = (label) => { if (this.state === 'fight') this.hooks.banner(`${label[0].toUpperCase()}${label.slice(1)} has fallen`, '', '#ffb060', 1.6); };
+    horde.quarry = (e) => {
+      if (!folk.active) return null;
+      const f = stage.feet, d = Math.hypot(f.x - e.root.x, f.z - e.root.z);
+      // stand in front of one, or hurt it, and it turns on you
+      if (f.y - e.root.y < 4 && d < 9 || e.angry > 0 && d < 26) return null;
+      return folk.prey(e.root, e.kind === 'golem');
+    };
     try { this.best = JSON.parse(localStorage.getItem('staffcraft.best') ?? '{}'); } catch { this.best = {}; }
     try {
       const saved = JSON.parse(localStorage.getItem('staffcraft.difficulty') ?? '{}');
@@ -134,6 +152,7 @@ export class Game {
   get status(): string { return this.horde.focus > 0 ? `${this.line}   ·   Focus: damage x1.5` : this.line; }
   private get line(): string {
     if (this.mode === 'siege') return `Wave ${this.wave}   ·   ${this.score} points`;
+    if (this.mode === 'defend') return `Wave ${this.wave} of ${NIGHTS}   ·   Town ${Math.round(this.folk.town * 100)}%   ·   People ${this.folk.left}/${this.folk.count}`;
     if (this.mode === 'duel') return `Round ${this.round} of 3`;
     if (this.mode === 'colossus') return `${Math.floor(this.clock / 60)}:${String(Math.floor(this.clock % 60)).padStart(2, '0')}`;
     return '';
@@ -144,6 +163,7 @@ export class Game {
     if (this.mode === 'free') return '';
     const hp = `♥ ${Math.max(0, Math.ceil(this.hp))}`;
     if (this.mode === 'siege') return `${hp}   Wave ${this.wave}   ${this.score}`;
+    if (this.mode === 'defend') return `${hp}   Town ${Math.round(this.folk.town * 100)}%   ${this.folk.left} people`;
     if (this.mode === 'duel') return `${hp}   Round ${this.round} of 3`;
     return `${hp}   ${Math.floor(this.clock / 60)}:${String(Math.floor(this.clock % 60)).padStart(2, '0')}`;
   }
@@ -170,9 +190,11 @@ export class Game {
     this.state = mode === 'free' ? 'idle' : 'pause';
     this.timer = 2.4;
     const fx = this.stage.fx;
+    this.folk.stop();
     if (mode === 'free') { this.hooks.place(0, 40, 0); return; }
     fx.sfx.fanfare(true);
     if (mode === 'siege') { this.hooks.place(0, 12, 0); this.hooks.banner('Golem Siege', 'They are coming out of the ground', '#ffb040', 2.6); }
+    if (mode === 'defend') { this.folk.start(); this.hooks.place(0, 9, 0); this.hooks.banner('Save the Village', 'They have come for the town, not for you', '#7ae0c0', 3); }
     if (mode === 'duel') { this.hooks.place(0, 14, 0); this.hooks.banner('Rival Duel', 'Best the other mage three times', '#c060ff', 2.6); }
     if (mode === 'colossus') { const f = this.foe; this.hooks.place(...f.you); this.hooks.banner(f.name, f.intro, f.color, 2.8); }
   }
@@ -182,6 +204,7 @@ export class Game {
     if (this.state !== 'choose') return;
     if (b.id === 'heart') this.hp += 25;
     if (b.id === 'mend') this.hp += 45;
+    if (b.id === 'mason') { this.hooks.rebuild(true); this.folk.mended(); }
     this.hp = Math.min(this.maxHp, this.hp);
     this.chosen = true;
     this.state = 'pause';
@@ -194,6 +217,7 @@ export class Game {
     this.mode = 'free';
     this.horde.toughness = this.horde.pace = 1;
     this.horde.nightmare = false;
+    this.folk.stop();
     this.stage.boons.clear();
     this.state = 'idle';
     this.hp = MAX_HP;
@@ -233,16 +257,18 @@ export class Game {
       this.stage.fx.sfx.perfect();
       this.hooks.banner('Second Wind', '', '#9fe39a', 1.8);
     }
-    if (this.hp <= 0) {
-      this.hp = 0;
-      this.state = 'over';
-      this.timer = 4.5;
-      this.stage.slowMo(0.3, 1.5);
-      this.stage.fx.sfx.fanfare(false);
-      const best = this.record();
-      const sub = this.mode === 'siege' ? `You reached wave ${this.wave} with ${this.score} points${best ? '. A new best' : ''}` : this.mode === 'duel' ? `The Rival wins round ${this.round}` : `The ${this.foe.name} still stands`;
-      this.hooks.banner('Defeated', sub, '#ff5a4a', 4.2);
-    }
+    if (this.hp <= 0) this.lose();
+  }
+
+  private lose(why = '') {
+    this.hp = Math.max(0, this.hp);
+    this.state = 'over';
+    this.timer = 4.5;
+    this.stage.slowMo(0.3, 1.5);
+    this.stage.fx.sfx.fanfare(false);
+    const best = this.record();
+    const sub = this.mode === 'siege' ? `You reached wave ${this.wave} with ${this.score} points${best ? '. A new best' : ''}` : this.mode === 'defend' ? `${why || 'You fell'} in wave ${this.wave}. ${this.score} points${best ? ', a new best' : ''}` : this.mode === 'duel' ? `The Rival wins round ${this.round}` : `The ${this.foe.name} still stands`;
+    this.hooks.banner('Defeated', sub, '#ff5a4a', 4.2);
   }
 
   private killed(e: Enemy) {
@@ -268,6 +294,15 @@ export class Game {
     return fallback;
   }
 
+  /** Where a wave of the defence comes from: the edge of town, all from about the same side. */
+  private edgePoint(): [number, number] {
+    for (let i = 0; i < 40; i++) {
+      const a = this.heading + (Math.random() - 0.5) * 1.1, r = 44 + Math.random() * 14, x = HEART.x + Math.cos(a) * r, z = HEART.z + Math.sin(a) * r;
+      if (Math.hypot(x, z) < PLAY_RADIUS && this.stage.terrain.waterDepth(x, z) <= 0 && !this.stage.physics.around(x, z, 2).length) return [x, z];
+    }
+    return this.spawnPoint(24, 40);
+  }
+
   /** Between rounds the village stands again and every scar on the land is gone. The player's wounds stay. */
   private mend() {
     this.horde.clear();
@@ -276,12 +311,27 @@ export class Game {
 
   private nextWave() {
     this.wave++;
+    if (this.mode === 'defend') { this.nextRaid(); return; }
     const n = Math.min(9, 2 + this.wave);
     let at = 0;
     for (let i = 0; i < n; i++) { this.toSpawn.push({ kind: 'golem', at }); at += 0.7; }
     if (this.wave % 3 === 0) this.toSpawn.push({ kind: 'brute', at: at + 0.5 });
     if (this.wave % 5 === 0) this.toSpawn.push({ kind: this.wave % 10 === 0 ? BOSSES[1 + Math.floor(Math.random() * 3)].id : 'colossus', at: at + 2 });
     this.hooks.banner(`Wave ${this.wave}`, this.wave % 5 === 0 ? 'The ground is shaking' : this.wave % 3 === 0 ? 'Something bigger is with them' : '', '#ffb040', 2.2);
+    this.stage.fx.sfx.warn();
+    this.clock = 0;
+  }
+
+  private nextRaid() {
+    const w = this.wave, last = w === NIGHTS;
+    // sides with open ground, not the river
+    const side = [['north', -1.3], ['east', 0.15], ['south', 1.35]] as const, [name, a] = side[Math.floor(Math.random() * side.length)];
+    this.heading = a;
+    let at = 0;
+    for (let i = 0; i < Math.min(12, 3 + w); i++) { this.toSpawn.push({ kind: 'golem', at }); at += 1.1; }
+    for (let i = 0; i < Math.floor(w / 3); i++) this.toSpawn.push({ kind: 'brute', at: at += 1.5 });
+    if (last) this.toSpawn.push({ kind: 'colossus', at: at + 3 });
+    this.hooks.banner(`Wave ${w} of ${NIGHTS}`, last ? `The last of them, and the worst, from the ${name}` : `They are coming from the ${name}`, '#7ae0c0', 2.8);
     this.stage.fx.sfx.warn();
     this.clock = 0;
   }
@@ -309,11 +359,11 @@ export class Game {
     if (this.state === 'pause') {
       this.timer -= dt;
       if (this.timer > 0) return;
-      if (this.mode === 'siege' && this.wave > 0 && !this.chosen) { this.state = 'choose'; this.stage.boons.offer(this.mode, this.nightmare); return; }
+      if (this.waves && this.wave > 0 && !this.chosen) { this.state = 'choose'; this.stage.boons.offer(this.mode, this.nightmare, this.folk.town < 0.97); return; }
       this.chosen = false;
       this.state = 'fight';
-      if (this.wave + this.round > 0) this.mend();
-      if (this.mode === 'siege') this.nextWave();
+      if (this.wave + this.round > 0 && this.mode !== 'defend') this.mend();
+      if (this.waves) this.nextWave();
       else if (this.mode === 'duel') this.nextRound();
       else {
         this.boss = this.horde.spawn(this.foe.id, ...this.foe.at, this.foe.hp);
@@ -331,12 +381,33 @@ export class Game {
       if (s.at > this.clock) continue;
       this.toSpawn.splice(i, 1);
       const big = s.kind !== 'golem' && s.kind !== 'brute';
-      const [x, z] = big ? this.spawnPoint(38, 48) : this.spawnPoint(18, 34);
+      const [x, z] = this.mode === 'defend' ? this.edgePoint() : big ? this.spawnPoint(38, 48) : this.spawnPoint(18, 34);
       const e = this.horde.spawn(s.kind, x, z, big ? 1800 : undefined);
       if (big) this.boss = e;
     }
 
-    if (this.mode === 'siege') {
+    if (this.mode === 'defend') {
+      // a thread of light over each of them, so they can be found among the roofs
+      for (const e of this.horde.list) {
+        const d = e.root.distanceTo(this.stage.feet);
+        if (d < 16) continue;
+        const y = e.root.y + e.height + 2;
+        this.stage.fx.segs.line(e.root.clone().setY(y), e.root.clone().setY(y + 16), 0.03 + d * 0.0012, BEACON);
+      }
+      if (this.folk.left === 0) { this.lose('Nobody is left'); return; }
+      if (this.folk.town < LEAST) { this.lose('The town is lost'); return; }
+      if (this.toSpawn.length === 0 && this.horde.alive === 0) {
+        this.score += Math.round((this.folk.left * 25 + this.folk.town * 400) * this.level.score);
+        this.folk.calm();
+        const kept = `${Math.round(this.folk.town * 100)}% of the town and ${this.folk.left} of ${this.folk.count} people`;
+        if (this.wave >= NIGHTS) { this.win('The village stands', kept, this.folk.left * 150 + Math.round(this.folk.town * 3000)); return; }
+        this.record();
+        this.state = 'pause';
+        this.timer = 2.6;
+        this.hooks.banner(`Wave ${this.wave} beaten`, kept, '#9fe39a', 2.4);
+        this.stage.fx.sfx.fanfare(true);
+      }
+    } else if (this.mode === 'siege') {
       if (this.toSpawn.length === 0 && this.horde.alive === 0) {
         this.score += Math.round(this.wave * 50 * this.level.score);
         this.record();

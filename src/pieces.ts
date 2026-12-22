@@ -439,6 +439,31 @@ export class Physics {
     return out;
   }
 
+  /** The piece of a structure still standing nearest to a point (seen from above, and not up in the roof). */
+  nearestOf(structure: number, x: number, z: number, top: number) {
+    let best: Piece | null = null, bd = Infinity;
+    for (const p of this.byStructure.get(structure) ?? []) {
+      if (p.gone || p.kind !== 'fixed') continue;
+      const d = (p.pos.x - x) ** 2 + (p.pos.z - z) ** 2 + (p.pos.y > top ? 60 : 0);
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best;
+  }
+
+  /** The box on the map a structure stands in, or null if there is nothing of it. */
+  footprint(structure: number) {
+    const list = this.byStructure.get(structure);
+    if (!list?.length) return null;
+    const min = new THREE.Vector2(1e9, 1e9), max = new THREE.Vector2(-1e9, -1e9), v = new THREE.Vector3();
+    for (const p of list) {
+      if (p.size.y < 0.3 && p.pos.y > 3) continue; // eaves hang out over the walls
+      v.copy(p.size).multiplyScalar(0.35);
+      min.x = Math.min(min.x, p.pos.x - v.x); min.y = Math.min(min.y, p.pos.z - v.z);
+      max.x = Math.max(max.x, p.pos.x + v.x); max.y = Math.max(max.y, p.pos.z + v.z);
+    }
+    return { min, max };
+  }
+
   /** How many of the pieces a structure was built from still stand, and how many there were. */
   standing(structure: number) {
     const list = this.byStructure.get(structure);

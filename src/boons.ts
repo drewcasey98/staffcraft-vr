@@ -102,11 +102,11 @@ export class Boons {
   }
 
   /** Hang three different cards in front of the player. */
-  offer(mode: string, nightmare: boolean) {
-    const pool = BOONS.filter((b) => this.n(b.id) < b.max && (!b.only || b.only === mode) && !(b.soft && nightmare));
+  offer(mode: string, nightmare: boolean, damaged = false) {
+    const pool = BOONS.filter((b) => this.n(b.id) < b.max && !b.only && !(b.soft && nightmare));
     const list: Boon[] = [];
-    // the masons are always one of the choices when there is a town to save
-    if (mode === 'defend') list.push(BOONS.find((b) => b.id === 'mason')!);
+    // the masons are always one of the choices when there is a town to mend
+    if (mode === 'defend' && damaged) list.push(BOONS.find((b) => b.id === 'mason')!);
     while (list.length < 3 && pool.length) { const b = pool.splice(Math.floor(Math.random() * pool.length), 1)[0]; if (!list.includes(b)) list.push(b); }
     list.sort(() => Math.random() - 0.5);
     const s = this.stage, f = new THREE.Vector3(0, 0, -1).applyQuaternion(s.look).setY(0);

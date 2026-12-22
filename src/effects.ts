@@ -505,6 +505,8 @@ export class Sfx {
   sear() { this.noiseHit(0.28, 1800, 700, 0.3, 'bandpass'); this.tone(0.26, 74, 66, 0.3, 'sawtooth'); }
   /** A huge thing about to do something terrible. */
   growl(dur = 1.2) { this.tone(dur, 52, 74, 0.5, 'sawtooth', 0, true); this.tone(dur, 78, 110, 0.25, 'square', 0, true); this.noiseHit(dur, 200, 700, 0.3, 'lowpass'); }
+  /** Someone frightened, a short way off. Higher for the small. */
+  cry(size = 1) { const f = 520 / size; this.tone(0.16, f, f * 1.5, 0.12, 'triangle'); this.tone(0.3, f * 1.5, f * 0.9, 0.12, 'triangle', 0.15); this.noiseHit(0.35, 1800, 900, 0.05, 'bandpass'); }
   tick() { this.tone(0.05, 1500, 1400, 0.12, 'square'); }
   charge(dur: number) { this.tone(dur, 90, 520, 0.3, 'sawtooth', 0, true); this.noiseHit(dur, 300, 4000, 0.15, 'bandpass'); }
   zap() { this.noiseHit(0.15, 5000, 1500, 0.35, 'highpass'); this.tone(0.2, 900, 200, 0.15, 'sawtooth'); }
