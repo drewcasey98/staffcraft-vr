@@ -3,7 +3,8 @@ import type { Stage } from './stage';
 import type { Boon } from './boons';
 import { HEART, type Villagers } from './villagers';
 import { dressArena, type MasterKind } from './masters';
-import { AREAS, MISSIONS, Story, type Sky } from './story';
+import { AREAS, MISSIONS, Story } from './story';
+import type { Sky } from './weather';
 import type { Building } from './build';
 import type { BossKind, SquadKind, Enemy, Horde } from './enemies';
 import { PLAY_RADIUS } from './terrain';
@@ -45,8 +46,8 @@ export interface GameHooks {
   place(x: number, z: number, yaw: number): void;
   /** The round is over and the player is back in free play: show the menu. */
   finished(): void;
-  /** What the sky and the weather should be doing. */
-  sky(kind: Sky): void;
+  /** What the sky and the weather should be doing; null for whatever the player chose. */
+  sky(kind: Sky | null): void;
   /** 0..1: how much of a hit the player's own shield turns away right now. */
   guard(): number;
 }
@@ -289,7 +290,7 @@ export class Game {
     this.timer = 2.4;
     const fx = this.stage.fx;
     this.folk.stop();
-    if (mode !== 'story') { this.hooks.sky('day'); this.stage.physics.guarded = -1; }
+    if (mode !== 'story') { this.hooks.sky(null); this.stage.physics.guarded = -1; }
     if (mode === 'free') { this.hooks.place(0, 40, 0); return; }
     fx.sfx.fanfare(true);
     if (mode === 'story') this.openMission();

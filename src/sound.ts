@@ -56,6 +56,25 @@ export class Sfx {
     for (const [name, ...args] of FIRST) this.prepare(name, args);
   }
 
+  private weather: { rain: GainNode; wind: GainNode } | null = null;
+  /** The sound of rain and wind, which goes on all the time: two gentle loops, turned up and down. */
+  bed(rain: number, wind: number) {
+    const c = this.ctx;
+    if (!c || !this.out || !this.noise) return;
+    if (!this.weather) {
+      if (rain + wind < 0.01) return;
+      const loop = (type: BiquadFilterType, f: number, q: number) => {
+        const s = c.createBufferSource(), b = c.createBiquadFilter(), g = c.createGain();
+        s.buffer = this.noise; s.loop = true; b.type = type; b.frequency.value = f; b.Q.value = q; g.gain.value = 0;
+        s.connect(b).connect(g).connect(this.out!); s.start(0, Math.random());
+        return g;
+      };
+      this.weather = { rain: loop('bandpass', 2600, 0.4), wind: loop('bandpass', 320, 0.8) };
+    }
+    this.weather.rain.gain.setTargetAtTime(rain * 0.22, c.currentTime, 0.4);
+    this.weather.wind.gain.setTargetAtTime(wind, c.currentTime, 0.4);
+  }
+
   /** The audio engine, for the music (null until the first click). */
   get audio() { return this.ctx && this.out ? { ctx: this.ctx, out: this.out } : null; }
   /** How many sounds are playing, for tests. */

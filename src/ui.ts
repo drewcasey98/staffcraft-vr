@@ -17,6 +17,8 @@ export interface MenuActions {
   difficulty(mode: Mode): void;
   /** Step what a row is about (which boss, which rival, which mission) to the next one. */
   pick(row: MenuChoice): void;
+  /** Change the weather. */
+  sky(): void;
   /** Switch the powers used in battles between spells and elements. */
   powers(): void;
   /** Music on, soft or off. */
@@ -24,13 +26,13 @@ export interface MenuActions {
   close(): void;
 }
 /** What the menu shows that the game decides. */
-export interface MenuState { best: Record<string, number>; difficulty: Record<string, number>; powers: string; room: boolean; picks: Partial<Record<MenuChoice, Pick>>; music: string }
+export interface MenuState { best: Record<string, number>; difficulty: Record<string, number>; powers: string; room: boolean; picks: Partial<Record<MenuChoice, Pick>>; sky: { name: string; note: string; color: string }; music: string }
 /** A row that has something to choose: what is chosen, a line about it, and the best score against it. */
 export interface Pick { chip: string; note: string; color: string; best?: number }
 
 interface Button { id: string; x: number; y: number; w: number; h: number; title: string; sub: string; color: string }
 
-const W = 1024, H = 940;
+const W = 1024, H = 1040;
 const PANEL_W = 1.7, PANEL_H = PANEL_W * (H / W);
 const COLORS: Partial<Record<MenuChoice, string>> = { story: '#ffd98a', free: '#9fe39a', siege: '#ffb040', defend: '#7ae0c0', duel: '#c060ff', colossus: '#ff5a3a' };
 const ROWS: { id: MenuChoice; name: string; blurb: string; color: string }[] = MODES.map((m) => ({ ...m, color: COLORS[m.id] ?? '#bfe8ff' }));
@@ -75,7 +77,7 @@ export class UI {
   private page: 'main' | 'help' | 'moves' | 'fight' = 'main';
   /** Which column of the controls page to light up. */
   usingHands = false;
-  private state: MenuState = { best: {}, difficulty: {}, powers: 'Spells', room: false, picks: {}, music: 'on' };
+  private state: MenuState = { best: {}, difficulty: {}, powers: 'Spells', room: false, picks: {}, sky: { name: 'Clear day', note: '', color: '#8fd0ff' }, music: 'on' };
   private banner: THREE.Mesh;
   private bannerCanvas = document.createElement('canvas');
   private bannerTex: THREE.CanvasTexture;
@@ -132,8 +134,8 @@ export class UI {
     const b = (id: string, x: number, y: number, w: number, h: number, title: string, sub = '', color = '#bfe8ff') => this.buttons.push({ id, x, y, w, h, title, sub, color });
     if (this.page !== 'main') {
       const tabs = ([['help', 'Controls', '#ffe07a'], ['moves', 'Body moves', '#9fe39a'], ['fight', 'Fighting', '#ffb070']] as const).filter(([id]) => id !== this.page);
-      tabs.forEach(([id, title, color], i) => b(id, 90 + i * 290, 836, 270, 72, title, '', color));
-      b('back', 670, 836, 264, 72, 'Back', '', '#ffffff');
+      tabs.forEach(([id, title, color], i) => b(id, 90 + i * 290, 936, 270, 72, title, '', color));
+      b('back', 670, 936, 264, 72, 'Back', '', '#ffffff');
       return;
     }
     if (this.state.room) {
@@ -148,7 +150,7 @@ export class UI {
       return;
     }
     // cards two abreast; the story, which comes first, has the whole width
-    const lines = 1 + Math.ceil((ROWS.length - 1) / 2), pitch = 544 / lines, h = pitch - 12;
+    const lines = 1 + Math.ceil(ROWS.length / 2), pitch = 644 / lines, h = pitch - 12;
     ROWS.forEach((m, i) => {
       const y = 184 + (i ? 1 + Math.floor((i - 1) / 2) : 0) * pitch, w = i ? 444 : 900, x = i ? 62 + ((i - 1) % 2) * 456 : 62;
       b(m.id, x, y, w, h, m.name, m.blurb, m.color);
@@ -156,12 +158,14 @@ export class UI {
       if (m.id in this.state.difficulty) b(`diff:${m.id}`, x + w - 156, y + 9, 144, 38, '');
       if (PICKS.includes(m.id)) b(`pick:${m.id}`, x + (i ? 14 : 200), y + (i ? 48 : 9), i ? 250 : 500, 38, '');
     });
-    b('help', 62, 740, 142, 84, 'How to play', '', '#ffe07a');
-    b('powers', 213, 740, 142, 84, '');
-    b('rebuild', 364, 740, 142, 84, 'Rebuild village');
-    b('turn', 515, 740, 142, 84, '');
-    b('music', 666, 740, 142, 84, '');
-    b('close', 817, 740, 145, 84, 'Close', '', '#ffffff');
+    // and one card for the place itself
+    { const i = ROWS.length, y = 184 + (1 + Math.floor((i - 1) / 2)) * pitch, x = 62 + ((i - 1) % 2) * 456; b('sky', x, y, i % 2 ? 900 : 444, h, 'Weather', '-', '#bfe8ff'); }
+    b('help', 62, 840, 142, 84, 'How to play', '', '#ffe07a');
+    b('powers', 213, 840, 142, 84, '');
+    b('rebuild', 364, 840, 142, 84, 'Rebuild village');
+    b('turn', 515, 840, 142, 84, '');
+    b('music', 666, 840, 142, 84, '');
+    b('close', 817, 840, 145, 84, 'Close', '', '#ffffff');
   }
 
   private paint() {
@@ -222,12 +226,12 @@ export class UI {
       g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 20); g.fill();
       g.strokeStyle = b.color; g.lineWidth = on ? 6 : 2.5; g.stroke();
       const title = b.id === 'turn' ? `Turning: ${this.snap ? 'snap' : 'smooth'}` : b.id === 'powers' ? `Powers: ${this.state.powers}` : b.id === 'music' ? `Music: ${this.state.music}` : b.title;
-      const sub = pick?.note ?? b.sub;
+      const sky = this.state.sky, sub = b.id === 'sky' ? sky.note : pick?.note ?? b.sub;
       if (sub) {
         const wide = b.w > 500;
         g.textAlign = 'left';
-        g.fillStyle = b.color; g.font = `bold ${wide ? 38 : 31}px system-ui, sans-serif`;
-        g.fillText(title, b.x + 18, b.y + 29, wide ? 180 : 270);
+        g.fillStyle = b.id === 'sky' ? sky.color : b.color; g.font = `bold ${wide ? 38 : 31}px system-ui, sans-serif`;
+        g.fillText(b.id === 'sky' ? `Weather: ${sky.name}  ›` : title, b.x + 18, b.y + 29, b.id === 'sky' ? b.w - 36 : wide ? 180 : 270);
         g.fillStyle = '#d0d4e0'; g.font = `${wide ? 24 : 20}px system-ui, sans-serif`;
         const best = pick ? pick.best : this.state.best[b.id === 'defend' ? 'town' : b.id];
         if (wide || pick) g.fillText(sub, b.x + 18, b.y + b.h - (wide ? 24 : 15), b.w - 36);
@@ -250,11 +254,11 @@ export class UI {
     g.font = '22px system-ui, sans-serif';
     g.fillText(this.state.room
       ? 'Point and pinch (or pull the trigger) to choose.'
-      : 'Point and pinch (or pull the trigger) to choose. Your own room: Enter Mixed Reality on the start page.', W / 2, 846, W - 60);
+      : 'Point and pinch (or pull the trigger) to choose. Your own room: Enter Mixed Reality on the start page.', W / 2, 946, W - 60);
     g.fillStyle = '#ffe07a';
     g.font = 'bold 25px system-ui, sans-serif';
-    g.fillText('Power wheel: make a left fist (or hold X on the controller),', W / 2, 880);
-    g.fillText('move to a power and let go. The bottom slot opens this menu.', W / 2, 911);
+    g.fillText('Power wheel: make a left fist (or hold X on the controller),', W / 2, 980);
+    g.fillText('move to a power and let go. The bottom slot opens this menu.', W / 2, 1011);
     this.tex.needsUpdate = true;
   }
 
@@ -387,6 +391,7 @@ export class UI {
     else if (id === 'rebuild') this.actions.rebuild();
     else if (id === 'turn') { this.snap = this.actions.toggleTurn(); this.paint(); }
     else if (id === 'powers') this.actions.powers();
+    else if (id === 'sky') this.actions.sky();
     else if (id.startsWith('pick:')) this.actions.pick(id.slice(5) as MenuChoice);
     else if (id === 'music') this.actions.music();
     else if (id.startsWith('diff:')) this.actions.difficulty(id.slice(5) as Mode);

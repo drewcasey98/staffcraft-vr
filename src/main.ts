@@ -4,7 +4,8 @@ import { buildAtlas } from './atlas';
 import { Physics } from './pieces';
 import { buildVillage, ROADS, PLAZAS, SPAWN } from './village';
 import { Terrain } from './terrain';
-import { World, SUN_DIR } from './world';
+import { World } from './world';
+import { SKIES, Weather } from './weather';
 import { Meadow, Water } from './field';
 import { Nature } from './nature';
 import { Fx } from './effects';
@@ -106,7 +107,7 @@ async function start() {
   terrain.pushToPhysics();
   const world = new World(scene, village.keepouts, terrain);
   const meadow = new Meadow(scene, terrain, standalone ? 11000 : 34000);
-  const water = new Water(scene, terrain, SUN_DIR);
+  const water = new Water(scene, terrain, world.sunDir);
   for (const t of world.trees) physics.addTree(t);
 
   const fx = new Fx(scene);
@@ -251,12 +252,16 @@ async function start() {
     colossus: { chip: game.foe.name, note: game.foe.blurb, color: game.foe.color, best: game.best[game.foe.id] },
     duel: { chip: game.rival.name, note: game.rival.blurb, color: game.rival.color, best: game.best[game.rival.id] },
     story: { chip: `${game.story.label}  ${game.story.mission.name}`, note: game.missionNote, color: '#ffd98a' },
-  }, music: music.label });
+  }, sky: SKIES[weather.pick], music: music.label });
   let roomMode = false;
 
   // --- wildfire, water and wind
   const nature = new Nature(stage);
   stage.nature = nature;
+  const weather = new Weather(stage, village.lamps, standalone);
+  stage.favour = (what, at) => weather.favour(what, at);
+  try { weather.pick = Math.max(0, SKIES.findIndex((s) => s.id === localStorage.getItem('staffcraft.sky'))); } catch { /* private browsing */ }
+  weather.choose(true);
   terrain.onBurn = (c, r, strength) => nature.ignite(c, r * 0.85, Math.min(1, strength + 0.15));
   nature.onWind = (w) => { const l = Math.hypot(w.x, w.z), k = l > 0.01 ? Math.min(0.3, l * 0.035) / l : 0; meadow.wind.set(w.x * k, w.z * k, Math.min(3, l * 0.5)); };
 
@@ -277,6 +282,7 @@ async function start() {
     rebuild: () => { rebuild(); ui.hide(); },
     toggleTurn: () => (locomotion.snapTurn = !locomotion.snapTurn),
     pick: (row) => { if (row === 'colossus') game.cycleBoss(); else if (row === 'duel') game.cycleRival(); else if (row === 'story') game.cycleMission(); pushMenu(); },
+    sky: () => { weather.cycle(); try { localStorage.setItem('staffcraft.sky', SKIES[weather.pick].id); } catch { /* private browsing */ } pushMenu(); },
     music: () => { music.cycle(); pushMenu(); },
     difficulty: (mode) => { game.cycleDifficulty(mode); pushMenu(); },
     powers: () => {
@@ -294,7 +300,7 @@ async function start() {
     rebuild: (keep) => { rebuild(); if (keep) clearOfHouses(); },
     place: (x, z, yaw) => { titan.stop(true); if (!roomMode) locomotion.place(x, z, yaw); },
     finished: () => { casting.end(); pushMenu(); ui.show(); },
-    sky: () => {},
+    sky: (kind) => { if (kind) weather.set(kind, true); else weather.choose(true); },
     guard: () => Math.max(bending.guard, titan.active ? 0.65 : 0),
   }, folk, village.buildings);
   locomotion.onHopOff = () => bending.ride.drop();
@@ -685,6 +691,8 @@ async function start() {
     if (titan.ready && !giantWas && !ui.open && giantTold < (game.playing ? 4 : 1)) { giantTold++; ui.say('Giant form is ready', inVR ? 'Hold both arms up to the sky' : 'Press B', '#ffd98a', 3); fx.sfx.charge(0.6); }
     giantWas = titan.ready;
     folk.update(worldDt, horde.list);
+    weather.indoors = roomMode;
+    weather.update(worldDt, realDt);
     nature.update(worldDt);
     village.update(worldDt);
 
@@ -780,7 +788,7 @@ async function start() {
         setRoomMode: (on: boolean) => { if (on) { roomMode = true; enterRoom(); } else leaveRoom(); },
         setLook: (y: number, p: number) => { yaw = y; pitch = p; },
         setQuality: (q: number) => { quality = q; applyQuality(); },
-        titan, setHands: (f: typeof testHands) => { testHands = f; },
+        titan, weather, setHands: (f: typeof testHands) => { testHands = f; },
         setGrips: (f: (() => Aim | null) | null) => { testGrips = f; },
         meadow, water, nature, body, bodyMove,
       },

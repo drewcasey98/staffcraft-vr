@@ -132,6 +132,11 @@ export class Sliceable {
     for (const p of this.parts) { p.front.position.x += dx; p.front.position.y += dy; p.front.position.z += dz; this.syncPlanes(p); }
   }
 
+  /** Recolours it (every piece of it, and any cut from it later). */
+  tint(color: THREE.Color, emissive: THREE.Color) {
+    for (const m of [this.mat, ...this.parts.map((p) => p.front.material)] as THREE.MeshLambertMaterial[]) { m.color.copy(color); m.emissive.copy(emissive); }
+  }
+
   update(dt: number) {
     if (this.heat > 0) {
       this.heat = Math.max(0, this.heat - dt / 7);

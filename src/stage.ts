@@ -71,6 +71,8 @@ export class Stage {
   platform: { x: number; z: number; r: number; y: number } | null = null;
   /** What the player's power in hand is made of right now. Set by the power just before it strikes, cleared straight after. */
   brand: Brand = '';
+  /** How much more or less a power does under the present sky, against something at this place. */
+  favour: (what: string, at: THREE.Vector3) => number = () => 1;
   /** What the player has picked up between waves. */
   boons: Boons = NO_BOONS;
   /** Which way the player is looking. */

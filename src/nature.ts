@@ -34,6 +34,9 @@ export class Nature {
   well = WELL.full;
   /** Wind over the meadow: direction and strength in x and z. */
   readonly wind = new THREE.Vector3();
+  /** The wind that is always blowing, and how hard it is raining (0 to 1). The weather sets both. */
+  readonly breeze = new THREE.Vector3();
+  rain = 0;
   /** Called when a wind should bend the grass. */
   onWind: (wind: THREE.Vector3) => void = () => {};
   /** Something the player should be told (no water, no ground). At most one every few seconds. */
@@ -109,6 +112,8 @@ export class Nature {
    * it came from, or null when there is none to be had.
    */
   draw(amount: number): Source | null {
+    // in the rain it is simply there, in the air
+    if (this.rain > 0.3) return { pos: this.stage.feet.clone().setY(this.stage.feet.y + 4), kind: 'carried' };
     const s = this.source();
     if (s) { this.drain(s, amount); return s; }
     if (this.reserve >= amount) { this.reserve -= amount; return { pos: this.stage.feet.clone(), kind: 'carried' }; }
@@ -117,7 +122,7 @@ export class Nature {
   }
 
   /** Can a move costing this much be made at all? */
-  has(amount: number) { return this.reserve >= amount || !!this.source(); }
+  has(amount: number) { return this.rain > 0.3 || this.reserve >= amount || !!this.source(); }
 
   /** A flood: the water table rises by this much (metres), stays a while, then sinks back. */
   flood(height: number, hold = 9) {
@@ -256,7 +261,8 @@ export class Nature {
     }
 
     // --- wind dies down, and the meadow leans with it
-    this.wind.multiplyScalar(Math.exp(-dt * 0.5));
+    this.wind.sub(this.breeze).multiplyScalar(Math.exp(-dt * 0.5)).add(this.breeze);
+    if (this.rain) this.reserve = Math.min(this.capacity, this.reserve + dt * 12 * this.rain);
     this.onWind(this.wind);
 
     // --- wildfire
@@ -265,7 +271,8 @@ export class Nature {
     let sx = 0, sy = 0, sz = 0, count = 0;
     const show = Math.min(1, 34 / Math.max(1, this.burns.size)); // a fixed budget of flames, shared out
     for (const [k, b] of this.burns) {
-      b.age += dt;
+      b.age += dt * (1 + this.rain * 5);
+      if (this.rain && Math.random() < dt * this.rain * 1.5) fx.smoke.emit(this.v.set(b.x, b.y + 0.4, b.z), new THREE.Vector3(0, 2, 0), this.c.set('#e8eef4'), 1.4, { size: 0.9, grow: 2, alpha: 0.25, drag: 0.8 });
       if (b.age > b.life || terrain.waterDepth(b.x, b.z) > 0 || terrain.frozen(b.x, b.z) > 0.5 || terrain.wetAt(b.x, b.z) > 0.6) {
         this.burns.delete(k);
         this.burnt.add(k);
@@ -274,6 +281,7 @@ export class Nature {
         continue;
       }
       b.next -= dt * (1 + windLen * 0.35);
+      if (b.next <= 0 && Math.random() < this.rain * 0.9) b.next = 0.6;
       if (b.next <= 0) {
         b.next = 0.45 + Math.random() * 0.8;
         const d = SPREAD[Math.floor(Math.random() * 8)];
@@ -298,6 +306,7 @@ export class Nature {
         this.v.set(t.x + (Math.random() - 0.5) * 2 * t.scale, t.y + (0.3 + Math.random() * 0.7) * t.height, t.z + (Math.random() - 0.5) * 2 * t.scale);
         fx.flame.emit(this.v, new THREE.Vector3(0, 2 + Math.random() * 2, 0), this.c.setHSL(0.05 + Math.random() * 0.05, 1, 0.55), 0.7, { size: 1.6, grow: -0.5, drag: 0.6, alpha: 0.9 });
       }
+      if (this.rain > 0.3 && o.t > 1.5) { this.torches.splice(i, 1); continue; }
       if (o.t > 4.5) {
         // burnt through: it comes down, and lights the grass under it
         this.torches.splice(i, 1);

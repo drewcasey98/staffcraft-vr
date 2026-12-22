@@ -4,6 +4,7 @@ import type { Building } from './build';
 import type { Stage } from './stage';
 import { PLAY_RADIUS } from './terrain';
 import { TILE } from './atlas';
+import type { Sky } from './weather';
 import { dressArena, type MasterKind } from './masters';
 
 /**
@@ -11,7 +12,6 @@ import { dressArena, type MasterKind } from './masters';
  * something large at the end of every one. A mission is a place, a few lines
  * from the people who live there, and one thing to do.
  */
-export type Sky = 'day' | 'dusk' | 'night' | 'rain' | 'storm' | 'wind';
 type Goal =
   /** Beat everyone who comes. */
   | { do: 'slay'; waves: EnemyKind[][] }

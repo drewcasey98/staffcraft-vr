@@ -218,7 +218,7 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   private take(part: Part | undefined, amount: number, kind: string, from?: THREE.Vector3) {
     if (!this.alive || amount <= 0) return;
     if (kind === 'cut') { if (part) this.cut([part.piece], from ?? this.pos); return; }
-    amount = this.react(amount, kind) * this.horde.might * this.resist(this.stage.brand || kind) * this.prey;
+    amount = this.react(amount, kind) * this.horde.might * this.resist(this.stage.brand || kind) * this.stage.favour(this.stage.brand || kind, this.pos) * this.prey;
     if (!this.alive) return;
     if (this.wet <= 0 && Math.random() < 0.22 * this.stage.boons.n('ember')) this.lit = Math.max(this.lit, 6);
     if (this.stun > 0) amount *= 2;

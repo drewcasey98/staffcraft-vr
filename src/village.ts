@@ -45,6 +45,8 @@ export interface Village {
   keepouts: Keepout[];
   /** Every house, tower and hall. */
   buildings: Building[];
+  /** The light of every street lamp. */
+  lamps: Props['lamps'];
   update(dt: number): void;
   restore(): void;
 }
@@ -214,7 +216,7 @@ export function buildVillage(ph: Physics): Village {
 
   return {
     keepouts,
-    buildings,
+    buildings, lamps: props.lamps,
     update: (dt) => { for (const s of spinners) s.update(dt); },
     restore: () => { for (const s of spinners) s.restore(); },
   };

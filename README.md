@@ -32,6 +32,17 @@ From the second wave on, Golem Siege and Save the Village send enemies with jobs
 - **Burrowers** circle behind you with only a fin showing, then come up under your feet. A stomp or any heavy blow on the ground throws them out, stunned.
 - **Harriers** dive from above, and pick up fallen archers to set them on another roof. Freeze or stun one and it drops.
 
+### Weather
+
+Touch the weather on the menu to change it, or leave it always changing. It is not only for show (`src/weather.ts`):
+
+| Sky | What it does |
+| --- | --- |
+| Night | Lamps light the streets, and fire does a quarter more |
+| Rain | Puts fires out, soaks everyone (so lightning jumps between them), and water moves need no source |
+| Thunderstorm | Rain, plus lightning that strikes tall things and enemies. Your own lightning does 60% more and calls down more |
+| High wind | Air does 40% more, and flames race downwind |
+
 ### Story
 
 Missions ask for different things: beat everyone who comes, keep a building standing (your own magic leaves it alone), hold a circle of light, break the stones that call golems, gather sparks from the rooftops, beat a master, or beat a boss. You pick an upgrade between missions, keep it to the end of that part of the valley, and earn up to three stars for the health you have left. Progress is saved in the browser.
@@ -214,6 +225,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/boss.ts` | Phases and strings of moves, shared by the bosses |
 | `src/giant.ts`, `src/colossus.ts`, `src/cinder.ts` | What the two giants share, the Colossus, the Cinder King |
 | `src/serpent.ts`, `src/dragon.ts` | The Lake Serpent and the Storm Dragon |
+| `src/weather.ts` | The hour, rain, wind and lightning |
 | `src/story.ts` | The fifteen missions and what each asks of you |
 | `src/masters.ts` | The four masters and their arenas |
 | `src/rival.ts` | The other mage |

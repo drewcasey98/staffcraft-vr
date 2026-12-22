@@ -239,6 +239,8 @@ export function house(ph: Physics, keepouts: Keepout[], x: number, z: number, ya
 
 /** Small free-standing things. Each is its own structure so it stands or falls by itself. */
 export class Props {
+  /** The light of every street lamp. */
+  readonly lamps: Piece[] = [];
   constructor(private ph: Physics, private keepouts: Keepout[]) {}
   private at(x: number, z: number, yaw = 0, clear = 0) {
     const b = new Builder(this.ph, x, z, yaw, this.keepouts);
@@ -261,7 +263,7 @@ export class Props {
     const b = this.at(x, z, 0, 0.4);
     b.box(0, 1.35, 0, 0.14, 2.7, 0.14, TILE.beam, { density: 0.8 });
     b.box(0.26, 2.6, 0, 0.5, 0.1, 0.1, TILE.metal, { density: 1 });
-    b.box(0.44, 2.36, 0, 0.24, 0.32, 0.24, TILE.glow, { tint: col('#ffc060'), glow: 1.6, density: 0.5 });
+    this.lamps.push(b.box(0.44, 2.36, 0, 0.24, 0.32, 0.24, TILE.glow, { tint: col('#ffc060'), glow: 1.6, density: 0.5 }));
   }
   fence(ax: number, az: number, bx: number, bz: number) {
     const L = Math.hypot(bx - ax, bz - az);

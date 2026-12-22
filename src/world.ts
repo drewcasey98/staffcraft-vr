@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Sliceable, Wedge } from './slice';
+import type { Sky } from './weather';
 import { hillHeight, PLAY_RADIUS, shoreDistance, SIZE, type Keepout, type Terrain } from './terrain';
 
 /** Sky, light, mountains, clouds and trees: everything in the scene that isn't the ground or the village. */
@@ -199,13 +200,14 @@ export function painterly(
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uPaint = { value: detail };
     shader.uniforms.uPaintSun = { value: SUN_DIR };
+    shader.uniforms.uPaintLight = paintLight;
     shader.vertexShader = 'varying vec3 vPaintW;\n' + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
       vec4 paintW = vec4(transformed, 1.0);
       #ifdef USE_INSTANCING
         paintW = instanceMatrix * paintW;
       #endif
       vPaintW = (modelMatrix * paintW).xyz;`);
-    shader.fragmentShader = 'uniform sampler2D uPaint; uniform vec3 uPaintSun; varying vec3 vPaintW;\n' + shader.fragmentShader
+    shader.fragmentShader = 'uniform sampler2D uPaint; uniform vec3 uPaintSun; uniform float uPaintLight; varying vec3 vPaintW;\n' + shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 pw = vPaintW * ${f(scale)};
         float pm1 = texture2D(uPaint, pw.xz + pw.y * 0.37).g, pm2 = texture2D(uPaint, pw.xy * 2.7 + pw.z * 0.61).g;
@@ -216,8 +218,8 @@ export function painterly(
         float pSun = dot(normal, normalize((viewMatrix * vec4(uPaintSun, 0.0)).xyz));
         outgoingLight *= mix(vec3(0.84, 0.93, 1.16), vec3(1.08, 1.01, 0.88), smoothstep(-0.3, 0.6, pSun));
         float pRim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0);
-        outgoingLight += diffuseColor.rgb * vec3(0.8, 0.92, 1.0) * pRim * ${f(rim)};
-        outgoingLight += diffuseColor.rgb * vec3(1.0, 0.95, 0.5) * smoothstep(0.0, -0.8, pSun) * ${f(thin)};
+        outgoingLight += diffuseColor.rgb * vec3(0.8, 0.92, 1.0) * pRim * ${f(rim)} * uPaintLight;
+        outgoingLight += diffuseColor.rgb * vec3(1.0, 0.95, 0.5) * smoothstep(0.0, -0.8, pSun) * ${f(thin)} * uPaintLight;
         #include <opaque_fragment>`);
     extra?.(shader);
   };
@@ -266,6 +268,19 @@ class Scatter {
   restore() { for (const b of this.at) b.gone = false; this.show(); }
 }
 
+/** What the sky, the light and the haze are under each kind of weather. */
+interface Climate { top: string; mid: string; bottom: string; fog: string; near: number; far: number; sun: string; sunK: number; fill: string; ground: string; fillK: number; stars: number; cloud: string; glow: string; moon: number; rise: number }
+const CLIMATES: Record<Sky, Climate> = {
+  day: { top: '#2f72d6', mid: '#6eaef0', bottom: '#d3e2f4', fog: '#d3e2f4', near: 55, far: 900, sun: '#ffdcaa', sunK: 3.3, fill: '#c6daff', ground: '#9a9460', fillK: 1.2, stars: 0, cloud: '#ffffff', glow: '#ffc780', moon: 0, rise: 0.52 },
+  dusk: { top: '#33407e', mid: '#b4708c', bottom: '#ffb884', fog: '#d99a88', near: 45, far: 800, sun: '#ff9148', sunK: 3.0, fill: '#b0a0d8', ground: '#7a5c50', fillK: 0.85, stars: 0.18, cloud: '#ffa88c', glow: '#ff8a40', moon: 0, rise: 0.24 },
+  night: { top: '#050a1c', mid: '#0d1838', bottom: '#22325c', fog: '#141e3c', near: 30, far: 700, sun: '#90acff', sunK: 1.5, fill: '#6880c8', ground: '#2c3850', fillK: 0.95, stars: 1, cloud: '#28345a', glow: '#304878', moon: 1, rise: 0.6 },
+  rain: { top: '#66788c', mid: '#8190a0', bottom: '#a0adb8', fog: '#93a1ae', near: 18, far: 640, sun: '#e4ecf4', sunK: 0.9, fill: '#b4c4d6', ground: '#70745c', fillK: 1.15, stars: 0, cloud: '#8c98a6', glow: '#000000', moon: 0.5, rise: 0.7 },
+  storm: { top: '#1c2432', mid: '#343f50', bottom: '#525f70', fog: '#424e5e', near: 16, far: 560, sun: '#b0c4e8', sunK: 0.8, fill: '#8ca0c4', ground: '#465044', fillK: 0.95, stars: 0, cloud: '#46505f', glow: '#000000', moon: 0.5, rise: 0.7 },
+  wind: { top: '#2c66b8', mid: '#74a8d8', bottom: '#dcdcc8', fog: '#ccd2cc', near: 45, far: 700, sun: '#ffe4b4', sunK: 2.9, fill: '#c0d4f0', ground: '#949060', fillK: 1.15, stars: 0, cloud: '#eef0ee', glow: '#e8c088', moon: 0, rise: 0.46 },
+};
+/** Paint that catches the light by itself has to know how much light there is. */
+const paintLight = { value: 1 };
+
 export class World {
   readonly sun: THREE.DirectionalLight;
   readonly trees: Tree[] = [];
@@ -274,7 +289,7 @@ export class World {
   /** The colour the sky is showing near the horizon, for things that mirror it. */
   readonly skyColor = new THREE.Color('#9cc8f2');
   private hemi: THREE.HemisphereLight;
-  private skyU: { mood: { value: number }; moodColor: { value: THREE.Color }; uStars: { value: number }; uTime: { value: number } };
+  private skyU: { mood: { value: number }; moodColor: { value: THREE.Color }; uStars: { value: number }; uTime: { value: number }; top: { value: THREE.Color }; mid: { value: THREE.Color }; bottom: { value: THREE.Color }; uCloud: { value: THREE.Color }; uGlow: { value: THREE.Color }; uMoon: { value: number }; uFlash: { value: number } };
   private mountains: Sliceable[] = [];
   private clouds: { s: Sliceable; speed: number }[] = [];
   private treeMeshes: THREE.InstancedMesh[] = [];
@@ -294,24 +309,32 @@ export class World {
   private starsTarget = 0;
   private m = new THREE.Matrix4();
   private uSway = { value: 0 };
+  /** Where the sun (or the moon) is now. Things keep a reference to this. */
+  readonly sunDir = SUN_DIR.clone();
+  private now = new Map<keyof Climate, THREE.Color | number>();
+  private goal: Climate = CLIMATES.day;
+  private easing = 0;
+  private flash = 0;
+  private drift = 1;
+  private cloudMat!: THREE.MeshLambertMaterial;
 
   constructor(private scene: THREE.Scene, keepouts: Keepout[], private terrain: Terrain) {
     scene.background = FOG.clone();
     scene.fog = new THREE.Fog(FOG.clone(), 55, 900);
 
     // --- Sky: deep blue overhead, pale haze at the horizon, a warm sun, wisps of high cloud, stars when it darkens
-    this.skyU = { mood: { value: 0 }, moodColor: { value: new THREE.Color('#000') }, uStars: { value: 0 }, uTime: { value: 0 } };
+    this.skyU = { mood: { value: 0 }, moodColor: { value: new THREE.Color('#000') }, uStars: { value: 0 }, uTime: { value: 0 }, top: { value: new THREE.Color('#2f72d6') }, mid: { value: new THREE.Color('#6eaef0') }, bottom: { value: FOG.clone() }, uCloud: { value: new THREE.Color('#fff') }, uGlow: { value: new THREE.Color('#ffc780') }, uMoon: { value: 0 }, uFlash: { value: 0 } };
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: {
-        top: { value: new THREE.Color('#2f72d6') }, mid: { value: new THREE.Color('#6eaef0') }, bottom: { value: FOG.clone() },
-        sunDir: { value: SUN_DIR }, uDetail: { value: terrain.detailTex }, ...this.skyU,
+        sunDir: { value: this.sunDir }, uDetail: { value: terrain.detailTex }, ...this.skyU,
       },
       vertexShader: /* glsl */ `
         varying vec3 vDir;
         void main() { vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
       fragmentShader: /* glsl */ `
         uniform vec3 top; uniform vec3 mid; uniform vec3 bottom; uniform vec3 sunDir; uniform vec3 moodColor; uniform float mood; uniform float uStars; uniform float uTime;
+        uniform vec3 uCloud; uniform vec3 uGlow; uniform float uMoon; uniform float uFlash;
         uniform sampler2D uDetail;
         varying vec3 vDir;
         void main() {
@@ -320,8 +343,8 @@ export class World {
           vec3 c = mix(mid, top, smoothstep(0.04, 0.7, h));
           c = mix(bottom, c, smoothstep(-0.02, 0.24, h));
           float s = max(dot(d, sunDir), 0.0);
-          c += vec3(1.0, 0.78, 0.5) * (pow(s, 5.0) * 0.3 + pow(s, 70.0) * 0.6);
-          c += vec3(1.0, 0.8, 0.62) * 0.1 * (1.0 - smoothstep(0.0, 0.25, abs(h)));
+          c += uGlow * (pow(s, 5.0) * 0.3 + pow(s, 70.0) * 0.6);
+          c += uGlow * 0.1 * (1.0 - smoothstep(0.0, 0.25, abs(h)));
           // banks of cumulus round the horizon: bright where they face the sun, lilac underneath
           vec2 cu = d.xz / (max(h, 0.0) + 0.3) + vec2(uTime * 0.002, 0.0);
           float c1 = texture2D(uDetail, cu * 0.045).g, c2 = texture2D(uDetail, cu * 0.11 + 0.3).g, c3 = texture2D(uDetail, cu * 0.31 + 0.7).g;
@@ -331,13 +354,22 @@ export class World {
           vec2 lit = cu + sunDir.xz * 0.9;
           float sunny = texture2D(uDetail, lit * 0.045).g * 0.6 + texture2D(uDetail, lit * 0.11 + 0.3).g * 0.4;
           vec3 cloudCol = mix(vec3(0.68, 0.74, 0.9), vec3(1.0, 0.99, 0.96), smoothstep(-0.07, 0.07, cloud - sunny) * 0.75 + 0.25 * smoothstep(0.5, 0.62, cloud));
-          c = mix(c, cloudCol, cover * 0.92);
-          c += vec3(1.0, 0.96, 0.88) * smoothstep(0.9992, 0.9996, s) * 3.0;
+          c = mix(c, cloudCol * uCloud, cover * 0.92);
+          // the sun is a small fierce disc; the moon a larger, calmer one with grey seas on it
+          float seas = texture2D(uDetail, d.xy * 9.0).g;
+          c += mix(vec3(1.0, 0.96, 0.88) * smoothstep(0.9992, 0.9996, s) * 3.0, vec3(0.86, 0.9, 1.0) * (0.55 + 0.5 * seas) * smoothstep(0.9984, 0.9987, s) * step(0.75, uMoon), step(0.25, uMoon));
+          c += vec3(0.42, 0.46, 0.62) * uFlash * (0.4 + cloud) * smoothstep(-0.05, 0.3, h);
           c = mix(c, moodColor * (0.55 + 0.6 * smoothstep(-0.1, 0.6, h)), mood);
           // stars come out when a spell brings the night
-          vec2 su = d.xz / (abs(h) + 0.35) * 2.6;
-          float star = pow(texture2D(uDetail, su).r, 9.0) * step(0.72, texture2D(uDetail, su * 0.23 + 0.7).r);
-          c += vec3(0.9, 0.95, 1.0) * star * 26.0 * uStars * smoothstep(0.0, 0.25, h);
+          if (uStars > 0.01 && h > 0.0) {
+            vec2 su = d.xz / (h + 0.55) * 46.0, cell = floor(su);
+            vec3 rnd = fract(sin(vec3(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)), dot(cell, vec2(419.2, 371.9)))) * 43758.5453);
+            float mag = pow(rnd.z, 7.0), r = length(fract(su) - 0.2 - rnd.xy * 0.6);
+            float star = smoothstep(0.05 + mag * 0.09, 0.0, r) * (0.12 + mag * 1.6) * (0.8 + 0.2 * sin(uTime * (1.0 + rnd.x * 3.0) + rnd.y * 40.0));
+            // and a pale river of far ones across the middle
+            float river = exp(-pow((d.x * 0.7 + d.z * 0.35 - 0.05) * 3.2, 2.0)) * (0.3 + texture2D(uDetail, su * 0.012).g * 0.7);
+            c += (mix(vec3(1.0, 0.86, 0.72), vec3(0.75, 0.86, 1.0), rnd.y) * star * 1.5 + vec3(0.10, 0.12, 0.2) * river) * uStars * smoothstep(0.02, 0.3, h) * (1.0 - cover);
+          }
           gl_FragColor = vec4(c, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -352,7 +384,7 @@ export class World {
     this.hemi = new THREE.HemisphereLight('#c6daff', '#9a9460', 1.2);
     scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight('#ffdcaa', 3.3);
-    this.sun.position.copy(SUN_DIR).multiplyScalar(120);
+    this.sun.position.copy(this.sunDir).multiplyScalar(120);
     this.sun.castShadow = true;
     const sc = this.sun.shadow.camera;
     sc.left = -46; sc.right = 46; sc.top = 46; sc.bottom = -46; sc.near = 20; sc.far = 260;
@@ -385,7 +417,7 @@ export class World {
     }
 
     // --- Clouds
-    const cloudMat = painterly(new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#8f9cc0', emissiveIntensity: 0.5, fog: false }), terrain.detailTex, 'cloud', { scale: 0.006, mottle: 0.05, rim: 0.2, thin: 0.25 });
+    const cloudMat = this.cloudMat = painterly(new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#8f9cc0', emissiveIntensity: 0.5, fog: false }), terrain.detailTex, 'cloud', { scale: 0.006, mottle: 0.05, rim: 0.2, thin: 0.25 });
     for (let i = 0; i < 26; i++) {
       // half ride high overhead, half stand in ranks low on the horizon behind the peaks
       const low = i % 2 === 1;
@@ -551,6 +583,43 @@ export class World {
     this.treesDirty = false;
   }
 
+  /** Changes the weather, over a few seconds or at once. */
+  setClimate(kind: Sky, now = false) {
+    this.goal = CLIMATES[kind];
+    this.drift = kind === 'wind' ? 6 : kind === 'storm' ? 4 : 1;
+    this.easing = now ? 99 : 6;
+  }
+  /** Lightning lights the clouds from inside for a moment. */
+  flicker(k: number) { this.flash = Math.max(this.flash, k); }
+
+  /** Moves every part of the light a step toward the weather there should be. */
+  private climate(dt: number) {
+    const g = this.goal, k = this.easing > 50 ? 1 : Math.min(1, dt * 0.9);
+    if (this.easing > 0 || !this.now.size) {
+      this.easing -= this.easing > 50 ? 99 : dt;
+      for (const key of Object.keys(g) as (keyof Climate)[]) {
+        const to = g[key], was = this.now.get(key);
+        if (typeof to === 'number') this.now.set(key, was === undefined ? to : (was as number) + (to - (was as number)) * k);
+        else if (was === undefined) this.now.set(key, new THREE.Color(to)); else (was as THREE.Color).lerp(this.tmpC.set(to), k);
+      }
+      const rise = this.num('rise');
+      this.sunDir.set(-0.58, rise, 0.62).normalize();
+      this.sun.target.position.y = 1; // so that the light is laid out again
+      this.skyU.top.value.copy(this.col('top')); this.skyU.mid.value.copy(this.col('mid')); this.skyU.bottom.value.copy(this.col('bottom'));
+      this.skyU.uCloud.value.copy(this.col('cloud')); this.skyU.uGlow.value.copy(this.col('glow')); this.skyU.uMoon.value = this.num('moon');
+      this.sun.color.copy(this.col('sun'));
+      this.hemi.color.copy(this.col('fill')); this.hemi.groundColor.copy(this.col('ground'));
+      this.cloudMat.color.copy(this.col('cloud'));
+      this.cloudMat.emissive.set('#8f9cc0').multiply(this.col('cloud'));
+      for (const c of this.clouds) c.s.tint(this.cloudMat.color, this.cloudMat.emissive);
+      const fog = this.scene.fog as THREE.Fog;
+      fog.near = this.num('near'); fog.far = this.num('far');
+    }
+  }
+  private tmpC = new THREE.Color();
+  private col(k: keyof Climate) { return this.now.get(k) as THREE.Color; }
+  private num(k: keyof Climate) { return this.now.get(k) as number; }
+
   /** Tint the whole sky and dim the sun (a meteor coming in, time stopping...). Pass 0 to clear. */
   setMood(color: THREE.ColorRepresentation, amount: number, light = 1, stars = 0) {
     if (amount > 0) this.moodColor.set(color);
@@ -636,9 +705,9 @@ export class World {
     if (moved || this.treesDirty) this.layoutTrees();
     const tx = Math.round(x / 6) * 6, tz = Math.round(z / 6) * 6;
     const t = this.sun.target.position;
-    if (t.x === tx && t.z === tz) return false;
+    if (t.x === tx && t.z === tz && t.y === 0) return false;
     t.set(tx, 0, tz);
-    this.sun.position.copy(SUN_DIR).multiplyScalar(120).add(t);
+    this.sun.position.copy(this.sunDir).multiplyScalar(120).add(t);
     this.sun.target.updateMatrixWorld();
     return true;
   }
@@ -655,19 +724,24 @@ export class World {
     this.skyU.mood.value = this.mood;
     this.skyU.moodColor.value.copy(this.moodColor);
     const fog = this.scene.fog as THREE.Fog;
-    fog.color.copy(FOG).lerp(this.moodColor, this.mood * 0.85);
+    this.climate(dt);
+    this.flash = Math.max(0, this.flash - dt * 2.6);
+    this.skyU.uFlash.value = this.flash;
+    fog.color.copy(this.col('fog')).lerp(this.moodColor, this.mood * 0.85);
     const dim = 1 + (this.moodLight - 1) * this.mood;
-    this.sun.intensity = 3.3 * dim;
-    this.hemi.intensity = 1.2 * (0.4 + 0.6 * dim);
-    this.daylight = 0.35 + 0.65 * Math.min(1.2, dim);
-    this.skyColor.set('#9cc8f2').lerp(this.moodColor, this.mood * 0.8);
-    this.skyU.uStars.value += (this.starsTarget - this.skyU.uStars.value) * Math.min(1, dt * 2.5);
+    this.sun.intensity = this.num('sunK') * dim;
+    this.hemi.intensity = this.num('fillK') * (0.4 + 0.6 * dim) * (1 + this.flash * 0.8);
+    const bright = Math.min(1, 0.55 * this.num('sunK') / 3.3 + 0.45 * this.num('fillK') / 1.2);
+    this.daylight = (0.35 + 0.65 * Math.min(1.2, dim)) * bright;
+    paintLight.value = this.daylight;
+    this.skyColor.copy(this.col('mid')).lerp(this.tmpC.set('#ffffff'), 0.3 * bright).lerp(this.moodColor, this.mood * 0.8);
+    this.skyU.uStars.value += (Math.max(this.starsTarget, this.num('stars')) - this.skyU.uStars.value) * Math.min(1, dt * 2.5);
     this.skyU.uTime.value += dt;
     this.uSway.value += dt;
 
     for (const m of this.mountains) m.update(dt);
     for (const c of this.clouds) {
-      c.s.translate(c.speed * dt, 0, 0);
+      c.s.translate(c.speed * this.drift * dt, 0, 0);
       if (c.s.center.x > 650) c.s.translate(-1300, 0, 0);
       c.s.update(dt);
     }
