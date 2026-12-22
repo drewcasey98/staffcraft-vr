@@ -197,7 +197,7 @@ export class UI {
         g.fillText(title, b.x + 28, b.y + b.h * 0.35);
         g.fillStyle = '#d0d4e0'; g.font = '24px system-ui, sans-serif';
         g.fillText(sub, b.x + 28, b.y + b.h * 0.76, 660);
-        const best = this.state.best[b.id === 'colossus' ? foe.id : b.id];
+        const best = this.state.best[b.id === 'colossus' ? foe.id : b.id === 'defend' ? 'town' : b.id];
         if (best) { g.textAlign = 'right'; g.fillStyle = '#ffe07a'; g.font = 'bold 26px system-ui, sans-serif'; g.fillText(`Best ${best}`, b.x + b.w - 24, b.y + 19); }
         g.textAlign = 'center';
       } else {
@@ -222,7 +222,7 @@ export class UI {
   private paintHelp(g: CanvasRenderingContext2D) {
     const rows: [string, string, string][] = [
       ['Walk', 'Pinch your LEFT finger and thumb and hold. An arc shows where you will go. Let go to glide there.', 'Left stick walks, right stick turns. Or hold the left trigger, aim the arc, let go.'],
-      ['Fly', 'Close BOTH fists and point your knuckles at the ground. Fire lifts you. Open your hands to hover.', 'Squeeze BOTH grips and point them at the ground. Let go to hover.'],
+      ['Fly', 'Close BOTH fists and point your knuckles at the ground. Fire lifts you. Open your hands to hover. In battles you tire: watch the blue line, land to rest.', 'Squeeze BOTH grips and point them at the ground. Let go to hover. In battles you tire: watch the blue line, land to rest.'],
       ['Steer', 'The fire pushes you the other way: aim it behind you to go forward, at the sky to come down.', 'The same: you always move away from your own flames.'],
       ['Cast', 'Pinch your RIGHT finger and thumb. Hold to charge, or hold and draw a line for cutting powers.', 'Right trigger. Hold to charge, or hold and draw.'],
       ['Powers', 'Close your LEFT fist alone. A wheel opens: move your fist to a power, open your hand.', 'Hold X: the wheel opens. Move to a power, let go. B steps to the next power.'],
@@ -272,6 +272,7 @@ export class UI {
       ['Burning + wind', '#ff9a50', 'Becomes a firestorm.'],
       ['Wet + fire', '#e8e8f4', 'Scalds them in steam. Water also puts the Cinder King out.'],
       ['Frozen + a blow', '#b8ecff', 'Shatters: stone, a blade or a blast.'],
+      ['Flight', '#8fdcff', 'In a battle you can fly for about eight seconds. Land anywhere, even on a roof, to get it back.'],
       ['Winded', '#9fe39a', 'After a long string of attacks a boss stops to breathe. That is your moment.'],
     ];
     let y = 206;

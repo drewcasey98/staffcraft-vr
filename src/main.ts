@@ -21,7 +21,7 @@ import './rival';
 import './imps';
 import { Boons } from './boons';
 import { Villagers } from './villagers';
-import { Game } from './game';
+import { Game, TOWN_HP } from './game';
 import { Music } from './music';
 import { UI } from './ui';
 import { Hud } from './hud';
@@ -285,6 +285,7 @@ async function start() {
     finished: () => { casting.end(); pushMenu(); ui.show(); },
     guard: () => bending.guard,
   }, folk);
+  locomotion.onSpent = () => { ui.say('Out of lift', 'Touch down to catch your breath', '#8fdcff', 2.2); fx.sfx.whoosh(); stage.onHaptic(0.5, 150); };
   nature.onNote = (title, sub, color) => ui.say(title, sub, color, 3.5);
   const toggleMenu = () => {
     if (ui.open) ui.hide();
@@ -532,6 +533,7 @@ async function start() {
     // --- the player moves in real time, whatever the world is doing
     const both = !!power().move && bending.both && !ui.open;
     let hands: (THREE.Vector3 | null)[] = [null, null];
+    locomotion.limit = game.flight;
     if (inVR) {
       xr.dualCast = both;
       xr.update(realDt);
@@ -683,8 +685,10 @@ async function start() {
     water.setLight(world.daylight, world.skyColor);
     world.update(realDt);
     ui.update(realDt, game.pain, game.playing && game.hp < 30, elapsed);
-    if (game.playing) hud.setHealth(game.hp / game.maxHp, String(Math.max(0, Math.ceil(game.hp))), `${game.status}   ·   ${game.level.name}`, bending.guard > 0);
-    else hud.setHealth(null);
+    hud.setVitals(!game.playing || boons.open ? null : {
+      hp: game.hp / game.maxHp, hpText: String(Math.max(0, Math.ceil(game.hp))), status: `${game.status}   ·   ${game.level.name}`, shield: bending.guard > 0,
+      lift: roomMode ? null : locomotion.lift, perks: boons.held, town: game.mode === 'defend' ? { hp: game.townHp, max: TOWN_HP } : null,
+    });
 
     // --- shadows are only redrawn when something that casts one has moved
     const moved = world.follow(stage.head.x, stage.head.z);

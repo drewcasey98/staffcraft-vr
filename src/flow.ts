@@ -122,7 +122,7 @@ const FRAG = /* glsl */ `
     float grain = texture2D(uNoise, q * 5.0).a;
     float body = f * 0.7 + n * 0.9 - 0.5 - age * 0.55;
     a = smoothstep(0.0, 0.3, body) * alpha * (0.75 + grain * 0.25);
-    col = mix(vec3(0.3, 0.2, 0.1), vec3(0.78, 0.6, 0.34), n * 0.7 + grain * 0.3) * (0.55 + 0.45 * max(dot(N, uSun), 0.0) + 0.25);
+    col = mix(vec3(0.13, 0.075, 0.035), vec3(0.46, 0.31, 0.17), n * 0.7 + grain * 0.3) * (0.55 + 0.45 * max(dot(N, uSun), 0.0) + 0.25);
     cover = 0.95;
   #elif STYLE == 4
     // frost: a pale, glittering breath

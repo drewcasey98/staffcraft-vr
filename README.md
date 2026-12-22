@@ -14,7 +14,7 @@ Open the menu with **Y**, from the bottom slot of the power wheel, or by touchin
 |---|---|
 | Free Play | The village is yours. Nothing fights back. |
 | Golem Siege | Waves of stone golems dig out of the ground and march on you. A brute joins every third wave and a boss every fifth. Your best score is kept. |
-| Save the Village | Eight waves come for the town and its sixteen people, not for you. Golems break houses and chase anyone in the street; the villagers run for the nearest solid building, and run again if it falls. Stand in front of a golem or hurt it and it turns on you. A thread of light stands over each one. You are scored on what still stands and who is still alive; losing half the town, or everyone, ends it. Nothing is rebuilt between waves unless you pick the Night Masons. |
+| Save the Village | Eight waves come for the town and its sixteen people, not for you. Golems break houses and chase anyone in the street; the villagers run for the nearest solid building, and run again if it falls. Stand in front of a golem or hurt it and it turns on you. A thread of light stands over each one. The town has a health bar of its own (1000): it falls with every building and every person lost, and whatever is left at the end of each wave is what that wave scores. At zero, or with everyone gone, it ends. Nothing is rebuilt between waves unless you pick the Night Masons. |
 | Rival Duel | Three rounds against another mage who blinks, fires hex bolts, calls down fire and summons golems. |
 | Boss Fight | One great enemy. Touch its name on the menu to choose which. See below. |
 | The Elements | Free play with fire, water, earth and air instead of spells: ten moves per element. |
@@ -35,7 +35,7 @@ Breaking armor drops what it covered; blasts hurt a boss less through armor than
 
 **Combining elements.** Lightning on something wet electrifies it and jumps to everything wet nearby. Wind on something burning makes a firestorm. Fire on something wet scalds it in steam. Something frozen shatters when stone, a blade or a blast hits it.
 
-**Upgrades.** After each wave three cards hang in front of you. Point at one and pinch (or pull the trigger) to take it. There are eighteen, from more damage to a light that takes a hit for you, and most can be taken more than once. They last until the battle ends.
+**Upgrades.** After each wave three cards hang in front of you. Point at one and pinch (or pull the trigger) to take it. There are nineteen, from more damage to a light that takes a hit for you, and most can be taken more than once. They last until the battle ends. The ones you hold are listed under the cards while you choose, and stay as small icons above your health bar.
 
 **Perfect counters.** Everything thrown at you can be cut, broken, turned or caught. A ring closes on it as it arrives; counter it as the ring turns gold and time slows, whoever threw it reels (everything hurts them twice as much) and your damage is half again as high for six seconds. The same works on a fist or a blade about to land (cut or Repulse), and on shockwaves rolling along the ground, which you can also fly over.
 
@@ -55,6 +55,7 @@ The real things are of course still there. Where you have destroyed one, a red g
 
 The valley is a real place with things in it that powers use up and leave marked.
 
+- **Powers come out of the surroundings.** Nothing appears from nowhere (`src/gather.ts`). A rock wall is blocks torn from a trench and packed together where you point; spikes, boulders and shots climb out of the soil first. Water leaves the lake, river or fountain, crosses the ground, stands up and then freezes. Fire is drawn from flames burning nearby when there are any, storms gather in the sky before they fall, and with air chosen the wind is always circling you, harder when you fly.
 - **Fire spreads.** Lit grass keeps burning and passes the fire from tuft to tuft, faster downwind, up into trees and on until it meets water, wet or frozen ground, or bare earth (`src/nature.ts`).
 - **Water is a quantity.** Water moves draw from the nearest lake, river, fountain or well within 30 m, and that water goes down: the fountain and the well can be emptied, and heavy use lowers the lake and the river. Away from water you have only what you carry (it refills at the water's edge). Tidal Wave heaves the lake over its banks and the low ground floods for a while.
 - **Earth is the ground itself.** A boulder leaves the hole it came out of, Stone Pillar pushes the land up into a stack you can stand on, Faultline opens a chasm that fills with water where it goes below the water table, Sand Blast scours the ground away. Earth needs the ground: it does nothing from high in the air.
@@ -114,6 +115,7 @@ The three shields (Bubble Shield, Stone Guard, Wind Wall) turn away part of ever
 | Pick a power | Hold **X**, move to a power on the wheel, let go. **B** steps to the next, or use the ring | Close the left fist alone, move to a power on the wheel, open the hand. Also the ring | Hold C and move the mouse, or 1 to 0 |
 | Pick an element | The wheel's inner tokens | The wheel's inner tokens, or a stud on the ring | Hold C, or G next element |
 | Flamethrowers and flight | Squeeze a grip: that hand pours fire, whatever power is chosen. Both grips pointed at the ground lift you. **A** to drop | Close the right fist, or both fists, and point the knuckles | Hold F (aim at the ground to fly). Space to drop |
+| How long you can fly | As long as you like in Free Play and The Elements. In a battle about 8 seconds (14 against the Storm Dragon), shown by the blue line under your health; landing for 3 seconds brings it all back | The same | The same |
 | Steer in the air | You are pushed away from your own flames: aim them behind you to go forward, at the sky to come down | The same | The same |
 | Menu and game modes | **Y**, or the wheel's bottom slot | The wheel's bottom slot, or the ring's silver stud | M or Tab |
 | Walk | Left stick (click it to sprint) | | WASD, Shift to sprint |
@@ -182,7 +184,9 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/boons.ts` | Upgrades and the cards that offer them |
 | `src/ui.ts` | The in-world menu, banners and the damage vignette |
 | `src/hud.ts` | The power card that flashes up in the middle of the view, and the health bar |
-| `src/effects.ts` | Particles (dots, smoke, flame, glints), beams and lightning, explosions, domes, debris, firelight, sound |
+| `src/effects.ts` | Particles (dots, smoke, flame, glints), beams and lightning, explosions, domes, debris, firelight |
+| `src/sound.ts` | Sound effects: each is recorded once and replayed, and placed around you with sums rather than audio nodes |
+| `src/gather.ts` | Drawing material out of the surroundings: blocks from the ground, water from the lake, the wind around you |
 | `src/music.ts` | The score: a small synthesized orchestra, a sequencer, nine pieces in layers that follow the fight |
 | `src/flow.ts` | Flowing ribbons for fire, water, air, sand, frost and steam: streams, trails and timed shapes |
 | `src/wheel.ts` | The power wheel |

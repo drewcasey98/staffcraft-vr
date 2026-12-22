@@ -458,6 +458,8 @@ export class Fx {
     this.fires.push({ pos: at.clone(), life, size, acc: 0 });
   }
 
+  eachFire(cb: (pos: THREE.Vector3) => void) { for (const f of this.fires) cb(f.pos); }
+
   /** Throws solid chips (stone, wood, ice) that bounce and come to rest. */
   debris(at: THREE.Vector3, count: number, speed: number, color: THREE.ColorRepresentation, size = 0.12, up = 0.6) {
     this.chips.burst(at, count, speed, new THREE.Color(color), size, up);

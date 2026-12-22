@@ -5,6 +5,7 @@ import type { Piece } from './pieces';
 import { TILE } from './atlas';
 import { Wedge } from './slice';
 import { CLOUD, FLAME, GLINT } from './effects';
+import { Gather } from './gather';
 import { flowMaterial, orbGeometry, type FlowStyle, type Ribbon, type Stream, type StreamOpts } from './flow';
 
 /**
@@ -18,7 +19,7 @@ type P = Record<string, number>;
 export interface Move { id: string; name: string; element: Element; kind: Kind; hint: string; n: P }
 
 /** What a move needs from the player's body: a push (to fly) and whether they are in the air. */
-export interface Flight { thrust(accel: THREE.Vector3, lift?: boolean): void; readonly flying: boolean; readonly grounded: boolean }
+export interface Flight { thrust(accel: THREE.Vector3, lift?: boolean, free?: boolean): void; readonly flying: boolean; readonly grounded: boolean }
 
 export const ELEMENT_INFO: Record<Element, { name: string; color: string; hint: string }> = {
   fire: { name: 'Fire', color: '#ff6a1a', hint: 'Burn, blast and fly' },
@@ -76,11 +77,13 @@ export const MOVES: Move[] = [
   m('air', 'hurricane', 'Hurricane', 'vortex', 'A storm that swallows the village', { radius: 16, dur: 8, speed: 3.5, rip: 3, dmg: 30 }),
 ];
 
-interface Shot { mesh: THREE.Object3D; vel: THREE.Vector3; age: number; el: Element; n: P; scale: number; r: number; trail: Stream; rock: boolean }
+interface Shot { mesh: THREE.Object3D; vel: THREE.Vector3; age: number; el: Element; n: P; scale: number; r: number; trail: Stream; rock: boolean; rise: Rise | null }
+/** A stone still on its way out of the ground: where it leaves from, and where it goes once it is up (null: wherever the hand points by then). */
+interface Rise { from: THREE.Vector3; to: THREE.Vector3 | null; t: number; dur: number }
 interface Zone { pos: THREE.Vector3; t: number; dur: number; el: Element; n: P; tick: number; ribs: Ribbon[]; crown: number }
 interface Vortex { pos: THREE.Vector3; dir: THREE.Vector3; t: number; el: Element; n: P; tick: number; ang: number; ribs: Ribbon[] }
 interface Rain { center: THREE.Vector3; t: number; made: number; el: Element; n: P }
-interface Shield { t: number; n: P; el: Element; tick: number; mesh: THREE.Mesh | null; ribs: Ribbon[]; rocks: THREE.Mesh[] }
+interface Shield { pits: THREE.Vector3[]; t: number; n: P; el: Element; tick: number; mesh: THREE.Mesh | null; ribs: Ribbon[]; rocks: THREE.Mesh[] }
 
 /** The flamethrower, which the grips and fists also fire directly. */
 const JET = MOVES.find((x) => x.id === 'jet')!;
@@ -128,6 +131,9 @@ export class Bending {
   private time = 0;
   private tick = 0;
   private sound = 0;
+  private sip = false;
+  /** Just in front of the casting hand, wherever it is by now. */
+  private hand = () => { const a = this.lastAim; return a ? a.origin.clone().addScaledVector(a.dir, 0.25) : this.stage.feet.clone(); };
   private lastAim: Aim | null = null;
   private cooldown: Record<string, number> = {};
   private shots: Shot[] = [];
@@ -147,6 +153,8 @@ export class Bending {
   private shellGeo = orbGeometry(0, 0.3);
   private coreGeo = new THREE.IcosahedronGeometry(1, 1);
   private rocks = [rockGeometry(1), rockGeometry(2), rockGeometry(3)];
+  /** Everything that happens before a move: where its substance comes from. */
+  readonly gather: Gather;
   private rockMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   private coreMat = { fire: new THREE.MeshBasicMaterial({ color: '#fff0c2', fog: false }), water: new THREE.MeshBasicMaterial({ color: '#c9eeff', transparent: true, opacity: 0.55, fog: false }) };
   private bubbleMat: THREE.ShaderMaterial;
@@ -157,6 +165,7 @@ export class Bending {
   private w = new THREE.Vector3();
 
   constructor(private stage: Stage, private flight: Flight) {
+    this.gather = new Gather(stage);
     this.chargeOrb = new THREE.Group();
     this.chargeShell = new THREE.Mesh(this.orbGeo, flowMaterial('fire'));
     this.chargeShell.scale.set(1.25, 1.25, 1.5);
@@ -211,7 +220,6 @@ export class Bending {
     if (mv.element === 'water') {
       const src = nature.draw((WATER_COST[mv.id] ?? 8) * share);
       if (!src) { this.fizzle(); return false; }
-      if (src.kind !== 'carried' && share === 1 && this.lastAim) this.pour(src.pos, this.lastAim.origin);
     } else if (mv.element === 'earth' && this.aloft > 4) {
       nature.onNote('Earth needs the ground', 'Come down within reach of it', '#d8b070');
       this.fizzle();
@@ -228,21 +236,6 @@ export class Bending {
     for (let i = 0; i < 6; i++) this.fx.smoke.emit(a.origin, this.v.randomDirection().multiplyScalar(0.6).addScaledVector(a.dir, 1.2), this.c.set(this.move.element === 'water' ? '#dff2ff' : '#b8a48a'), 0.6, { size: 0.3, grow: 1.5, alpha: 0.25, drag: 2 });
     this.fx.sfx.tick();
     this.stage.onHaptic(0.15, 30);
-  }
-
-  /** Water leaves its source and arcs through the air to the bender's hand. */
-  private pour(from: THREE.Vector3, to: THREE.Vector3) {
-    // it arrives a little in front of the hand, not in the bender's eyes
-    const a = from.clone(), b = to.clone().addScaledVector(this.lastAim?.dir ?? UP, 0.7), d = a.distanceTo(b), lift = 1.5 + d * 0.16;
-    this.flows.play({
-      style: 'water', dur: 0.5, points: 18, sides: 5,
-      path: (t, k, p) => { const u = THREE.MathUtils.clamp(k * 1.7 - (1 - t) * 0.7, 0, 1); p.lerpVectors(a, b, u); p.y += Math.sin(u * Math.PI) * lift; },
-      radius: (t, k) => (0.02 + 0.1 * Math.sin(Math.PI * t) * (1 - 0.7 * t)) * Math.min(1, (1 - k) * 4),
-      alpha: (_t, k) => Math.min(1, (1 - k) * 4),
-      age: (t) => (1 - t) * 0.3,
-    });
-    this.fx.glow.burst(a, 10, 3, this.c.set('#cfeeff'), 0.5, { size: 0.07, gravity: -6, shape: GLINT });
-    this.stage.terrain.ripple(a, 0.6);
   }
 
   private aimPoint(aim: Aim, max = 120) {
@@ -425,15 +418,43 @@ export class Bending {
     this.heldT = 0;
     const mv = this.move, n = mv.n, el = mv.element;
     switch (mv.kind) {
-      case 'bolt': if (!n.charge && this.ready(0.16)) this.fire(aim, el, n, 1); return;
+      case 'bolt': if (!n.charge && this.ready(0.16)) { this.gather.summon(el, this.hand, 0.7); this.fire(aim, el, n, 1); } return;
       case 'slash': this.draw = { origin: aim.origin.clone(), first: aim.dir.clone(), right: (aim.right ?? new THREE.Vector3().crossVectors(aim.dir, UP)).clone() }; return;
-      case 'wave': if (this.ready(n.len > 40 ? 3 : 1)) { this.flourish(el, aim, 1.4); this.wave(aim, el, n); } return;
+      case 'wave': if (this.ready(n.len > 40 ? 3 : 1)) { this.flourish(el, aim, 1.4); this.gather.summon(el, this.hand, n.len > 40 ? 2.5 : 1.5); this.wave(aim, el, n); } return;
       case 'wall': if (this.ready(0.9)) this.wall(aim, el, n); return;
-      case 'zone': if (this.ready(1.2)) { this.flourish(el, aim, 1.2); this.zone(aim, el, n); } return;
-      case 'nova': if (this.ready(1.2)) this.nova(el, n); return;
+      case 'zone': if (this.ready(1.2)) {
+        this.flourish(el, aim, 1.2);
+        const { point } = this.groundPoint(aim, 2.5, 80);
+        if (n.column) { this.zone(point, el, n); return; }
+        // it is drawn in along the ground first, then breaks upward
+        this.gather.converge(el, point, n.radius * 2, 0.34);
+        if (el === 'fire') this.gather.kindle(point, n.radius * 0.7);
+        if (el === 'water') for (let k = 0; k < 3; k++) this.stage.after(k * 0.1, () => this.stage.terrain.raise(point, n.radius * 0.6, 0.16, 0));
+        this.fx.sfx.at(point).rumble(1, 0.5);
+        this.stage.after(0.28, () => this.zone(point, el, n));
+      } return;
+      case 'nova': if (this.ready(1.2)) {
+        if (el === 'earth') { this.nova(el, n); return; }
+        this.gather.converge(el, this.stage.feet, n.radius * 0.6, 0.26);
+        this.fx.sfx.whoosh();
+        this.stage.after(0.2, () => this.nova(el, n));
+      } return;
       case 'hurl': this.raise(aim, n); return;
-      case 'vortex': if (this.ready(n.dur * 0.8)) { this.flourish(el, aim, 1.5); this.vortex(aim, el, n); } return;
-      case 'rain': if (this.ready(3)) { this.flourish(el, aim, 1.5); this.rains.push({ center: this.groundPoint(aim, 4, 90).point, t: 0, made: 0, el, n }); this.fx.sfx.warn(); } return;
+      case 'vortex': if (this.ready(n.dur * 0.8)) {
+        this.flourish(el, aim, 1.5);
+        const { point, dir } = this.groundPoint(aim, n.radius + 3, 70);
+        this.gather.converge(el, point, n.radius * 1.7, 0.5);
+        this.fx.sfx.at(point).whoosh();
+        this.stage.after(0.36, () => this.spin(point, dir, el, n));
+      } return;
+      case 'rain': if (this.ready(3)) {
+        this.flourish(el, aim, 1.5);
+        const center = this.groundPoint(aim, 4, 90).point;
+        // stones go up out of the ground by themselves; the rest is carried into the clouds first
+        if (el === 'fire' || el === 'water') this.gather.toSky(el, center, n.area, 48, 0.75, n.dur);
+        this.rains.push({ center, t: el === 'earth' ? 0 : -0.75, made: 0, el, n });
+        this.fx.sfx.warn();
+      } return;
       case 'shield': if (this.ready(n.dur)) this.raiseShield(el, n); return;
       case 'lightning': if (this.ready(0.5)) this.lightning(aim, n); return;
       default: return; // stream, fly and pull work while held
@@ -503,6 +524,7 @@ export class Bending {
     this.pullRibs.length = 0;
     this.dropShield();
     this.dropAura();
+    this.gather.reset();
     this.flows.clearClips();
     this.cooldown = {};
   }
@@ -517,13 +539,11 @@ export class Bending {
     return { style: 'sand', life: life * 0.8, radius: r * 0.75, grow: 1.6, points: 12, sides: 5 };
   }
 
-  private fire(aim: Aim, el: Element, n: P, scale: number, from?: THREE.Vector3, vel?: THREE.Vector3) {
+  private fire(aim: Aim, el: Element, n: P, scale: number, from?: THREE.Vector3, vel?: THREE.Vector3, rise: Rise | null = null) {
     if (el === 'earth' && !from) {
       // the stone is torn out of the ground in front of the bender, and the pit stays
-      const f = this.stage.feet, pit = new THREE.Vector3(f.x + aim.dir.x * 1.3, 0, f.z + aim.dir.z * 1.3);
-      pit.y = this.stage.ground(pit.x, pit.z);
-      this.stage.terrain.dig(pit, 0.55, 0.3);
-      this.fx.debris(pit, 5, 3, '#8a7460', 0.1, 1.2);
+      const f = this.stage.feet, flat = Math.hypot(aim.dir.x, aim.dir.z) || 1;
+      rise = this.unearth(new THREE.Vector3(f.x + (aim.dir.x / flat) * 1.5, 0, f.z + (aim.dir.z / flat) * 1.5), n.size, null, 0.17);
     }
     const r = n.size * (0.5 + scale * 0.5);
     const v = vel ?? aim.dir.clone().multiplyScalar(n.speed);
@@ -547,11 +567,11 @@ export class Bending {
       g.scale.setScalar(r * (el === 'air' ? 2 : 1.6));
       mesh = g;
     }
-    mesh.position.copy(from ?? aim.origin);
+    mesh.position.copy(rise ? rise.from : from ?? aim.origin);
     if (el !== 'earth') mesh.lookAt(this.w.copy(mesh.position).add(v));
     this.stage.scene.add(mesh);
     const trail = this.flows.stream(this.trailOpts(el, r, v.length(), !!from));
-    this.shots.push({ mesh, vel: v, age: 0, el, n, scale, r, trail, rock: el === 'earth' });
+    this.shots.push({ mesh, vel: v, age: 0, el, n, scale, r, trail, rock: el === 'earth', rise });
     if (!from) {
       this.flourish(el, aim, 0.7 + scale * 0.9);
       for (let i = 0; i < 6; i++) this.puff(el, aim.origin, this.v.randomDirection().multiplyScalar(2).addScaledVector(aim.dir, 4));
@@ -612,10 +632,37 @@ export class Bending {
     this.stage.onHaptic(Math.min(1, 0.5 + 0.4 * scale), 90);
   }
 
+  /** Breaks a stone out of the ground: the pit, the dirt it throws up, and the start of its climb. */
+  private unearth(pit: THREE.Vector3, size: number, to: THREE.Vector3 | null, dur: number): Rise {
+    pit.y = this.stage.ground(pit.x, pit.z);
+    this.stage.terrain.dig(pit, 0.4 + size * 0.9, 0.18 + size * 0.7);
+    this.fx.debris(pit, 5, 3 + size * 3, '#8a7460', 0.08 + size * 0.1, 1.3);
+    this.fx.dust(pit, 0.6 + size * 1.4);
+    this.arcs('sand', pit, 3, 1.2 + size, 2.5 + size * 3, 14, 0.05 + size * 0.1, 0.45);
+    return { from: pit.clone().setY(pit.y - size * 0.8), to, t: 0, dur };
+  }
+
+  /** Carries a stone up to where it is thrown from. True once it is on its way. */
+  private climb(s: Shot, dt: number) {
+    const r = s.rise!, a = this.lastAim;
+    r.t += dt;
+    const k = Math.min(1, r.t / r.dur), to = r.to ?? this.w.copy(a!.origin).addScaledVector(a!.dir, 0.75);
+    s.mesh.position.lerpVectors(r.from, to, r.to ? ease(k) : k * k * (3 - 2 * k));
+    s.mesh.rotation.x += dt * 5; s.mesh.rotation.y += dt * 3;
+    s.trail.feed(s.mesh.position);
+    if (Math.random() < 0.8) this.puff('earth', s.mesh.position, this.v.randomDirection().multiplyScalar(0.4).setY(-1.5), 0.5 + s.r);
+    if (k < 1) return false;
+    // it leaves toward wherever the hand is pointing now
+    if (!r.to) { s.vel.copy(a!.dir).multiplyScalar(s.n.speed); this.fx.sfx.whoosh(); this.hoop('sand', s.mesh.position, 0.3, 0.2, 0.025, a!.dir); }
+    s.rise = null;
+    return true;
+  }
+
   private updateShots(dt: number) {
     const step = new THREE.Vector3();
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const s = this.shots[i];
+      if (s.rise) { if (!this.climb(s, dt)) continue; }
       s.age += dt;
       if (s.n.grav) s.vel.y -= s.n.grav * dt;
       step.copy(s.vel).multiplyScalar(dt);
@@ -669,6 +716,7 @@ export class Bending {
     if (!jet) this.jets.set(hand, (jet = { s: this.flows.stream(this.jetOpts(id, el, n)), used: true, id }));
     jet.used = true;
     const start = aim.origin.clone().addScaledVector(aim.dir, 0.14);
+    if (id !== 'jet' && tickNow && (this.sip = !this.sip)) this.gather.summon(el, hand === 'L' ? () => start : this.hand, el === 'water' ? 0.6 : 0.4);
     jet.s.feed(start, aim.dir);
     const hit = this.physics.raycast(aim.origin, aim.dir, n.range);
     jet.s.cut = hit ? Math.max(0.5, hit.point.distanceTo(aim.origin)) : Infinity;
@@ -777,8 +825,10 @@ export class Bending {
     const q = new THREE.Quaternion().setFromUnitVectors(UP, axis).multiply(new THREE.Quaternion().setFromAxisAngle(UP, Math.random() * 3));
     const piece = this.physics.add({
       p: base.clone().addScaledVector(axis, h / 2 - 0.6), q, size: new THREE.Vector3(w, h, w), tile: ice ? TILE.ice : ROCK, glow: ice ? 0.45 : 0, tint: ice ? new THREE.Color('#dff6ff') : new THREE.Color('#dcd6cc'),
-      density: ice ? 0.9 : 2.4, kind: 'fixed', temp: true, frag: false, uvOff: new THREE.Vector3(Math.random(), Math.random(), Math.random()),
+      density: ice ? 0.9 : 2.4, kind: 'kinematic', temp: true, frag: false, uvOff: new THREE.Vector3(Math.random(), Math.random(), Math.random()),
     });
+    // it drives up out of the ground
+    this.gather.lift(piece, piece.pos.clone().addScaledVector(axis, -h * 0.95), q, 0.16 + h * 0.02, Math.random() * 0.04, 0, ice ? '#cfefff' : '#8a7460', true);
     this.stage.after(7 + Math.random() * 3, () => {
       if (piece.gone) return;
       this.fx.debris(piece.pos, 8, 4, ice ? '#bfeaff' : '#8a7460', 0.16);
@@ -799,8 +849,23 @@ export class Bending {
     fx.sfx.whoosh();
     if (n.len > 40) { stage.hitStop(0.06); fx.sfx.rumble(2.2, 0.6); }
     if (el === 'water' && !n.spike) stage.nature.flood(1.5, 9); // the wave is the lake itself, heaved over its banks
+    let wait = 0;
+    if (el === 'water') {
+      // the water has to get here first: a sheet of it runs down the line, or the lake itself comes over
+      const src = this.gather.origin('water')!, first = start.clone().addScaledVector(dir, 2);
+      first.y = stage.ground(first.x, first.z);
+      wait = n.spike ? 0.2 : 0.42;
+      for (let k = 0; k < (n.spike ? 3 : 7); k++) this.gather.strand('water', src, () => first, n.spike ? 0.14 : 0.45, wait + 0.15, 0.8 + src.distanceTo(first) * 0.12, n.spike ? 0.3 : 1.6, k * 0.025);
+      stage.terrain.ripple(src, 2);
+      if (n.spike) this.flows.play({
+        style: 'water', delay: wait * 0.6, dur: count * 0.045 + 0.3, points: 20, sides: 5,
+        path: (t, k, p) => { const u = Math.max(0, k * 1.25 - (1 - t) * 0.35) * n.len, sw = Math.sin(u * 0.7) * 0.5; p.set(start.x + dir.x * (1 + u) + side.x * sw, 0, start.z + dir.z * (1 + u) + side.z * sw); p.y = stage.ground(p.x, p.z) + 0.08; },
+        radius: (t) => 0.28 * Math.sin(Math.PI * Math.min(1, t + 0.1)),
+        alpha: (_t, k) => Math.min(1, (1 - k) * 5),
+      });
+    }
     for (let i = 1; i <= count; i++) {
-      stage.after(i * 0.045, () => {
+      stage.after(wait + i * 0.045, () => {
         this.brand(el, n);
         const grow = 0.6 + (i / count) * 0.7;
         const mid = start.clone().addScaledVector(dir, 1 + i * stepLen);
@@ -867,46 +932,104 @@ export class Bending {
   // ------------------------------------------------------------------ walls
 
   private wall(aim: Aim, el: Element, n: P) {
-    const stage = this.stage, fx = this.fx;
-    const ice = el === 'water';
+    const stage = this.stage, fx = this.fx, ice = el === 'water', sfx = fx.sfx;
     const { point, dir } = this.groundPoint(aim, 3.5, 16);
     const side = new THREE.Vector3(-dir.z, 0, dir.x);
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
-    const w = 0.95, h = n.rows * 0.8;
-    const made: Piece[] = [];
+    const w = 0.95, made: Piece[] = [];
     this.fellTrees(point, 2);
     this.flourish(el, aim, 1.3);
-    for (let i = 0; i < n.cols; i++) {
-      const p = point.clone().addScaledVector(side, (i - (n.cols - 1) / 2) * w);
-      p.y = stage.ground(p.x, p.z);
-      const tall = h * (0.82 + Math.random() * 0.3);
-      // each column is one tall block; it shatters when something hits it
-      made.push(this.physics.add({
-        p: p.clone().setY(p.y + tall / 2 - 0.3), q, size: new THREE.Vector3(w, tall, 0.6), tile: ice ? TILE.ice : ROCK, glow: ice ? 0.4 : 0, tint: ice ? new THREE.Color('#dff6ff') : new THREE.Color('#dcd6cc'),
-        density: ice ? 0.9 : 2.4, kind: 'fixed', temp: true, frag: false, uvOff: new THREE.Vector3(Math.random(), Math.random(), Math.random()),
-      }));
-      fx.debris(p, 6, 4, ice ? '#cfefff' : '#8a7460', 0.14, 1.2);
-      fx.dust(p, 1.6);
-      if (i % 2 === 0) this.arcs(ice ? 'frost' : 'sand', p, 2, 2, ice ? 5 : 7, ice ? 7 : 14, 0.14, 0.7);
-      if (ice) fx.glow.burst(p.clone().setY(p.y + tall * 0.6), 6, 3, this.c.set('#e6f8ff'), 1, { size: 0.07, drag: 1.5, shape: GLINT });
-    }
-    if (!ice) {
-      const a = point.clone().addScaledVector(side, -(n.cols / 2) * w).addScaledVector(dir, -1.1), b = point.clone().addScaledVector(side, (n.cols / 2) * w).addScaledVector(dir, -1.1);
-      stage.terrain.trench(a.x, a.z, b.x, b.z, 0.7, 0.9);
-    } else { stage.terrain.frost(point, n.cols * w * 0.6, 0.9); stage.nature.douse(point, n.cols * w * 0.6); }
+    if (ice) this.freezeWall(point, dir, side, q, w, n, made); else this.packWall(point, dir, side, q, w, n, made);
     this.walls.push(made);
     if (this.walls.length > 3) for (const old of this.walls.shift()!) if (!old.gone) this.physics.fracture(old);
     stage.terrain.ripple(point, 1.4);
-    stage.shake(point, 1.2);
-    if (ice) fx.sfx.ice(); else fx.sfx.rumble(1, 0.5);
-    fx.sfx.boom(0.8);
+    sfx.at(point).rumble(1.25, 0.6);
     stage.onHaptic(0.8, 120);
+  }
+
+  /** Lumps of ground heave up, break loose along a trench, and are packed row on row into a wall. */
+  private packWall(point: THREE.Vector3, dir: THREE.Vector3, side: THREE.Vector3, q: THREE.Quaternion, w: number, n: P, made: Piece[]) {
+    const stage = this.stage, fx = this.fx, terrain = stage.terrain, rowH = 0.8, mid = (n.cols - 1) / 2, half = (n.cols / 2) * w;
+    const cut = point.clone().addScaledVector(dir, -1.35), a = cut.clone().addScaledVector(side, -half), b = cut.clone().addScaledVector(side, half);
+    // the ground swells along the line before anything comes out of it
+    for (let i = 0; i < n.cols; i += 2) terrain.raise(this.v.copy(cut).addScaledVector(side, (i - mid) * w), 1.1, 0.38, 0.1);
+    stage.shake(point, 1);
+    const turn = new THREE.Quaternion(), soil = new THREE.Color('#b89468'), stone = new THREE.Color('#dcd6cc');
+    for (let i = 0; i < n.cols; i++) {
+      const p = point.clone().addScaledVector(side, (i - mid) * w);
+      p.y = stage.ground(p.x, p.z);
+      let below: Piece | null = null;
+      for (let j = 0; j < n.rows; j++) {
+        const top = j === n.rows - 1, tall = rowH * (top ? 0.75 + Math.random() * 0.7 : 1);
+        const piece = this.physics.add({
+          p: p.clone().setY(p.y - 0.25 + j * rowH + tall / 2).addScaledVector(dir, (Math.random() - 0.5) * 0.14),
+          q: q.clone().multiply(turn.setFromEuler(new THREE.Euler((Math.random() - 0.5) * 0.09, (Math.random() - 0.5) * 0.16, (Math.random() - 0.5) * 0.09))),
+          size: new THREE.Vector3(w * (0.98 + Math.random() * 0.1), tall * 1.04, 0.62 + Math.random() * 0.2), tile: ROCK,
+          // fresh earth low down, drier stone toward the top
+          tint: soil.clone().lerp(stone, 0.25 + 0.6 * (j / n.rows) + Math.random() * 0.2),
+          density: 2.4, kind: 'kinematic', temp: true, frag: false, uvOff: new THREE.Vector3(Math.random(), Math.random(), Math.random()),
+        });
+        const from = cut.clone().addScaledVector(side, (i - mid) * w + (Math.random() - 0.5) * 0.3);
+        from.y = p.y - 0.55 - Math.random() * 0.3;
+        turn.setFromEuler(new THREE.Euler((Math.random() - 0.5) * 2, Math.random() * 3, (Math.random() - 0.5) * 2));
+        this.gather.lift(piece, from, turn, 0.34 + j * 0.03, 0.06 + j * 0.12 + Math.abs(i - mid) * 0.025 + Math.random() * 0.05, 0.55 + Math.random() * 0.35, '#8a6a4c');
+        if (below) this.physics.stack(piece, below);
+        below = piece;
+        made.push(piece);
+      }
+      // loose soil streams up after them
+      const from = cut.clone().addScaledVector(side, (i - mid) * w), to = p.clone().setY(p.y + 1.2 + Math.random() * 1.6);
+      from.y = p.y - 0.2;
+      this.gather.strand('sand', from, () => to, 0.17, 0.5, 0.7, 0.35, 0.08 + Math.random() * 0.3);
+    }
+    // the trench opens as the ground leaves it
+    for (let j = 0; j < 3; j++) stage.after(0.08 + j * 0.13, () => {
+      terrain.trench(a.x, a.z, b.x, b.z, 0.85, 0.5);
+      for (let i = 0; i < 4; i++) { this.v.copy(a).lerp(b, Math.random()); this.v.y = stage.ground(this.v.x, this.v.z) + 0.2; fx.dust(this.v, 1.2); fx.debris(this.v, 4, 4, '#8a6a4c', 0.12, 1.2); }
+      fx.sfx.at(cut).crack();
+      stage.shake(point, 0.8);
+    });
+    stage.after(0.85, () => { fx.sfx.at(point).boom(0.75); fx.dust(point, 2); stage.shake(point, 1.2); });
+  }
+
+  /** Water arrives, stands up along the line, and freezes from the middle out. */
+  private freezeWall(point: THREE.Vector3, dir: THREE.Vector3, side: THREE.Vector3, q: THREE.Quaternion, w: number, n: P, made: Piece[]) {
+    const stage = this.stage, fx = this.fx, mid = (n.cols - 1) / 2, src = this.gather.origin('water')!;
+    for (let k = 0; k < 5; k++) { const to = point.clone().addScaledVector(side, (k - 2) * w * 1.4).setY(point.y + 0.2); this.gather.strand('water', src, () => to, 0.17, 0.42, 0.8 + src.distanceTo(to) * 0.13, 0.4, k * 0.02); }
+    stage.terrain.ripple(src, 1.6);
+    stage.nature.wet(point, n.cols * w * 0.6);
+    for (let i = 0; i < n.cols; i++) {
+      const p = point.clone().addScaledVector(side, (i - mid) * w), tall = n.rows * 0.8 * (0.82 + Math.random() * 0.3);
+      p.y = stage.ground(p.x, p.z);
+      const set = 0.5 + Math.abs(i - mid) * 0.06;
+      // the water climbs, and holds the shape the ice will have
+      this.flows.play({
+        style: 'water', delay: 0.2 + Math.abs(i - mid) * 0.03, dur: set - 0.12, points: 9, sides: 6,
+        path: (t, k, o) => { const g = ease(Math.min(1, k * 1.5)); o.set(p.x + dir.x * Math.sin(t * 5 + k * 9 + i) * 0.08, p.y - 0.2 + t * tall * g, p.z + dir.z * Math.sin(t * 5 + k * 9 + i) * 0.08); },
+        radius: (t) => w * (0.62 - t * 0.12),
+        alpha: () => 1, age: () => 0,
+      });
+      stage.after(set, () => {
+        const piece = this.physics.add({
+          p: p.clone().setY(p.y + tall / 2 - 0.3), q, size: new THREE.Vector3(w, tall, 0.6), tile: TILE.ice, glow: 1.5, tint: new THREE.Color('#dff6ff'),
+          density: 0.9, kind: 'fixed', temp: true, frag: false, uvOff: new THREE.Vector3(Math.random(), Math.random(), Math.random()),
+        });
+        made.push(piece);
+        // the flash of freezing dies away
+        for (let k = 1; k <= 4; k++) stage.after(k * 0.07, () => { if (!piece.gone) this.physics.setGlow(piece, 1.5 - k * 0.275); });
+        for (let k = 0; k < 4; k++) fx.glow.burst(this.v.copy(p).setY(p.y + tall * (0.15 + k * 0.25)), 4, 2.5, this.c.set('#e6f8ff'), 0.8, { size: 0.07, drag: 1.5, shape: GLINT });
+        for (let k = 0; k < 2; k++) fx.smoke.emit(this.v.copy(p).setY(p.y + Math.random() * tall), new THREE.Vector3((Math.random() - 0.5) * 2, 0.4, (Math.random() - 0.5) * 2), this.c.set('#f0f9ff'), 1.1, { size: 0.7, grow: 1.6, alpha: 0.25, drag: 1.6 });
+        stage.terrain.frost(p, 1.3, 0.9);
+        if (i % 2 === 0) fx.sfx.at(p).ice();
+      });
+    }
+    stage.nature.douse(point, n.cols * w * 0.6);
+    stage.shake(point, 0.8);
   }
 
   // ------------------------------------------------------------------ pillars and geysers
 
-  private zone(aim: Aim, el: Element, n: P) {
-    const { point } = this.groundPoint(aim, 2.5, 80);
+  private zone(point: THREE.Vector3, el: Element, n: P) {
     const ribs: Ribbon[] = [];
     if (!n.column) {
       const count = el === 'fire' ? 5 : el === 'water' ? 3 : 4;
@@ -946,7 +1069,7 @@ export class Bending {
       if (z.el === 'air') {
         // stand in an updraft and it throws you skyward
         const f = this.stage.feet;
-        if (Math.hypot(f.x - z.pos.x, f.z - z.pos.z) < R && f.y - z.pos.y < 30) this.flight.thrust(this.v.set(0, 30, 0), true);
+        if (Math.hypot(f.x - z.pos.x, f.z - z.pos.z) < R && f.y - z.pos.y < 30) this.flight.thrust(this.v.set(0, 30, 0), true, true);
         this.stage.nature.gust(this.v.set(Math.cos(this.time * 3), 0, Math.sin(this.time * 3)), 4);
       }
       if (z.el === 'fire') this.fx.glowAt(this.v.copy(z.pos).setY(z.pos.y + 3), COLOR.fire, 3);
@@ -1059,14 +1182,20 @@ export class Bending {
     const { point } = this.groundPoint(aim, 2.2, 3.2);
     const s = n.size;
     const piece = this.physics.add({
-      p: point.clone().setY(point.y + s * 0.3), size: new THREE.Vector3(s, s * 0.85, s * 0.95), tile: ROCK, tint: new THREE.Color('#dcd6cc'), density: 2.6, kind: 'dynamic', temp: true, frag: false,
+      p: point.clone().setY(point.y - s * 0.42), size: new THREE.Vector3(s, s * 0.85, s * 0.95), tile: ROCK, tint: new THREE.Color('#dcd6cc'), density: 2.6, kind: 'dynamic', temp: true, frag: false,
       uvOff: new THREE.Vector3(Math.random(), Math.random(), Math.random()),
     });
     piece.body.setGravityScale(0, true);
-    this.stage.terrain.dig(point, s * 0.95, s * 0.8); // the hole it came out of
+    // the ground bulges, splits, and lets go of it; until it is clear nothing holds it back
+    piece.collider?.setSensor(true);
+    this.stage.terrain.raise(point, s * 1.1, 0.4, 0.1);
+    for (let k = 0; k < 3; k++) this.stage.after(0.1 + k * 0.11, () => {
+      this.stage.terrain.dig(point, s * 0.95, s * 0.42);
+      this.arcs('sand', point, 4, 2, 4 + k, 14, 0.13, 0.7);
+      this.fx.debris(point, 6, 4.5, '#8a7460', 0.15, 1.2);
+      this.fx.sfx.at(point).crack();
+    });
     this.boulder = { piece, thrown: false, t: 0, last: piece.pos.clone(), trail: null };
-    this.arcs('sand', point, 6, 2.5, 6, 14, 0.14, 0.8);
-    this.fx.debris(point, 14, 5, '#8a7460', 0.16, 1.2);
     this.fx.dust(point, 2.5);
     this.stage.terrain.ripple(point, 1.2);
     this.fx.sfx.rumble(0.8, 0.5);
@@ -1079,6 +1208,7 @@ export class Bending {
     if (b.piece.gone) { this.boulder = null; return; }
     b.thrown = true;
     b.t = 0;
+    b.piece.collider?.setSensor(false);
     b.piece.body.setGravityScale(0.35, true);
     b.piece.body.setLinvel({ x: aim.dir.x * 44, y: aim.dir.y * 44 + 1, z: aim.dir.z * 44 }, true);
     b.piece.thrown = this.physics.time;
@@ -1096,7 +1226,13 @@ export class Bending {
       if (p.gone || !aim) { this.boulder = null; return; }
       const target = aim.origin.clone().addScaledVector(aim.dir, 3.4).setY(aim.origin.y + aim.dir.y * 3.4 + 0.2);
       this.v.subVectors(target, p.pos).multiplyScalar(8);
-      if (this.v.length() > 25) this.v.setLength(25);
+      // slow while the ground still has hold of it, then free
+      b.t += dt;
+      const most = 2.4 + 24 * Math.min(1, (b.t / 0.55) ** 3);
+      if (this.v.length() > most) this.v.setLength(most);
+      if (b.t < 0.5) { this.v.x *= 0.35; this.v.z *= 0.35; this.v.y = Math.max(this.v.y, 2.6); }
+      else if (p.collider?.isSensor()) p.collider.setSensor(false);
+      if (b.t < 0.9) for (let k = 0; k < 2; k++) this.puff('earth', this.w.copy(p.pos).add(this.v.clone().randomDirection().multiplyScalar(0.7)).setY(p.pos.y - 0.6), new THREE.Vector3(0, -1.5, 0), 0.9);
       p.body.setLinvel(this.v, true);
       p.body.setAngvel({ x: 0.6, y: 1.1, z: 0.3 }, true);
       // grit drawn up off the ground while it hangs there
@@ -1125,11 +1261,6 @@ export class Bending {
   }
 
   // ------------------------------------------------------------------ whirlwinds
-
-  private vortex(aim: Aim, el: Element, n: P) {
-    const { point, dir } = this.groundPoint(aim, n.radius + 3, 70);
-    this.spin(point, dir, el, n);
-  }
 
   private spin(point: THREE.Vector3, dir: THREE.Vector3, el: Element, n: P) {
     const ribs: Ribbon[] = [];
@@ -1209,7 +1340,8 @@ export class Bending {
     for (let i = this.rains.length - 1; i >= 0; i--) {
       const r = this.rains[i], n = r.n;
       r.t += dt;
-      const due = Math.min(n.count, Math.floor((r.t / n.dur) * n.count) + 1);
+      if (r.t < 0) continue;
+      const due = Math.min(n.count, Math.floor((r.t / (r.el === 'earth' ? 0.9 : n.dur)) * n.count) + 1);
       while (r.made < due) {
         r.made++;
         const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * n.area;
@@ -1217,7 +1349,16 @@ export class Bending {
         target.y = this.stage.ground(target.x, target.z);
         const from = target.clone().add(new THREE.Vector3(8 + Math.random() * 6, 55, (Math.random() - 0.5) * 10));
         const vel = target.clone().sub(from).normalize().multiplyScalar(n.speed);
-        this.fire({ origin: from, dir: vel.clone().normalize() }, r.el, n, 1, from, vel);
+        let rise: Rise | null = null;
+        if (r.el === 'earth') {
+          // every one of them is torn out of the ground around the place, thrown up, and comes back down
+          const b = Math.random() * 6.28, out = n.area * (0.7 + Math.random() * 0.8);
+          from.copy(target).add(this.v.set(4 + Math.random() * 4, 30, (Math.random() - 0.5) * 8));
+          vel.copy(target).sub(from).normalize().multiplyScalar(n.speed);
+          rise = this.unearth(new THREE.Vector3(r.center.x + Math.cos(b) * out, 0, r.center.z + Math.sin(b) * out), n.size, from.clone(), 0.7);
+          this.fx.sfx.at(rise.from).crack();
+        }
+        this.fire({ origin: from, dir: vel.clone().normalize() }, r.el, n, 1, from, vel, rise);
       }
       if (r.made >= n.count) this.rains.splice(i, 1);
     }
@@ -1228,7 +1369,7 @@ export class Bending {
   private raiseShield(el: Element, n: P) {
     this.dropShield();
     const scene = this.stage.scene;
-    const s: Shield = { t: 0, n, el, tick: 0, mesh: null, ribs: [], rocks: [] };
+    const s: Shield = { pits: [], t: 0, n, el, tick: 0, mesh: null, ribs: [], rocks: [] };
     if (el === 'water') {
       // a shell of running water with three streams circling it
       s.mesh = new THREE.Mesh(this.shellGeo, this.bubbleMat);
@@ -1236,6 +1377,7 @@ export class Bending {
       s.mesh.renderOrder = 5;
       scene.add(s.mesh);
       for (let i = 0; i < 3; i++) s.ribs.push(this.flows.ribbon('water', 22, 6));
+      this.gather.summon('water', () => this.stage.feet.clone().setY(this.stage.feet.y + 1), 3);
     } else if (el === 'earth') {
       // slabs of stone that circle you
       for (let i = 0; i < 7; i++) {
@@ -1243,10 +1385,12 @@ export class Bending {
         m.scale.set(0.55 + Math.random() * 0.3, 0.8 + Math.random() * 0.5, 0.4 + Math.random() * 0.2);
         scene.add(m);
         s.rocks.push(m);
+        // each comes out of its own hole
+        const a = (i / 7) * 6.283, pit = new THREE.Vector3(this.stage.feet.x + Math.cos(a) * n.radius, 0, this.stage.feet.z + Math.sin(a) * n.radius);
+        s.pits.push(this.unearth(pit, 0.6, null, 1).from);
+        m.position.copy(s.pits[i]);
       }
       for (let i = 0; i < 2; i++) s.ribs.push(this.flows.ribbon('sand', 22, 6));
-      this.arcs('sand', this.stage.feet, 7, 3, 6, 14, 0.14, 0.8);
-      this.fx.debris(this.stage.feet, 14, 5, '#8a7460', 0.16, 1.2);
     } else for (let i = 0; i < 6; i++) s.ribs.push(this.flows.ribbon('air', 22, 6));
     this.shield = s;
     this.guard = n.guard;
@@ -1266,14 +1410,16 @@ export class Bending {
     if (s.el === 'water') {
       s.mesh!.position.copy(center);
       s.mesh!.rotation.y += dt * 0.5;
-      s.mesh!.scale.setScalar(R * (0.3 + 0.7 * ease(Math.min(1, s.t / 0.3))) * (1 + Math.sin(T * 3) * 0.01));
-      s.mesh!.visible = show > 0.02;
+      s.mesh!.scale.setScalar(R * (0.05 + 0.95 * ease(THREE.MathUtils.clamp((s.t - 0.3) / 0.35, 0, 1))) * (1 + Math.sin(T * 3) * 0.01));
+      s.mesh!.visible = show > 0.02 && s.t > 0.3;
       for (let k = 0; k < 3; k++) this.orbit(s.ribs[k], center, R * 1.02, 0.5 + k * 0.9, k * 2.1 + T * 0.3, T * (2.4 + k * 0.5) + k * 2, 2.6, R * 0.035, show);
     } else if (s.el === 'earth') {
       for (let k = 0; k < s.rocks.length; k++) {
         const m = s.rocks[k];
         const a = T * 1.6 + (k / s.rocks.length) * 6.283;
-        m.position.set(center.x + Math.cos(a) * R, center.y - 0.4 + Math.sin(T * 1.3 + k * 2) * 0.7 - (1 - show) * 2.5, center.z + Math.sin(a) * R);
+        const up = THREE.MathUtils.clamp((s.t - k * 0.05) / 0.5, 0, 1), down = Math.min(1, left / 0.6);
+        m.position.set(center.x + Math.cos(a) * R, center.y - 0.4 + Math.sin(T * 1.3 + k * 2) * 0.7 - (1 - down) * 2.5, center.z + Math.sin(a) * R);
+        if (up < 1) { m.position.lerpVectors(s.pits[k], this.v.copy(m.position), up * up * (3 - 2 * up)); m.position.y += Math.sin(up * Math.PI) * 0.7; }
         m.rotation.set(k + T * 0.7, -a, k * 0.5);
       }
       for (let k = 0; k < 2; k++) this.orbit(s.ribs[k], center.clone().setY(center.y - 0.6 + k * 0.9), R * 0.96, 0.08, 0, T * 1.6 + k * 3.14 - 0.5, 2.4, 0.16, show * 0.7);
@@ -1488,6 +1634,7 @@ export class Bending {
     }
 
     this.updateAura(dt > 0 || this.aura ? aim : null);
+    this.gather.update(dt, this.active ? el : null, this.flight.flying, this.time);
     this.updateBoulder(dt, aim);
     this.updateShots(dt);
     this.updateZones(dt);

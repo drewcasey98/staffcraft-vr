@@ -10,7 +10,7 @@ export type Mode = 'free' | 'siege' | 'defend' | 'duel' | 'colossus' | 'haunt';
 export const MODES: { id: Mode; name: string; blurb: string }[] = [
   { id: 'free', name: 'Free Play', blurb: 'The village is yours. Nothing fights back.' },
   { id: 'siege', name: 'Golem Siege', blurb: 'Waves of stone golems. How long can you last?' },
-  { id: 'defend', name: 'Save the Village', blurb: 'Eight waves want the town and its people, not you.' },
+  { id: 'defend', name: 'Save the Village', blurb: 'Eight waves come for the town. What still stands is your score.' },
   { id: 'duel', name: 'Rival Duel', blurb: 'Three rounds against another mage.' },
   { id: 'colossus', name: 'Boss Fight', blurb: '' },
 ];
@@ -37,8 +37,13 @@ export interface GameHooks {
 }
 
 export const MAX_HP = 100;
-/** Waves in Save the Village, and the share of the town that has to stand. */
+/** Waves in Save the Village, and the share of the houses that has to stand. */
 const NIGHTS = 8, LEAST = 0.5;
+/** The town's health when it is whole, and what losing one of its people costs it. */
+export const TOWN_HP = 1000;
+const LIFE = 25;
+/** Seconds of flight in a battle, before upgrades. The dragon has to be met in the air, so that fight allows more. */
+const FLIGHT = 8, FLIGHT_DRAGON = 14;
 const BEACON = new THREE.Color('#ff1800');
 
 /** How hard each kind of fight is. Every battle mode keeps its own setting. */
@@ -97,7 +102,7 @@ export class Game {
     try { const n = Number(localStorage.getItem('staffcraft.boss') ?? 0); if (BOSSES[n]) this.pick = n; } catch { /* the first one, then */ }
     horde.onKill = (e) => this.killed(e);
     horde.onPerfect = (at) => {
-      if (this.playing) this.score += Math.round(100 * this.level.score);
+      if (this.playing && this.mode !== 'defend') this.score += Math.round(100 * this.level.score);
       const sky = stage.boons.n('sky');
       const near = !sky ? null : horde.list.reduce<Enemy | null>((b, e) => !b || e.pos.distanceToSquared(at) < b.pos.distanceToSquared(at) ? e : b, null);
       if (near) stage.after(0.12, () => {
@@ -114,7 +119,7 @@ export class Game {
 
   get foe() { return BOSSES[this.pick]; }
   /** Best scores are kept for every boss separately. */
-  scoreKey(mode: Mode = this.mode) { return mode === 'colossus' ? this.foe.id : mode; }
+  scoreKey(mode: Mode = this.mode) { return mode === 'colossus' ? this.foe.id : mode === 'defend' ? 'town' : mode; }
 
   cycleBoss() {
     this.pick = (this.pick + 1) % BOSSES.length;
@@ -122,6 +127,10 @@ export class Game {
   }
 
   get playing() { return this.mode !== 'free'; }
+  /** The town's health: what stands of it above the least it can live with, less the people it has lost. */
+  get townHp() { return Math.max(0, Math.round(TOWN_HP * (this.folk.town - LEAST) / (1 - LEAST)) - LIFE * (this.folk.count - this.folk.left)); }
+  /** Seconds the player can fly for, or null where nothing fights back. */
+  get flight() { return !this.playing ? null : (this.mode === 'colossus' && this.foe.id === 'dragon' ? FLIGHT_DRAGON : FLIGHT) * (1 + 0.4 * this.stage.boons.n('lift')); }
   get maxHp() { return MAX_HP + 25 * this.stage.boons.n('heart'); }
   /** The difficulty of the fight going on now. */
   get level() { return DIFFICULTY[this.difficulty[this.mode] ?? 1]; }
@@ -152,7 +161,7 @@ export class Game {
   get status(): string { return this.horde.focus > 0 ? `${this.line}   ·   Focus: damage x1.5` : this.line; }
   private get line(): string {
     if (this.mode === 'siege' || this.mode === 'haunt') return `Wave ${this.wave}   ·   ${this.score} points`;
-    if (this.mode === 'defend') return `Wave ${this.wave} of ${NIGHTS}   ·   Town ${Math.round(this.folk.town * 100)}%   ·   People ${this.folk.left}/${this.folk.count}`;
+    if (this.mode === 'defend') return `Wave ${this.wave} of ${NIGHTS}   ·   ${this.score} points   ·   People ${this.folk.left}/${this.folk.count}`;
     if (this.mode === 'duel') return `Round ${this.round} of 3`;
     if (this.mode === 'colossus') return `${Math.floor(this.clock / 60)}:${String(Math.floor(this.clock % 60)).padStart(2, '0')}`;
     return '';
@@ -163,7 +172,7 @@ export class Game {
     if (this.mode === 'free') return '';
     const hp = `♥ ${Math.max(0, Math.ceil(this.hp))}`;
     if (this.mode === 'siege' || this.mode === 'haunt') return `${hp}   Wave ${this.wave}   ${this.score}`;
-    if (this.mode === 'defend') return `${hp}   Town ${Math.round(this.folk.town * 100)}%   ${this.folk.left} people`;
+    if (this.mode === 'defend') return `${hp}   Town ${this.townHp}   ${this.folk.left} people`;
     if (this.mode === 'duel') return `${hp}   Round ${this.round} of 3`;
     return `${hp}   ${Math.floor(this.clock / 60)}:${String(Math.floor(this.clock % 60)).padStart(2, '0')}`;
   }
@@ -274,7 +283,8 @@ export class Game {
 
   private killed(e: Enemy) {
     if (!this.playing || this.state === 'over') return;
-    this.score += Math.round(e.points * this.level.score);
+    // defending the town, only the town counts
+    if (this.mode !== 'defend') this.score += Math.round(e.points * this.level.score);
     const boons = this.stage.boons, burst = boons.n('burst');
     if (boons.n('thirst')) this.hp = Math.min(this.maxHp, this.hp + 6 * boons.n('thirst'));
     if (burst) { const at = e.pos.clone(); this.stage.after(0.14, () => this.stage.blast(at, { radius: this.mode === 'haunt' ? 1.5 : 5.5, strength: this.mode === 'haunt' ? 3 : 9, damage: 35 * burst, breakRadius: this.mode === 'haunt' ? 0.4 : 1, maxBreak: 5, fx: this.mode === 'haunt' ? 0.5 : 1.4, color: new THREE.Color('#ff8a4a') })); }
@@ -370,7 +380,7 @@ export class Game {
     if (this.state === 'pause') {
       this.timer -= dt;
       if (this.timer > 0) return;
-      if (this.waves && this.wave > 0 && !this.chosen) { this.state = 'choose'; this.stage.boons.offer(this.mode, this.nightmare, this.folk.town < 0.97); return; }
+      if (this.waves && this.wave > 0 && !this.chosen) { this.state = 'choose'; this.stage.boons.offer(this.mode, this.nightmare, this.mode === 'defend' && this.folk.town < 0.97, `Health ${Math.ceil(this.hp)} of ${this.maxHp}${this.mode === 'defend' ? `   ·   Town ${this.townHp} of ${TOWN_HP}` : ''}`); return; }
       this.chosen = false;
       this.state = 'fight';
       if (this.wave + this.round > 0 && this.mode !== 'defend') this.mend();
@@ -412,16 +422,18 @@ export class Game {
         this.stage.fx.segs.line(e.root.clone().setY(y), e.root.clone().setY(y + 16), 0.03 + d * 0.0012, BEACON);
       }
       if (this.folk.left === 0) { this.lose('Nobody is left'); return; }
-      if (this.folk.town < LEAST) { this.lose('The town is lost'); return; }
+      if (this.townHp <= 0) { this.lose('The town is lost'); return; }
       if (this.toSpawn.length === 0 && this.horde.alive === 0) {
-        this.score += Math.round((this.folk.left * 25 + this.folk.town * 400) * this.level.score);
+        // what is left of the town is what the wave was worth
+        const earned = this.townHp;
+        this.score += earned;
         this.folk.calm();
-        const kept = `${Math.round(this.folk.town * 100)}% of the town and ${this.folk.left} of ${this.folk.count} people`;
-        if (this.wave >= NIGHTS) { this.win('The village stands', kept, this.folk.left * 150 + Math.round(this.folk.town * 3000)); return; }
+        const kept = `${this.folk.left} of ${this.folk.count} people safe`;
+        if (this.wave >= NIGHTS) { this.win('The village stands', kept, 0); return; }
         this.record();
         this.state = 'pause';
         this.timer = 2.6;
-        this.hooks.banner(`Wave ${this.wave} beaten`, kept, '#9fe39a', 2.4);
+        this.hooks.banner(`Town health ${earned}: +${earned} points`, `Wave ${this.wave} beaten. ${kept}`, '#ffd98a', 2.6);
         this.stage.fx.sfx.fanfare(true);
       }
     } else if (this.mode === 'siege' || this.mode === 'haunt') {

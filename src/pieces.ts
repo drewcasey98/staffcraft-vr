@@ -544,16 +544,21 @@ export class Physics {
       }
     } else if (kind === 'dynamic' && !piece.owner) this.enqueue(piece);
     if (kind === 'fixed') {
-      const cx = Math.floor(s.p.x / BUCKET), cz = Math.floor(s.p.z / BUCKET), key = (cx + 512) * 1024 + cz + 512;
-      let b = this.buckets.get(key);
-      if (!b) this.buckets.set(key, (b = new Bucket(cx, cz)));
-      b.add(piece);
-      piece.bucket = b;
-      if (b.solid) this.makeCollider(piece);
+      this.shelve(piece);
     }
     if (later) later.push(piece);
     else { this.main.take(piece); this.write(piece); }
     return piece;
+  }
+
+  /** Files a standing piece under the square of the map it stands in. */
+  private shelve(p: Piece) {
+    const cx = Math.floor(p.pos.x / BUCKET), cz = Math.floor(p.pos.z / BUCKET), key = (cx + 512) * 1024 + cz + 512;
+    let b = this.buckets.get(key);
+    if (!b) this.buckets.set(key, (b = new Bucket(cx, cz)));
+    b.add(p);
+    p.bucket = b;
+    if (b.solid) this.makeCollider(p);
   }
 
   private enqueue(p: Piece) {
@@ -757,6 +762,20 @@ export class Physics {
     this.write(p);
   }
 
+  /** A piece that was being moved by hand has arrived: from now on it stands there like part of a building. */
+  settle(p: Piece) {
+    if (p.gone || p.kind !== 'kinematic' || p.owner) return;
+    this.dropBody(p);
+    p.kind = 'fixed';
+    this.loose.delete(p);
+    p.home.p.copy(p.pos); p.home.q.copy(p.quat);
+    this.shelve(p);
+    this.write(p);
+  }
+
+  /** `top` rests on `below`, and falls when it goes. */
+  stack(top: Piece, below: Piece) { top.supports.push(below); top.nSupports++; below.dependents.push(top); }
+
   step(dt: number) {
     this.impacts.length = 0;
     this.shatters.length = 0;
@@ -807,7 +826,7 @@ export class Physics {
         if (this.impacts.length < 6 && accel > 150) this.impacts.push({ point: piece.pos.clone(), strength: Math.min(accel / BREAK_ACCEL, 2) });
         if (piece.kind === 'fixed') {
           if (accel > RELEASE_ACCEL && toRelease.length < 12) toRelease.push(piece);
-        } else if (!piece.frag && accel > BREAK_ACCEL && toBreak.length < 4 && !toBreak.includes(piece)) toBreak.push(piece);
+        } else if (piece.kind === 'dynamic' && !piece.frag && accel > BREAK_ACCEL && toBreak.length < 4 && !toBreak.includes(piece)) toBreak.push(piece);
       }
     });
     for (const p of toRelease) this.release(p);
@@ -1010,7 +1029,7 @@ export class Physics {
         if (!best || d < best.d) owners.set(p.owner, { p, d });
         continue;
       }
-      if (o.spare !== undefined && p.tile === o.spare && p.kind === 'fixed') continue;
+      if (o.spare !== undefined && p.tile === o.spare && p.kind !== 'dynamic') continue;
       if (o.vaporize && d < o.vaporize && p.kind !== 'kinematic') { gone.push(p); continue; }
       if (d < breakR && !p.frag) near.push({ p, d });
       else if (d < releaseR && p.kind === 'fixed') this.release(p);

@@ -18,6 +18,10 @@ const FLY_GRAVITY = 5; // while thrusting you still feel some weight
 const FLY_MAX = 20; // m/s
 const FLY_DRIFT = 5; // stick speed while hovering
 const CEILING = 150;
+const BATTLE_CEILING = 40; // metres up in a fight: high enough for the dragon, low enough to be back down soon
+const HOVER_COST = 0.6; // hanging in the air tires you this much as fast as climbing
+const REST = 3; // seconds on your feet to get it all back
+const GLIDE = 7; // m/s: out of lift you sink, you don't drop
 
 /**
  * Moves the player rig. Walking eases in and out, turning is continuous,
@@ -30,10 +34,18 @@ export class Locomotion {
   snapTurn = false;
   /** In the air under your own power. You hang there until you drop (jump button) or land. */
   flying = false;
+  /** Seconds of powered flight before you have to land, or null for no limit. */
+  limit: number | null = null;
+  /** How much of that is left, 0 to 1. It comes back while you stand on something. */
+  lift = 1;
+  /** Called when it runs out in the air. */
+  onSpent: () => void = () => {};
+  private spent = false;
   /** Off in mixed reality, where you move by really walking. */
   enabled = true;
   private push = new THREE.Vector3(); // thrust asked for since the last update
   private forceLift = false;
+  private carried = false;
   private snapLatch = false;
   private vel = new THREE.Vector3();
   private vy = 0;
@@ -48,8 +60,11 @@ export class Locomotion {
   /**
    * Push the player (m/s²) for this frame: flame from the hands, a carrying wind.
    * Enough upward push lifts you off; `lift` takes off whatever the amount.
+   * `free` is a push from the world (an updraft), which costs nothing and works even when you are spent.
    */
-  thrust(accel: THREE.Vector3, lift = false) {
+  thrust(accel: THREE.Vector3, lift = false, free = false) {
+    if (this.spent && !free) return;
+    if (free) this.carried = true;
     this.push.add(accel);
     if (lift) this.forceLift = true;
   }
@@ -60,7 +75,8 @@ export class Locomotion {
   /** Put the player somewhere at once (start of a mode, respawn). `yaw` turns them to face that way. */
   place(x: number, z: number, yaw: number) {
     this.dash = null;
-    this.flying = false;
+    this.flying = this.spent = false;
+    this.lift = 1;
     this.push.set(0, 0, 0);
     this.vel.set(0, 0, 0);
     this.vy = 0;
@@ -151,7 +167,7 @@ export class Locomotion {
       }
       const sp = Math.hypot(this.vel.x, this.vy, this.vel.z);
       if (sp > FLY_MAX) { const k = FLY_MAX / sp; this.vel.x *= k; this.vel.z *= k; this.vy *= k; }
-      if (this.floorY > CEILING && this.vy > 0) this.vy = 0;
+      if (this.floorY > (this.limit === null ? CEILING : BATTLE_CEILING) && this.vy > 0) this.vy = 0;
       if (input.jump) this.flying = false; // let go and fall
     } else {
       const ease = 1 - Math.exp(-(mag > 0.01 ? ACCEL : ACCEL * 1.3) * dt);
@@ -159,7 +175,17 @@ export class Locomotion {
       this.vel.z += (wishZ - this.vel.z) * ease;
       if (input.jump && this.grounded) { this.vy = JUMP; this.grounded = false; this.onJump(); }
       this.vy -= GRAVITY * dt;
+      if (this.spent) this.vy = Math.max(this.vy, -GLIDE);
     }
+    // in a battle flight is a leap, not a place to live: it tires, and only solid footing brings it back
+    if (this.limit === null) { this.lift = 1; this.spent = false; } else if (this.flying) {
+      if (!this.carried) this.lift -= (dt * (thrusting ? 1 : HOVER_COST)) / this.limit;
+      if (this.lift <= 0) { this.lift = 0; this.flying = false; this.spent = true; this.onSpent(); }
+    } else if (this.grounded) {
+      this.lift = Math.min(1, this.lift + dt / REST);
+      if (this.lift > 0.3) this.spent = false;
+    }
+    this.carried = false;
     this.push.set(0, 0, 0);
     this.forceLift = false;
 

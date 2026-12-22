@@ -198,6 +198,8 @@ export class Nature {
   }
 
   get burning() { return this.burns.size; }
+  /** Every patch of burning grass. */
+  eachFire(cb: (x: number, y: number, z: number) => void) { for (const b of this.burns.values()) cb(b.x, b.y, b.z); }
 
   /** Is the ground alight here? */
   alight(x: number, z: number) { return this.burns.has(this.key(x, z)); }

@@ -8,35 +8,37 @@ import type { Aim } from './spells';
  * again to make them stronger. The rest of the game asks `boons.n(id)` how many
  * of something the player has.
  */
-export type BoonId = 'edge' | 'heart' | 'moment' | 'glow' | 'mend' | 'sky' | 'ember' | 'hide' | 'quick' | 'wide' | 'wind' | 'breaker' | 'giant' | 'thirst' | 'crush' | 'burst' | 'ward' | 'mason';
+export type BoonId = 'edge' | 'heart' | 'moment' | 'glow' | 'mend' | 'sky' | 'ember' | 'hide' | 'quick' | 'wide' | 'wind' | 'breaker' | 'giant' | 'thirst' | 'crush' | 'burst' | 'ward' | 'mason' | 'lift';
 
-export interface Boon { id: BoonId; name: string; text: string; color: string; max: number; glyph: string; only?: 'defend'; soft?: true }
+export interface Boon { id: BoonId; name: string; text: string; color: string; max: number; glyph: string; only?: 'defend'; soft?: true; outdoors?: true }
 
 /** `soft` ones heal, and are never offered on Nightmare. */
 export const BOONS: Boon[] = [
   { id: 'edge', name: 'Keen Edge', text: 'Everything you do hurts them 20% more.', color: '#ff7a5a', max: 5, glyph: 'blade' },
   { id: 'heart', name: 'Stout Heart', text: '25 more health, and 25 back right now.', color: '#ff5a7a', max: 4, glyph: 'heart' },
-  { id: 'moment', name: 'Long Moment', text: 'The gold ring for a perfect counter lasts longer.', color: '#ffe07a', max: 3, glyph: 'ring' },
+  { id: 'moment', name: 'Long Moment', text: 'The gold ring for a perfect counter lasts longer.', color: '#ffe07a', max: 3, glyph: 'hourglass' },
   { id: 'glow', name: 'Afterglow', text: 'Focus from a perfect counter lasts 4 seconds longer.', color: '#ffd24a', max: 3, glyph: 'sun' },
-  { id: 'mend', name: 'Mending', text: 'Get 45 health back.', color: '#7aff9a', max: 99, glyph: 'heart', soft: true },
+  { id: 'mend', name: 'Mending', text: 'Get 45 health back.', color: '#7aff9a', max: 99, glyph: 'cross', soft: true },
   { id: 'sky', name: 'The Sky Answers', text: 'Perfect counters call lightning down on whoever is nearest.', color: '#b8a0ff', max: 3, glyph: 'bolt' },
   { id: 'ember', name: 'Embers', text: 'Your hits often set them alight.', color: '#ff9a3a', max: 3, glyph: 'flame' },
   { id: 'hide', name: 'Thick Skin', text: 'Everything hurts you 15% less.', color: '#c8a070', max: 4, glyph: 'shield' },
-  { id: 'quick', name: 'Quick Hands', text: 'Powers are ready again 25% sooner.', color: '#7ae0ff', max: 3, glyph: 'wind' },
-  { id: 'wide', name: 'Wide Ruin', text: 'Your blasts reach 18% further.', color: '#ffb04a', max: 3, glyph: 'sun' },
-  { id: 'wind', name: 'Second Wind', text: 'When you would fall, stand up again. Once.', color: '#9fe39a', max: 1, glyph: 'heart' },
-  { id: 'breaker', name: 'Plate Breaker', text: 'Armor cracks 60% faster.', color: '#d8d0c0', max: 2, glyph: 'blade' },
-  { id: 'giant', name: 'Giant Slayer', text: 'Brutes and bosses take 30% more.', color: '#ff6a3a', max: 3, glyph: 'blade' },
-  { id: 'thirst', name: 'Stone Thirst', text: 'Each enemy that falls gives you 6 health.', color: '#ff5a5a', max: 3, glyph: 'heart', soft: true },
+  { id: 'quick', name: 'Quick Hands', text: 'Powers are ready again 25% sooner.', color: '#7ae0ff', max: 3, glyph: 'chevrons' },
+  { id: 'wide', name: 'Wide Ruin', text: 'Your blasts reach 18% further.', color: '#ffb04a', max: 3, glyph: 'waves' },
+  { id: 'wind', name: 'Second Wind', text: 'When you would fall, stand up again. Once.', color: '#9fe39a', max: 1, glyph: 'rise' },
+  { id: 'breaker', name: 'Plate Breaker', text: 'Armor cracks 60% faster.', color: '#d8d0c0', max: 2, glyph: 'hammer' },
+  { id: 'giant', name: 'Giant Slayer', text: 'Brutes and bosses take 30% more.', color: '#ff6a3a', max: 3, glyph: 'crown' },
+  { id: 'thirst', name: 'Stone Thirst', text: 'Each enemy that falls gives you 6 health.', color: '#ff5a5a', max: 3, glyph: 'drop', soft: true },
   { id: 'crush', name: 'No Mercy', text: 'Reeling and frozen enemies take half again as much.', color: '#ffc87a', max: 2, glyph: 'ring' },
-  { id: 'burst', name: 'Chain Ruin', text: 'Enemies burst when they fall, and hurt the others.', color: '#ff8a4a', max: 2, glyph: 'sun' },
-  { id: 'ward', name: 'Guardian Light', text: 'A light circles you and takes one hit for you. It comes back.', color: '#a8e8ff', max: 2, glyph: 'shield' },
+  { id: 'burst', name: 'Chain Ruin', text: 'Enemies burst when they fall, and hurt the others.', color: '#ff8a4a', max: 2, glyph: 'star' },
+  { id: 'ward', name: 'Guardian Light', text: 'A light circles you and takes one hit for you. It comes back.', color: '#a8e8ff', max: 2, glyph: 'orbit' },
+  { id: 'lift', name: 'Light Feet', text: 'You can fly 40% longer before you have to land.', color: '#bfe9ff', max: 3, glyph: 'feather', outdoors: true },
   { id: 'mason', name: 'Night Masons', text: 'The town is rebuilt before the next wave.', color: '#e0c080', max: 99, glyph: 'house', only: 'defend' },
 ];
 
 const W = 512, H = 700, PW = 0.56, PH = PW * (H / W);
 
-function glyph(g: CanvasRenderingContext2D, kind: string, x: number, y: number, r: number, color: string) {
+/** The little picture for an upgrade, drawn around a point. */
+export function glyph(g: CanvasRenderingContext2D, kind: string, x: number, y: number, r: number, color: string) {
   g.save(); g.translate(x, y); g.strokeStyle = color; g.fillStyle = color; g.lineWidth = r * 0.12; g.lineJoin = g.lineCap = 'round';
   g.beginPath();
   if (kind === 'blade') { g.moveTo(-r * 0.7, r * 0.7); g.lineTo(r * 0.55, -r * 0.55); g.lineTo(r * 0.78, -r * 0.78); g.moveTo(-r * 0.6, r * 0.15); g.lineTo(-r * 0.15, r * 0.6); g.stroke(); g.beginPath(); g.moveTo(-r * 0.3, r * 0.1); g.lineTo(r * 0.8, -r * 0.8); g.lineTo(-r * 0.1, r * 0.3); g.closePath(); g.fill(); }
@@ -48,6 +50,17 @@ function glyph(g: CanvasRenderingContext2D, kind: string, x: number, y: number, 
   else if (kind === 'shield') { g.moveTo(0, -r * 0.85); g.lineTo(r * 0.7, -r * 0.55); g.bezierCurveTo(r * 0.7, r * 0.3, r * 0.4, r * 0.65, 0, r * 0.9); g.bezierCurveTo(-r * 0.4, r * 0.65, -r * 0.7, r * 0.3, -r * 0.7, -r * 0.55); g.closePath(); g.fill(); }
   else if (kind === 'wind') { for (const [yy, l] of [[-0.45, 0.6], [0, 0.95], [0.45, 0.5]]) { g.moveTo(-r * 0.8, r * yy); g.lineTo(r * l * 0.6, r * yy); g.arc(r * l * 0.6, r * (yy - 0.17), r * 0.17, Math.PI / 2, -Math.PI, true); } g.stroke(); }
   else if (kind === 'house') { g.moveTo(-r * 0.85, 0); g.lineTo(0, -r * 0.8); g.lineTo(r * 0.85, 0); g.closePath(); g.fill(); g.fillRect(-r * 0.6, r * 0.05, r * 1.2, r * 0.75); }
+  else if (kind === 'hourglass') { g.moveTo(-r * 0.6, -r * 0.8); g.lineTo(r * 0.6, -r * 0.8); g.lineTo(-r * 0.6, r * 0.8); g.lineTo(r * 0.6, r * 0.8); g.closePath(); g.stroke(); g.beginPath(); g.moveTo(0, r * 0.1); g.lineTo(r * 0.42, r * 0.72); g.lineTo(-r * 0.42, r * 0.72); g.closePath(); g.fill(); }
+  else if (kind === 'cross') { g.fillRect(-r * 0.24, -r * 0.8, r * 0.48, r * 1.6); g.fillRect(-r * 0.8, -r * 0.24, r * 1.6, r * 0.48); }
+  else if (kind === 'chevrons') { g.lineWidth = r * 0.24; for (const x0 of [-0.65, -0.1, 0.45]) { g.moveTo(r * x0, -r * 0.6); g.lineTo(r * (x0 + 0.4), 0); g.lineTo(r * x0, r * 0.6); } g.stroke(); }
+  else if (kind === 'waves') { g.arc(0, 0, r * 0.2, 0, 7); g.fill(); for (const k of [0.5, 0.85]) for (const a of [-0.6, Math.PI - 0.6]) { g.beginPath(); g.arc(0, 0, r * k, a, a + 1.2); g.stroke(); } }
+  else if (kind === 'rise') { g.moveTo(0, -r * 0.85); g.lineTo(r * 0.7, -r * 0.05); g.lineTo(r * 0.27, -r * 0.05); g.lineTo(r * 0.27, r * 0.8); g.lineTo(-r * 0.27, r * 0.8); g.lineTo(-r * 0.27, -r * 0.05); g.lineTo(-r * 0.7, -r * 0.05); g.closePath(); g.fill(); }
+  else if (kind === 'hammer') { g.rotate(0.6); g.fillRect(-r * 0.7, -r * 0.8, r * 1.4, r * 0.6); g.fillRect(-r * 0.13, -r * 0.25, r * 0.26, r * 1.15); }
+  else if (kind === 'crown') { g.moveTo(-r * 0.75, r * 0.65); g.lineTo(-r * 0.85, -r * 0.5); g.lineTo(-r * 0.4, 0); g.lineTo(0, -r * 0.75); g.lineTo(r * 0.4, 0); g.lineTo(r * 0.85, -r * 0.5); g.lineTo(r * 0.75, r * 0.65); g.closePath(); g.fill(); }
+  else if (kind === 'drop') { g.moveTo(0, -r * 0.9); g.bezierCurveTo(r * 0.35, -r * 0.3, r * 0.65, 0, r * 0.65, r * 0.3); g.arc(0, r * 0.3, r * 0.65, 0, Math.PI); g.bezierCurveTo(-r * 0.65, 0, -r * 0.35, -r * 0.3, 0, -r * 0.9); g.fill(); }
+  else if (kind === 'star') { for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8, k = i % 2 ? 0.42 : 0.92; g.lineTo(Math.cos(a) * r * k, Math.sin(a) * r * k); } g.closePath(); g.fill(); }
+  else if (kind === 'orbit') { g.ellipse(0, 0, r * 0.9, r * 0.36, -0.5, 0, 7); g.stroke(); g.beginPath(); g.arc(0, 0, r * 0.28, 0, 7); g.fill(); g.beginPath(); g.arc(r * 0.72, -r * 0.5, r * 0.17, 0, 7); g.fill(); }
+  else if (kind === 'feather') { g.moveTo(-r * 0.8, r * 0.85); g.lineTo(r * 0.3, -r * 0.3); g.stroke(); g.beginPath(); g.moveTo(-r * 0.45, r * 0.45); g.bezierCurveTo(-r * 0.7, -r * 0.4, 0, -r * 0.9, r * 0.85, -r * 0.85); g.bezierCurveTo(r * 0.85, 0, r * 0.4, r * 0.7, -r * 0.45, r * 0.45); g.fill(); }
   g.restore();
 }
 
@@ -66,6 +79,10 @@ export class Boons {
   private o = new THREE.Vector3();
   private d = new THREE.Vector3();
   private orb: THREE.Mesh;
+  /** Under the cards: what you have already. */
+  private shelf: THREE.Mesh;
+  private heldCanvas = document.createElement('canvas');
+  private heldTex: THREE.CanvasTexture;
   private wardIn = 0;
 
   constructor(private stage: Stage) {
@@ -79,13 +96,19 @@ export class Boons {
       this.group.add(mesh);
       this.cards.push({ mesh, canvas, tex, boon: BOONS[0], k: 0 });
     }
-    this.orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.09, 2), new THREE.MeshBasicMaterial({ color: '#d8f6ff', fog: false }));
+    this.heldCanvas.width = 1280; this.heldCanvas.height = 330;
+    this.heldTex = new THREE.CanvasTexture(this.heldCanvas); this.heldTex.colorSpace = THREE.SRGBColorSpace; this.heldTex.anisotropy = 4;
+    this.shelf = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5 * 330 / 1280), new THREE.MeshBasicMaterial({ map: this.heldTex, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
+    this.shelf.position.set(0, -0.62, 0.1); this.shelf.rotation.x = -0.35; this.shelf.renderOrder = 47;
+    this.group.add(this.shelf);
+    this.orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.05, 2), new THREE.MeshBasicMaterial({ color: '#d8f6ff', fog: false }));
     this.orb.visible = false;
     stage.scene.add(this.orb);
   }
 
   n(id: BoonId) { return this.have.get(id) ?? 0; }
-  get any() { return this.have.size > 0; }
+  /** Everything held, in the order it was first taken. Healing and rebuilding are over once taken, so they are left out. */
+  get held(): { boon: Boon; n: number }[] { return [...this.have].filter(([id]) => id !== 'mend' && id !== 'mason').map(([id, n]) => ({ boon: BOONS.find((b) => b.id === id)!, n })); }
 
   clear() { this.have.clear(); this.open = false; this.group.visible = false; this.orb.visible = false; this.wardIn = 0; }
 
@@ -102,8 +125,8 @@ export class Boons {
   }
 
   /** Hang three different cards in front of the player. */
-  offer(mode: string, nightmare: boolean, damaged = false) {
-    const pool = BOONS.filter((b) => this.n(b.id) < b.max && !b.only && !(b.soft && nightmare));
+  offer(mode: string, nightmare: boolean, damaged = false, state = '') {
+    const pool = BOONS.filter((b) => this.n(b.id) < b.max && !b.only && !(b.soft && nightmare) && !(b.outdoors && mode === 'haunt'));
     const list: Boon[] = [];
     // the masons are always one of the choices when there is a town to mend
     if (mode === 'defend' && damaged) list.push(BOONS.find((b) => b.id === 'mason')!);
@@ -117,6 +140,7 @@ export class Boons {
     this.group.visible = true;
     this.open = true; this.age = 0; this.hover = -1; this.closing = -1; this.picked = -1;
     this.cards.forEach((c, i) => { c.boon = list[i]; c.k = 0; this.paint(i); });
+    this.paintHeld(state);
     s.fx.sfx.restore();
   }
 
@@ -167,6 +191,7 @@ export class Boons {
         (c.mesh.material as THREE.MeshBasicMaterial).opacity = e * (1 - out);
       });
     }
+    if (this.group.visible) (this.shelf.material as THREE.MeshBasicMaterial).opacity = THREE.MathUtils.clamp((this.age - 0.35) / 0.4, 0, 1) * (this.closing < 0 ? 1 : 1 - this.closing / 0.45);
     this.wardIn = Math.max(0, this.wardIn - worldDt);
     const on = this.n('ward') > 0 && this.wardIn <= 0;
     this.orb.visible = on;
@@ -175,6 +200,25 @@ export class Boons {
       this.orb.position.set(h.x + Math.cos(a) * 1.0, h.y - 0.25 + Math.sin(a * 1.3) * 0.12, h.z + Math.sin(a) * 1.0);
       if (Math.random() < dt * 30) this.stage.fx.glow.emit(this.orb.position, this.d.set(0, 0.1, 0).clone(), new THREE.Color('#a8e8ff'), 0.6, { size: 0.05, alpha: 0.7 });
     }
+  }
+
+  /** The upgrades held so far, each with its picture, its name and how many times it was taken. */
+  private paintHeld(state: string) {
+    const list = this.held, g = this.heldCanvas.getContext('2d')!, w = 1280;
+    g.clearRect(0, 0, w, 330);
+    const per = list.length > 9 ? Math.ceil(list.length / 2) : Math.max(1, list.length), rows = list.length > 9 ? 2 : list.length ? 1 : 0, cell = Math.min(180, (w - 60) / per), tall = rows === 2 ? 128 : 150;
+    const width = Math.max(per * cell + 40, 760), left = (w - width) / 2;
+    g.fillStyle = 'rgba(14,16,28,0.88)'; g.beginPath(); g.roundRect(left, 6, width, 54 + tall * rows, 30); g.fill();
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#aeb6cc'; g.font = 'bold 26px system-ui, sans-serif'; g.fillText(`${list.length ? 'You have' : 'Your first upgrade'}   ·   ${state}`, w / 2, 34);
+    list.forEach(({ boon: b, n }, i) => {
+      const row = Math.floor(i / per), inRow = row === rows - 1 ? list.length - per * row : per;
+      const x = w / 2 + (i % per - (inRow - 1) / 2) * cell, y = 98 + row * tall;
+      glyph(g, b.glyph, x, y, rows === 2 ? 30 : 38, b.color);
+      if (n > 1) { g.fillStyle = '#ffffff'; g.font = 'bold 30px system-ui, sans-serif'; g.fillText(`×${n}`, x + 50, y - 20); }
+      g.fillStyle = '#ffffff'; g.font = '24px system-ui, sans-serif'; g.fillText(b.name, x, y + (rows === 2 ? 48 : 62), cell - 8);
+    });
+    this.heldTex.needsUpdate = true;
   }
 
   private paint(i: number) {

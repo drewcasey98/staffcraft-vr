@@ -1,7 +1,21 @@
 import * as THREE from 'three';
 import type { Glyph } from './abilities';
+import { glyph as boonGlyph, type Boon } from './boons';
 
 const AW = 768, AH = 352;
+/** The status display: a row for upgrades, the health panel, and a row for the town. */
+const BW = 640, BH = 288, PERKS = 72, PANEL = 126;
+
+/** What the display under your view shows during a fight. */
+export interface Vitals {
+  /** Your health, 0 to 1, and the number beside it. */
+  hp: number; hpText: string; status: string; shield: boolean;
+  /** How much flight is left, 0 to 1, or null when there is no limit. */
+  lift: number | null;
+  perks: { boon: Boon; n: number }[];
+  /** The town's health, when the fight is about the town. */
+  town: { hp: number; max: number } | null;
+}
 
 /**
  * Things pinned to your view: the card that flashes up in the middle when you
@@ -19,6 +33,8 @@ export class Hud {
   private barCanvas = document.createElement('canvas');
   private barTex: THREE.CanvasTexture;
   private barKey = '';
+  private townShown = 1;
+  private townHit = 0;
 
   constructor(camera: THREE.Camera) {
     this.cardCanvas.width = AW; this.cardCanvas.height = AH;
@@ -30,10 +46,10 @@ export class Hud {
     this.card.visible = false;
     camera.add(this.card);
 
-    this.barCanvas.width = 640; this.barCanvas.height = 112;
+    this.barCanvas.width = BW; this.barCanvas.height = BH;
     this.barTex = new THREE.CanvasTexture(this.barCanvas);
     this.barTex.colorSpace = THREE.SRGBColorSpace;
-    this.bar = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.34 * (112 / 640)), new THREE.MeshBasicMaterial({ map: this.barTex, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
+    this.bar = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.34 * (BH / BW)).translate(0, 0.34 * ((BH / 2 - (BH - PERKS - PANEL / 2)) / BW), 0), new THREE.MeshBasicMaterial({ map: this.barTex, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
     this.bar.position.set(0, -0.235, -0.8);
     this.bar.rotation.x = -0.25;
     this.bar.renderOrder = 54;
@@ -55,47 +71,74 @@ export class Hud {
   /** Take the card away at once (the power wheel is opening where it would be). */
   dismiss() { this.card.visible = false; }
 
-  /** Your health (0..1) and a line of status under it. Pass null to hide the bar. */
-  setHealth(frac: number | null, hpText = '', status = '', shield = false) {
-    this.bar.visible = frac !== null;
-    if (frac === null) { this.barKey = ''; return; }
-    const key = `${Math.round(frac * 200)}|${hpText}|${status}|${shield}`;
+  /** Your health and everything that goes with it. Pass null to hide the display. */
+  setVitals(v: Vitals | null) {
+    this.bar.visible = v !== null;
+    if (!v) { this.barKey = ''; return; }
+    const town = v.town ? v.town.hp / v.town.max : 1;
+    if (!v.town) this.townHit = 0;
+    // the town's bar flares for a moment when it loses something
+    if (town < this.townShown - 0.0005) this.townHit = 1;
+    this.townShown = town;
+    const flare = Math.ceil(this.townHit * 4);
+    const key = `${Math.round(v.hp * 200)}|${v.hpText}|${v.status}|${v.shield}|${v.lift === null || v.lift >= 1 ? '' : Math.round(v.lift * 60)}|${v.perks.map((p) => p.boon.id + p.n)}|${v.town ? Math.ceil(v.town.hp) : ''}|${flare}`;
     if (key === this.barKey) return;
     this.barKey = key;
-    const g = this.barCanvas.getContext('2d')!;
-    const W = 640, H = 112;
-    g.clearRect(0, 0, W, H);
-    g.fillStyle = 'rgba(10,12,20,0.72)';
-    g.beginPath(); g.roundRect(4, 4, W - 8, H - 8, 26); g.fill();
-    // the bar
-    const x = 84, y = 22, w = W - 84 - 110, h = 34;
-    g.fillStyle = 'rgba(255,255,255,0.12)';
-    g.beginPath(); g.roundRect(x, y, w, h, 12); g.fill();
-    const low = frac < 0.3;
-    const grad = g.createLinearGradient(x, 0, x + w, 0);
-    if (low) { grad.addColorStop(0, '#ff3a2a'); grad.addColorStop(1, '#ff7a4a'); }
-    else { grad.addColorStop(0, '#39d86a'); grad.addColorStop(1, '#b6f070'); }
-    g.fillStyle = grad;
-    if (frac > 0) { g.beginPath(); g.roundRect(x, y, Math.max(14, w * Math.min(1, frac)), h, 12); g.fill(); }
-    g.strokeStyle = shield ? '#7fd0ff' : 'rgba(255,255,255,0.55)';
-    g.lineWidth = shield ? 5 : 2.5;
-    g.beginPath(); g.roundRect(x, y, w, h, 12); g.stroke();
-    // heart and number
-    g.fillStyle = low ? '#ff5a4a' : '#ff6f7f';
-    heart(g, 46, 40, 17);
+    const g = this.barCanvas.getContext('2d')!, W = BW;
+    g.clearRect(0, 0, W, BH);
     g.textBaseline = 'middle';
-    g.textAlign = 'left';
-    g.fillStyle = '#ffffff';
-    g.font = 'bold 38px system-ui, sans-serif';
-    g.fillText(hpText, x + w + 14, y + h / 2 + 2);
-    g.textAlign = 'center';
-    g.fillStyle = '#d6dae6';
-    g.font = '27px system-ui, sans-serif';
-    g.fillText(status, W / 2, 84, W - 40);
+
+    // the upgrades you hold
+    if (v.perks.length) {
+      const cell = Math.min(62, (W - 20) / v.perks.length), wide = v.perks.length * cell + 20;
+      g.fillStyle = 'rgba(10,12,20,0.6)';
+      g.beginPath(); g.roundRect((W - wide) / 2, 4, wide, 60, 22); g.fill();
+      v.perks.forEach(({ boon, n }, i) => {
+        const x = W / 2 + (i - (v.perks.length - 1) / 2) * cell;
+        boonGlyph(g, boon.glyph, x, 34, Math.min(20, cell * 0.36), boon.color);
+        if (n < 2) return;
+        g.fillStyle = 'rgba(10,12,20,0.9)'; g.beginPath(); g.arc(x + cell * 0.3, 50, 11, 0, 7); g.fill();
+        g.fillStyle = '#ffffff'; g.font = 'bold 18px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText(String(n), x + cell * 0.3, 51);
+      });
+    }
+
+    g.save();
+    g.translate(0, PERKS);
+    g.fillStyle = 'rgba(10,12,20,0.72)';
+    g.beginPath(); g.roundRect(4, 4, W - 8, PANEL - 8, 26); g.fill();
+    const x = 84, w = W - 84 - 110, low = v.hp < 0.3;
+    meter(g, x, 18, w, 34, v.hp, low ? '#ff3a2a' : '#39d86a', low ? '#ff7a4a' : '#b6f070', v.shield ? '#7fd0ff' : 'rgba(255,255,255,0.55)', v.shield ? 5 : 2.5);
+    g.fillStyle = low ? '#ff5a4a' : '#ff6f7f';
+    heart(g, 46, 36, 17);
+    g.textAlign = 'left'; g.fillStyle = '#ffffff'; g.font = 'bold 38px system-ui, sans-serif';
+    g.fillText(v.hpText, x + w + 14, 37);
+    if (v.lift !== null) {
+      // how much flight is left: a thin line of sky under the health
+      const out = v.lift < 0.3;
+      g.fillStyle = 'rgba(255,255,255,0.14)'; g.beginPath(); g.roundRect(x, 60, w, 10, 5); g.fill();
+      if (v.lift > 0.01) { g.fillStyle = out ? '#ffb04a' : '#8fdcff'; g.beginPath(); g.roundRect(x, 60, Math.max(10, w * v.lift), 10, 5); g.fill(); }
+      boonGlyph(g, 'wind', 46, 67, 13, out ? '#ffb04a' : '#8fdcff');
+    }
+    g.textAlign = 'center'; g.fillStyle = '#d6dae6'; g.font = '27px system-ui, sans-serif';
+    g.fillText(v.status, W / 2, 95, W - 40);
+    g.restore();
+
+    if (v.town) {
+      const y = PERKS + PANEL, hit = this.townHit > 0.02, bad = town < 0.3;
+      g.fillStyle = hit ? `rgba(120,20,12,${0.55 + 0.3 * this.townHit})` : 'rgba(10,12,20,0.72)';
+      g.beginPath(); g.roundRect(4, y + 2, W - 8, 70, 24); g.fill();
+      boonGlyph(g, 'house', 46, y + 39, 21, bad ? '#ff8a4a' : '#ffd98a');
+      meter(g, x, y + 21, w, 32, town, bad ? '#ff4a2a' : '#e8a030', bad ? '#ff9a4a' : '#ffe07a', 'rgba(255,255,255,0.55)', 2.5);
+      g.textAlign = 'left'; g.fillStyle = '#ffffff'; g.font = 'bold 34px system-ui, sans-serif';
+      g.fillText(String(Math.ceil(v.town.hp)), x + w + 14, y + 39, 92);
+      g.textAlign = 'center'; g.fillStyle = 'rgba(20,14,4,0.85)'; g.font = 'bold 22px system-ui, sans-serif';
+      if (town > 0.45) g.fillText('THE TOWN', x + w * town / 2, y + 38);
+    }
     this.barTex.needsUpdate = true;
   }
 
   update(dt: number) {
+    this.townHit = Math.max(0, this.townHit - dt * 1.6);
     if (!this.card.visible) return;
     this.cardAge += dt;
     const a = this.cardAge, life = this.cardLife;
@@ -106,6 +149,18 @@ export class Hud {
     this.card.scale.setScalar(1 + 0.35 * (1 - inK) * (1 - inK) + 0.04 * (a / life));
     this.card.position.y = 0.03 + 0.03 * Math.max(0, (a - (life - 0.3)) / 0.3);
   }
+}
+
+/** A rounded bar, filled from the left. */
+function meter(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, k: number, from: string, to: string, edge: string, line: number) {
+  g.fillStyle = 'rgba(255,255,255,0.12)';
+  g.beginPath(); g.roundRect(x, y, w, h, 12); g.fill();
+  const grad = g.createLinearGradient(x, 0, x + w, 0);
+  grad.addColorStop(0, from); grad.addColorStop(1, to);
+  g.fillStyle = grad;
+  if (k > 0) { g.beginPath(); g.roundRect(x, y, Math.max(14, w * Math.min(1, k)), h, 12); g.fill(); }
+  g.strokeStyle = edge; g.lineWidth = line;
+  g.beginPath(); g.roundRect(x, y, w, h, 12); g.stroke();
 }
 
 function heart(g: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
