@@ -88,14 +88,21 @@ function birchGeometry() {
 function pineGeometry() {
   const parts = [trunk(1.8, 0.2, 0.12, 0.03, '#3d2a1c', '#5f4028')];
   const tiers: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 5; i++) {
-    const g = new THREE.ConeGeometry(1.65 - i * 0.3, 1.9, 10, 2).translate(0, 1.9 + i * 1.05, 0);
+  const seg = LITE ? 10 : 14;
+  for (let i = 0; i < 6; i++) {
+    const g = new THREE.ConeGeometry(1.75 - i * 0.27, 1.8, seg, 2).translate(0, 1.85 + i * 0.92, 0);
     const p = g.attributes.position;
-    // ragged skirts
-    for (let j = 0; j < p.count; j++) { const k = 1 + 0.12 * Math.sin(j * 2.4 + i); p.setX(j, p.getX(j) * k); p.setZ(j, p.getZ(j) * k); }
+    const rim = 1.85 + i * 0.92 - 0.9;
+    // boughs hang: every other point of each skirt droops and reaches out
+    for (let j = 0; j < p.count; j++) {
+      const ang = Math.atan2(p.getZ(j), p.getX(j));
+      const k = 1 + 0.16 * Math.sin(ang * (seg / 2) + i * 1.7);
+      p.setX(j, p.getX(j) * k); p.setZ(j, p.getZ(j) * k);
+      if (p.getY(j) < rim + 0.05) p.setY(j, p.getY(j) - 0.22 * (k - 0.84) / 0.32);
+    }
     g.computeVertexNormals();
-    const y0 = 0.95 + i * 1.05;
-    tiers.push(shade(g, i % 2 ? '#3f9048' : '#4a9a4c', '#0e3a2a', y0, y0 + 1.5, 0.12, 0.45));
+    const y0 = 0.75 + i * 0.92;
+    tiers.push(shade(g, i % 2 ? '#2f7444' : '#387c48', '#0b3024', y0, y0 + 1.6, 0.2, 0.5));
   }
   const crown = mergeGeometries(tiers)!;
   return mergeGeometries([parts[0], crown])!;
@@ -103,14 +110,23 @@ function pineGeometry() {
 
 /** A far-off tree: a couple of cones, for the forests on the hills. */
 function farTreeGeometry() {
-  const a = shade(new THREE.ConeGeometry(1.7, 4.4, 6).translate(0, 3.0, 0), '#56a052', '#0f3c2b', 0.8, 4.2, 0.1, 0.45);
-  const b = shade(new THREE.ConeGeometry(1.15, 3.6, 6).translate(0, 5.6, 0), '#5aa656', '#154630', 3.8, 7.0, 0.1, 0.45);
-  return mergeGeometries([a, b])!;
+  const a = shade(new THREE.ConeGeometry(1.7, 3.6, 7).translate(0, 2.4, 0), '#3f8a4c', '#0d3626', 0.6, 3.6, 0.15, 0.5);
+  const b = shade(new THREE.ConeGeometry(1.3, 3.2, 7).translate(0, 4.4, 0), '#43904e', '#103a28', 2.8, 5.6, 0.15, 0.5);
+  const c = shade(new THREE.ConeGeometry(0.85, 2.8, 7).translate(0, 6.2, 0), '#479452', '#134030', 4.8, 7.4, 0.15, 0.5);
+  return mergeGeometries([a, b, c])!;
+}
+
+/** A far-off broadleaf: one soft crown on a stub, so the hill forests are mixed woodland and not a wall of firs. */
+function farLeafGeometry() {
+  const crown = puff(2.3, 1, 9, 0.22, 0.85).translate(0, 3.4, 0);
+  const side = puff(1.5, 1, 4, 0.2, 0.85).translate(1.3, 2.6, 0.4);
+  const g = mergeGeometries([crown, side])!;
+  return shade(g, '#2c6a2c', '#b6d858', 1.2, 5.6, 0.2, 0.45);
 }
 
 function mountainGeometry(seed: number, baseR: number, height: number, wooded = false) {
   const r = rand(seed);
-  const seg = 30, rows = 16;
+  const seg = LITE ? 30 : 46, rows = LITE ? 16 : 24;
   // a ring of ridges and gullies running down from the summit
   const ridges = Array.from({ length: seg }, () => 0.7 + r() * 0.6);
   for (let k = 0; k < 2; k++) for (let i = 0; i < seg; i++) ridges[i] = (ridges[i] * 2 + ridges[(i + 1) % seg] + ridges[(i + seg - 1) % seg]) / 4 + (r() - 0.5) * 0.12;
@@ -152,16 +168,60 @@ function mountainGeometry(seed: number, baseR: number, height: number, wooded = 
 function cloudGeometry(seed: number) {
   const r = rand(seed);
   const parts: THREE.BufferGeometry[] = [];
-  const n = 8 + Math.floor(r() * 6), len = 46 + r() * 60;
+  const n = 9 + Math.floor(r() * 6), len = 46 + r() * 60;
   for (let j = 0; j < n; j++) {
     const t = n === 1 ? 0.5 : j / (n - 1), mid = 1 - Math.abs(t - 0.5) * 1.5;
     const s = (15 + r() * 14) * (0.55 + mid * 0.75);
-    const g = puff(s, 2, seed + j * 1.9, 0.14, 0.72);
+    // towers in the middle, low shoulders at the ends, all standing on one flat base
+    const g = puff(s, 2, seed + j * 1.9, 0.16, 0.95).translate((t - 0.5) * len * 2, s * (0.25 + mid * 0.45) + r() * 4, (r() - 0.5) * 30);
     const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) if (p.getY(i) < -s * 0.16) p.setY(i, -s * 0.16 - (p.getY(i) + s * 0.16) * 0.12);
-    parts.push(g.translate((t - 0.5) * len * 2, s * 0.35 + r() * 5, (r() - 0.5) * 26));
+    for (let i = 0; i < p.count; i++) if (p.getY(i) < 0) p.setY(i, p.getY(i) * 0.08);
+    parts.push(g);
+    // a smaller head riding on each big one, so the top boils
+    if (mid > 0.35) parts.push(puff(s * 0.55, 1, seed + j * 3.7, 0.18, 0.95).translate((t - 0.5) * len * 2 + (r() - 0.5) * s, s * (0.9 + mid * 0.5), (r() - 0.5) * 16));
   }
   return mergeGeometries(parts)!;
+}
+
+/**
+ * The painted look shared by everything that grows or stands in the valley:
+ * mottled brushwork taken from a noise texture (so no surface is one flat
+ * colour), warm light against cool shade, a rim of sky light on every edge,
+ * and sunlight glowing through leaves seen against the sun.
+ */
+export function painterly(
+  mat: THREE.MeshLambertMaterial, detail: THREE.Texture, key: string,
+  o: { scale?: number; mottle?: number; rim?: number; thin?: number } = {}, extra?: (shader: THREE.WebGLProgramParametersWithUniforms) => void,
+) {
+  const f = (n: number) => n.toFixed(4);
+  const scale = o.scale ?? 0.09, mottle = o.mottle ?? 0.22, rim = o.rim ?? 0.28, thin = o.thin ?? 0.16;
+  mat.customProgramCacheKey = () => 'paint:' + key;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uPaint = { value: detail };
+    shader.uniforms.uPaintSun = { value: SUN_DIR };
+    shader.vertexShader = 'varying vec3 vPaintW;\n' + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      vec4 paintW = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        paintW = instanceMatrix * paintW;
+      #endif
+      vPaintW = (modelMatrix * paintW).xyz;`);
+    shader.fragmentShader = 'uniform sampler2D uPaint; uniform vec3 uPaintSun; varying vec3 vPaintW;\n' + shader.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec3 pw = vPaintW * ${f(scale)};
+        float pm1 = texture2D(uPaint, pw.xz + pw.y * 0.37).g, pm2 = texture2D(uPaint, pw.xy * 2.7 + pw.z * 0.61).g;
+        float pMot = (pm1 * 0.65 + pm2 * 0.35 - 0.5) * 2.0;
+        diffuseColor.rgb *= 1.0 + pMot * ${f(mottle)};
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.14, 1.05, 0.74), smoothstep(0.1, 0.7, pMot) * ${f(mottle * 1.8)});`)
+      .replace('#include <opaque_fragment>', `
+        float pSun = dot(normal, normalize((viewMatrix * vec4(uPaintSun, 0.0)).xyz));
+        outgoingLight *= mix(vec3(0.84, 0.93, 1.16), vec3(1.08, 1.01, 0.88), smoothstep(-0.3, 0.6, pSun));
+        float pRim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0);
+        outgoingLight += diffuseColor.rgb * vec3(0.8, 0.92, 1.0) * pRim * ${f(rim)};
+        outgoingLight += diffuseColor.rgb * vec3(1.0, 0.95, 0.5) * smoothstep(0.0, -0.8, pSun) * ${f(thin)};
+        #include <opaque_fragment>`);
+    extra?.(shader);
+  };
+  return mat;
 }
 
 /** A scatter of one small thing (bushes, rocks, reeds) that blasts can clear away. */
@@ -271,9 +331,9 @@ export class World {
     scene.add(sky);
 
     // --- Light: a warm afternoon sun with real shadows, cool fill from the sky
-    this.hemi = new THREE.HemisphereLight('#cfe2ff', '#8c9060', 1.2);
+    this.hemi = new THREE.HemisphereLight('#c6daff', '#9a9460', 1.2);
     scene.add(this.hemi);
-    this.sun = new THREE.DirectionalLight('#ffe4bc', 3.2);
+    this.sun = new THREE.DirectionalLight('#ffdcaa', 3.3);
     this.sun.position.copy(SUN_DIR).multiplyScalar(120);
     this.sun.castShadow = true;
     const sc = this.sun.shadow.camera;
@@ -284,7 +344,7 @@ export class World {
     scene.add(this.sun, this.sun.target);
 
     // --- Mountains ring the valley, with wooded foothills in front of them. Each one can be cut in two.
-    const mountainMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const mountainMat = painterly(new THREE.MeshLambertMaterial({ vertexColors: true }), terrain.detailTex, 'mountain', { scale: 0.012, mottle: 0.2, rim: 0.12, thin: 0 });
     const r = rand(42);
     const count = 11;
     for (let i = 0; i < count; i++) {
@@ -307,17 +367,20 @@ export class World {
     }
 
     // --- Clouds
-    const cloudMat = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#8f9cc0', emissiveIntensity: 0.55, fog: false });
-    for (let i = 0; i < 13; i++) {
-      const a = r() * Math.PI * 2, d = 220 + r() * 560;
-      this.m.makeTranslation(Math.cos(a) * d, 150 + r() * 120 + d * 0.08, Math.sin(a) * d);
+    const cloudMat = painterly(new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#8f9cc0', emissiveIntensity: 0.5, fog: false }), terrain.detailTex, 'cloud', { scale: 0.006, mottle: 0.05, rim: 0.2, thin: 0.25 });
+    for (let i = 0; i < 26; i++) {
+      // half ride high overhead, half stand in ranks low on the horizon behind the peaks
+      const low = i % 2 === 1;
+      const a = r() * Math.PI * 2, d = low ? 620 + r() * 260 : 220 + r() * 520;
+      this.m.makeTranslation(Math.cos(a) * d, low ? 120 + r() * 90 : 150 + r() * 120 + d * 0.08, Math.sin(a) * d);
+      if (low) this.m.scale(new THREE.Vector3(1.7, 1.5, 1.7));
       this.clouds.push({ s: new Sliceable(scene, cloudGeometry(500 + i), cloudMat, this.m.clone(), '#fff4e8', 'drift', { fog: false }), speed: 0.8 + r() * 1.4 });
     }
 
     // --- Trees: instanced while they stand, swapped for a real mesh when cut or knocked over
     this.treeGeos = [oakGeometry(), pineGeometry(), birchGeometry(), oakGeometry('#b4487a', '#ffd0e0', 5)];
     this.treeMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    this.treeMat.onBeforeCompile = (shader) => {
+    painterly(this.treeMat, terrain.detailTex, 'tree', { scale: 0.16, mottle: 0.26, rim: 0.3, thin: 0.2 }, (shader) => {
       shader.uniforms.uSway = this.uSway;
       // crowns sway a little in the wind; the trunk stays put
       shader.vertexShader = 'uniform float uSway;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -329,7 +392,7 @@ export class World {
         float swayK = max(0.0, position.y - 1.6);
         transformed.x += sin(uSway * 1.2 + tp.x * 0.7 + position.y * 0.6) * 0.035 * swayK;
         transformed.z += sin(uSway * 0.9 + tp.y * 0.8 + position.x * 1.1) * 0.03 * swayK;`);
-    };
+    });
     const spots: Tree[] = [];
     const speciesHeight = [5.4, 7.4, 6.2, 5.4];
     for (let tries = 0; spots.length < 150 && tries < 6000; tries++) {
@@ -360,9 +423,10 @@ export class World {
 
     // --- Forests on the hills, out of reach: thousands of small trees in one draw call
     {
-      const far = new THREE.InstancedMesh(farTreeGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }), 2600);
+      const far = new THREE.InstancedMesh(farTreeGeometry(), painterly(new THREE.MeshLambertMaterial({ vertexColors: true }), terrain.detailTex, 'far', { scale: 0.05, mottle: 0.3, rim: 0.2, thin: 0.1 }), 2600);
+      const farLeaf = new THREE.InstancedMesh(farLeafGeometry(), far.material, 900);
       const c = new THREE.Color(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-      let n = 0;
+      let n = 0, nl = 0;
       for (let tries = 0; n < 2600 && tries < 30000; tries++) {
         const rad = 64 + Math.pow(Math.random(), 1.5) * 330, a = Math.random() * 6.283;
         const x = Math.cos(a) * rad, z = Math.sin(a) * rad;
@@ -371,17 +435,25 @@ export class World {
         if (woods < 0.05 + Math.random() * 0.3) continue;
         const s = (1 + Math.random() * 0.9) * (1 + rad / 500);
         this.m.compose(new THREE.Vector3(x, hillHeight(x, z) - 0.3, z), q.setFromAxisAngle(up, Math.random() * 6.28), new THREE.Vector3(s, s * (0.85 + Math.random() * 0.4), s));
+        if (Math.random() < 0.36 - rad / 1500) {
+          // broadleaves: fresh greens, with the odd tree turning gold
+          if (nl < 900) { farLeaf.setMatrixAt(nl, this.m); farLeaf.setColorAt(nl, Math.random() < 0.12 ? c.setHSL(0.1 + Math.random() * 0.05, 0.75, 0.55) : c.setHSL(0.2 + Math.random() * 0.1, 0.55, 0.5 + Math.random() * 0.14)); nl++; }
+          continue;
+        }
         far.setMatrixAt(n, this.m);
-        far.setColorAt(n, c.setHSL(0.27 + Math.random() * 0.1, 0.5, 0.42 + Math.random() * 0.2));
+        far.setColorAt(n, c.setHSL(0.3 + Math.random() * 0.12, 0.45, 0.38 + Math.random() * 0.2));
         n++;
       }
       far.count = n;
+      farLeaf.count = nl;
+      farLeaf.frustumCulled = false;
+      scene.add(farLeaf);
       far.frustumCulled = false;
       scene.add(far);
     }
 
     // --- Bushes, boulders and reeds for ground clutter
-    const leafMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const leafMat = painterly(new THREE.MeshLambertMaterial({ vertexColors: true }), terrain.detailTex, 'bush', { scale: 0.3, mottle: 0.24, rim: 0.3, thin: 0.18 });
     const bushes = new Scatter(scene, shade(puff(0.6, 2, 3, 0.2, 0.8), '#1f5a24', '#9ccc44', -0.4, 0.5, 0.1, 0.35), leafMat, 150);
     const rocks = new Scatter(scene, shade(puff(0.6, 1, 8, 0.24, 0.7).toNonIndexed(), '#6d675f', '#a9a59c', -0.4, 0.45, 0.14, 0.3), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 90);
     const reedGeo = (() => {
@@ -543,7 +615,7 @@ export class World {
     const fog = this.scene.fog as THREE.Fog;
     fog.color.copy(FOG).lerp(this.moodColor, this.mood * 0.85);
     const dim = 1 + (this.moodLight - 1) * this.mood;
-    this.sun.intensity = 3.2 * dim;
+    this.sun.intensity = 3.3 * dim;
     this.hemi.intensity = 1.2 * (0.4 + 0.6 * dim);
     this.daylight = 0.35 + 0.65 * Math.min(1.2, dim);
     this.skyColor.set('#9cc8f2').lerp(this.moodColor, this.mood * 0.8);

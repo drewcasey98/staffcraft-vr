@@ -60,6 +60,9 @@ export class Sliceable {
   private makePart(local: THREE.Plane[], from?: Part): Part {
     const world = local.map((p) => p.clone());
     const frontMat = this.mat.clone();
+    // a clone drops the shader hooks; the halves must look like the whole
+    frontMat.onBeforeCompile = this.mat.onBeforeCompile;
+    frontMat.customProgramCacheKey = this.mat.customProgramCacheKey;
     frontMat.clippingPlanes = world;
     const front = new THREE.Mesh(this.geo, frontMat);
     const back = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: this.capColor, side: THREE.BackSide, clippingPlanes: world, fog: this.opts.fog ?? true }));

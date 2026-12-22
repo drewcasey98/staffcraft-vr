@@ -81,7 +81,7 @@ export class Meadow {
 
     // --- a tuft: seven blades leaning their own ways
     const pos: number[] = [], col: number[] = [], idx: number[] = [];
-    const base = new THREE.Color('#12421a'), mid = new THREE.Color('#34862a'), tip = new THREE.Color('#93cc42');
+    const base = new THREE.Color('#0e3a1c'), mid = new THREE.Color('#2b7a2b'), tip = new THREE.Color('#82bf44');
     for (let b = 0; b < 10; b++) {
       const a = Math.random() * 6.28, r = b === 0 ? 0 : 0.08 + Math.random() * 0.3;
       const ox = Math.cos(a) * r, oz = Math.sin(a) * r;
@@ -107,7 +107,8 @@ export class Meadow {
     `, /* glsl */ `
       float up = position.y / 0.4;
       // meadows run from fresh yellow-green to deep green in drifts; frost whitens the tips, fire blackens
-      vColor.rgb *= mix(vec3(0.7, 0.95, 0.75), vec3(1.18, 1.05, 0.6), patch_);
+      float patch2 = texture2D(uDetail, w * 0.0063 + 0.37).g;
+      vColor.rgb *= mix(vec3(0.62, 0.9, 0.74), vec3(1.2, 1.07, 0.56), patch_) * mix(vec3(0.8, 0.92, 0.95), vec3(1.1, 1.06, 0.9), smoothstep(0.3, 0.7, patch2));
       vColor.rgb = mix(vColor.rgb, vec3(0.9, 0.97, 1.0), st.g * (0.35 + 0.65 * up));
       vColor.rgb = mix(vColor.rgb, vec3(0.03, 0.025, 0.02), min(1.0, st.r * 1.6));
     `);

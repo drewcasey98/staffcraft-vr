@@ -52,7 +52,20 @@ async function start() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  // The colour grade. A desktop game would do this as a full-screen pass; in a headset that pass is too dear,
+  // so it rides inside the tone mapping every material already runs: filmic curve, then golden lights,
+  // blue-violet shade and a little more colour.
+  THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
+    'vec3 CustomToneMapping( vec3 color ) { return color; }',
+    `vec3 CustomToneMapping( vec3 color ) {
+      color = ACESFilmicToneMapping( color );
+      float l = dot( color, vec3( 0.299, 0.587, 0.114 ) );
+      color = mix( vec3( l ), color, 1.04 );
+      color *= mix( vec3( 0.93, 0.97, 1.09 ), vec3( 1.08, 1.02, 0.89 ), smoothstep( 0.12, 0.8, l ) );
+      return clamp( color, 0.0, 1.0 );
+    }`,
+  );
+  renderer.toneMapping = THREE.CustomToneMapping;
   renderer.toneMappingExposure = 1.12;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.autoUpdate = false;
