@@ -18,6 +18,7 @@ import './cinder';
 import './serpent';
 import './dragon';
 import './rival';
+import './squad';
 import './imps';
 import { Boons } from './boons';
 import { Villagers } from './villagers';

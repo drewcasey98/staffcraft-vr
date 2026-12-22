@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Stage } from './stage';
 import type { Boon } from './boons';
 import { HEART, type Villagers } from './villagers';
-import type { BossKind, Enemy, Horde } from './enemies';
+import type { BossKind, SquadKind, Enemy, Horde } from './enemies';
 import { PLAY_RADIUS } from './terrain';
 
 export type Mode = 'free' | 'siege' | 'defend' | 'duel' | 'colossus' | 'haunt';
@@ -56,6 +56,25 @@ export const DIFFICULTY = [
   { name: 'Nightmare', color: '#c86aff', hp: 1.7, damage: 1.4, pace: 1.2, score: 4 },
 ];
 
+/** Who comes in a wave, and what to say about them. New kinds arrive one at a time, then mix. */
+function squad(wave: number): { list: ('golem' | SquadKind)[]; word: string } {
+  const list: ('golem' | SquadKind)[] = [], add = (kind: 'golem' | SquadKind, n: number) => { for (let i = 0; i < n; i++) list.push(kind); };
+  const more = Math.floor(Math.max(0, wave - 5) / 3); // later waves bring one more of everything, up to a point
+  const few = Math.min(2, more);
+  switch (wave < 6 ? wave : 6 + ((wave - 6) % 5)) {
+    case 1: add('golem', 3); return { list, word: '' };
+    case 2: add('archer', 2); add('golem', 2); return { list, word: 'Archers on the rooftops' };
+    case 3: add('guard', 2); add('golem', 2); add('archer', 1); return { list, word: 'They have brought shields. Get behind them' };
+    case 4: add('burrower', 2); add('archer', 2); add('golem', 1); return { list, word: 'Watch the ground. A stomp digs them out' };
+    case 5: add('harrier', 2); add('golem', 2); return { list, word: 'The ground is shaking' };
+    case 6: add('harrier', 2 + few); add('archer', 3); add('golem', 2); return { list, word: 'Look up' };
+    case 7: add('guard', 3 + few); add('archer', 2 + few); add('golem', 2); return { list, word: 'A wall of shields, and bows behind it' };
+    case 8: add('burrower', 3); add('harrier', 2 + few); add('guard', 1); return { list, word: 'From below and from above' };
+    case 9: add('guard', 2); add('burrower', 2); add('archer', 2 + few); add('harrier', 1 + few); return { list, word: 'All of them together' };
+    default: add('golem', 3 + few); add('archer', 2); add('harrier', 1); return { list, word: 'The ground is shaking' };
+  }
+}
+
 /** Rules: health, score, waves, rounds, winning and losing. */
 export class Game {
   mode: Mode = 'free';
@@ -73,7 +92,7 @@ export class Game {
   private state: 'idle' | 'fight' | 'pause' | 'choose' | 'over' = 'idle';
   private timer = 0;
   private sinceHurt = 99;
-  private toSpawn: { kind: 'golem' | 'brute' | 'imp' | 'ogre' | BossKind; at: number }[] = [];
+  private toSpawn: { kind: 'golem' | 'brute' | 'imp' | 'ogre' | SquadKind | BossKind; at: number }[] = [];
   private clock = 0;
   private addTimer = 0;
   private boss: Enemy | null = null;
@@ -333,12 +352,12 @@ export class Game {
       this.clock = 0;
       return;
     }
-    const n = Math.min(9, 2 + this.wave);
+    const s = squad(this.wave);
     let at = 0;
-    for (let i = 0; i < n; i++) { this.toSpawn.push({ kind: 'golem', at }); at += 0.7; }
+    for (const kind of s.list) { this.toSpawn.push({ kind, at }); at += 0.7; }
     if (this.wave % 3 === 0) this.toSpawn.push({ kind: 'brute', at: at + 0.5 });
     if (this.wave % 5 === 0) this.toSpawn.push({ kind: this.wave % 10 === 0 ? BOSSES[1 + Math.floor(Math.random() * 3)].id : 'colossus', at: at + 2 });
-    this.hooks.banner(`Wave ${this.wave}`, this.wave % 5 === 0 ? 'The ground is shaking' : this.wave % 3 === 0 ? 'Something bigger is with them' : '', '#ffb040', 2.2);
+    this.hooks.banner(`Wave ${this.wave}`, this.wave % 5 === 0 ? 'The ground is shaking' : s.word || (this.wave % 3 === 0 ? 'Something bigger is with them' : ''), '#ffb040', 2.4);
     this.stage.fx.sfx.warn();
     this.clock = 0;
   }
@@ -349,7 +368,8 @@ export class Game {
     const side = [['north', -1.3], ['east', 0.15], ['south', 1.35]] as const, [name, a] = side[Math.floor(Math.random() * side.length)];
     this.heading = a;
     let at = 0;
-    for (let i = 0; i < Math.min(12, 3 + w); i++) { this.toSpawn.push({ kind: 'golem', at }); at += 1.1; }
+    // the same squads, with more golems along to tear the place down
+    for (const kind of [...squad(w).list, 'golem', 'golem'] as const) { this.toSpawn.push({ kind, at }); at += 1.1; }
     for (let i = 0; i < Math.floor(w / 3); i++) this.toSpawn.push({ kind: 'brute', at: at += 1.5 });
     if (last) this.toSpawn.push({ kind: 'colossus', at: at + 3 });
     this.hooks.banner(`Wave ${w} of ${NIGHTS}`, last ? `The last of them, and the worst, from the ${name}` : `They are coming from the ${name}`, '#7ae0c0', 2.8);
@@ -407,7 +427,7 @@ export class Game {
         if (s.kind === 'ogre') this.boss = e;
         continue;
       }
-      const big = s.kind !== 'golem' && s.kind !== 'brute';
+      const big = BOSSES.some((b) => b.id === s.kind);
       const [x, z] = this.mode === 'defend' ? this.edgePoint() : big ? this.spawnPoint(38, 48) : this.spawnPoint(18, 34);
       const e = this.horde.spawn(s.kind, x, z, big ? 1800 : undefined);
       if (big) this.boss = e;

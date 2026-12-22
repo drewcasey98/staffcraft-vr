@@ -14,6 +14,8 @@ export interface ShotOpts {
   rally?: number;
   /** Damage to enemies when it is sent back. */
   back?: number;
+  /** Long and thin, and flies point first. */
+  arrow?: boolean;
   /** Thrown inside a real room: everything about it is drawn smaller. */
   near?: boolean;
 }
@@ -54,6 +56,7 @@ export class Shots {
   /** Asks the enemies whether this counter met a blow that was about to land. */
   parry: (center: THREE.Vector3, reach: number) => boolean = () => false;
   private rollers: Roller[] = [];
+  private point = new THREE.Vector3();
   private cueMat = [cueMaterial('#ffffff', 0.5), cueMaterial('#ffd24a', 1)];
   constructor(private stage: Stage) {}
 
@@ -76,7 +79,7 @@ export class Shots {
   private add(from: THREE.Vector3, vel: THREE.Vector3, gravity: number, o: ShotOpts, eta: number) {
     const mesh = new THREE.Mesh(this.geo, this.material(o));
     mesh.position.copy(from);
-    mesh.scale.setScalar(o.size);
+    if (o.arrow) mesh.scale.set(o.size * 0.4, o.size * 0.4, o.size * 6); else mesh.scale.setScalar(o.size);
     this.stage.scene.add(mesh);
     this.list.push({ mesh, vel, gravity, life: 9, o, reflected: false, held: false, eta, cue: null });
   }
@@ -479,7 +482,8 @@ export class Shots {
       // some enemies bat their own shots back again, faster every time
       if (s.reflected && s.o.by?.alive && s.o.by.rallied && p.distanceTo(s.o.by.pos) < 2.6 + s.vel.length() * dt && s.o.by.rallied(s.o, s.vel.length())) { this.remove(s); continue; }
       if (s.o.rock) {
-        s.mesh.rotation.x += dt * 4; s.mesh.rotation.z += dt * 3;
+        if (s.o.arrow) s.mesh.lookAt(this.point.copy(s.mesh.position).add(s.vel));
+        else { s.mesh.rotation.x += dt * 4; s.mesh.rotation.z += dt * 3; }
         if (s.o.big) for (let k = 0; k < 3; k++) stage.fx.glow.emit(p.clone().add(new THREE.Vector3().randomDirection().multiplyScalar(s.o.size)), new THREE.Vector3().randomDirection(), new THREE.Color().setHSL(0.04 + Math.random() * 0.06, 1, 0.55), 0.6, { size: s.o.size * 0.9, alpha: 0.6 });
       } else {
         for (let k = 0; k < 2; k++) stage.fx.glow.emit(p.clone().addScaledVector(step, -k / 2), new THREE.Vector3().randomDirection().multiplyScalar(0.5), c, 0.35, { size: s.o.size * 1.1 });

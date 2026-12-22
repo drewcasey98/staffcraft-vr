@@ -93,7 +93,9 @@ export const MAGE_PARTS: PartDef[] = [
 ];
 
 export type BossKind = 'colossus' | 'serpent' | 'dragon' | 'cinder';
-export type EnemyKind = 'golem' | 'brute' | 'rival' | 'imp' | 'ogre' | BossKind;
+/** Enemies with a job in a squad (squad.ts). */
+export type SquadKind = 'archer' | 'guard' | 'burrower' | 'harrier';
+export type EnemyKind = 'golem' | 'brute' | SquadKind | 'rival' | 'imp' | 'ogre' | BossKind;
 /** Where a bone is in the world this frame. */
 export interface Bone { p: THREE.Vector3; q: THREE.Quaternion }
 
@@ -113,6 +115,8 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   strikeIn = Infinity;
   /** How far away that blow can be countered from. */
   strikeReach = 4;
+  /** Seconds it will still hold a grudge against whoever hurt it. */
+  angry = 0;
   /** Seconds left soaked, and alight. What each does depends on what hits it next. */
   wet = 0;
   lit = 0;
@@ -642,9 +646,6 @@ export class Golem extends Enemy {
   /** What it is after, when that is not the player. */
   private quarry: Quarry | null = null;
   private lookT = 0;
-  /** Seconds it will still hold a grudge against whoever hurt it. */
-  angry = 0;
-
   protected hurt(amount: number) { this.angry = 5; if (amount > 14 && this.state === 'walk') this.t = -0.2; }
   protected reeling() { if (this.state !== 'rise') { this.state = 'recover'; this.t = 0.6; } this.lift = 0; }
 
@@ -669,7 +670,7 @@ export class Golem extends Enemy {
       }
       case 'walk': {
         if (this.t < 0) return; // staggered
-        this.walkTo(player, this.speed, dt);
+        this.walkTo((!prey && this.horde.rank(this)) || player, this.speed, dt);
         this.horde.separate(this);
         this.phase += dt * this.speed * 2.6 / Math.sqrt(s);
         const sw = Math.sin(this.phase);
@@ -735,7 +736,11 @@ export class Horde {
   /** The real room, when that is where the fight is. */
   den: Den | null = null;
   /** What this golem should go for (null for the player). */
-  quarry: (e: Golem) => Quarry | null = () => null;
+  quarry: (e: Enemy) => Quarry | null = () => null;
+  /** Where this one should stand in its squad's line (null to go its own way). */
+  rank: (e: Enemy) => THREE.Vector3 | null = () => null;
+  /** Run every frame before the enemies are (the squads' brain). */
+  readonly ticks: ((dt: number) => void)[] = [];
   onPerfect: (at: THREE.Vector3) => void = () => {};
   /** Someone alight was caught in a wind. */
   onFirestorm: (at: THREE.Vector3) => void = () => {};
@@ -838,6 +843,7 @@ export class Horde {
   update(dt: number) {
     if (dt <= 0) return;
     this.focus = Math.max(0, this.focus - dt);
+    for (const fn of this.ticks) fn(dt * this.pace);
     for (const e of [...this.list]) e.update(dt * this.pace);
     this.shots.update(dt);
     for (let i = this.marks.length - 1; i >= 0; i--) {

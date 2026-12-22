@@ -22,6 +22,15 @@ Open the menu with **Y**, from the bottom slot of the power wheel, or by touchin
 
 Each battle mode has its own difficulty switch on its row of the menu (Easy, Normal, Hard, Brutal, Nightmare). It changes enemy health, how hard they hit and how fast they move, and it scales the score. Nightmare adds attacks nobody else sees: strings of blows that each want their own answer, a third phase, and no healing. Finishing a long string leaves a boss winded, which is the time to hit it.
 
+### Squads
+
+From the second wave on, Golem Siege and Save the Village send enemies with jobs (`src/squad.ts`), and one brain takes turns with them so that an attack from one side is followed by one from another:
+
+- **Archers** leap to rooftops that can see you and loose together. A thin green line shows each arrow's path. Break the roof and they fall with it.
+- **Shield carriers** walk in a line with the golems behind them. The shield takes the blow until it breaks, so go round, go over, or hit it hard. They charge.
+- **Burrowers** circle behind you with only a fin showing, then come up under your feet. A stomp or any heavy blow on the ground throws them out, stunned.
+- **Harriers** dive from above, and pick up fallen archers to set them on another roof. Freeze or stun one and it drops.
+
 ### The four bosses
 
 | Boss | How it fights | How to beat it |
@@ -184,6 +193,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/elements.ts` | The four elements: forty moves built from a dozen shapes (bolt, stream, wave, wall...) |
 | `src/abilities.ts` | The two loadouts (spells and elements) the ring can carry |
 | `src/enemies.ts` | What every enemy shares (a body of pieces, armor plates, limbs, reeling) and the golems |
+| `src/squad.ts` | Archers, shield carriers, burrowers, harriers, and the brain that times them |
 | `src/shots.ts` | Projectiles, shockwaves, counters |
 | `src/boss.ts` | Phases and strings of moves, shared by the bosses |
 | `src/giant.ts`, `src/colossus.ts`, `src/cinder.ts` | What the two giants share, the Colossus, the Cinder King |
