@@ -381,6 +381,10 @@ export class Sfx {
   private noise: AudioBuffer | null = null;
   private hum: { osc: OscillatorNode; osc2: OscillatorNode; gain: GainNode } | null = null;
   private lastThud = 0;
+  /** Seconds a sound takes to arrive from where it was made. */
+  private lag = 0;
+  private ear = new THREE.Vector3();
+  private placed: number[] = [];
 
   /** Must be called from a user gesture (click / Enter VR). */
   unlock() {
@@ -398,9 +402,50 @@ export class Sfx {
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
   }
 
+  /** The audio engine, for the music (null until the first click). */
+  get audio() { return this.ctx && this.out ? { ctx: this.ctx, out: this.out, noise: this.noise! } : null; }
+
+  /** Where the player's ears are. */
+  listen(pos: THREE.Vector3, fwd: THREE.Vector3, up: THREE.Vector3) {
+    this.ear.copy(pos);
+    const l = this.ctx?.listener;
+    if (!l) return;
+    if (l.positionX) {
+      l.positionX.value = pos.x; l.positionY.value = pos.y; l.positionZ.value = pos.z;
+      l.forwardX.value = fwd.x; l.forwardY.value = fwd.y; l.forwardZ.value = fwd.z;
+      l.upX.value = up.x; l.upY.value = up.y; l.upZ.value = up.z;
+    } else { l.setPosition(pos.x, pos.y, pos.z); l.setOrientation(fwd.x, fwd.y, fwd.z, up.x, up.y, up.z); }
+  }
+
+  /**
+   * The same sounds, coming from a place in the world: `sfx.at(p).boom()`.
+   * Distance makes them quieter, duller and later, as it does outdoors.
+   */
+  at(p: THREE.Vector3): Sfx {
+    if (!this.ctx || !this.out) return this;
+    const ctx = this.ctx, now = ctx.currentTime, d = p.distanceTo(this.ear);
+    this.placed = this.placed.filter((t) => now - t < 0.6);
+    this.placed.push(now);
+    const pan = ctx.createPanner();
+    // the accurate kind of panning is costly, so only a few sounds at a time get it
+    pan.panningModel = this.placed.length <= 6 ? 'HRTF' : 'equalpower';
+    pan.distanceModel = 'inverse';
+    pan.refDistance = 7; pan.rolloffFactor = 0.75; pan.maxDistance = 400;
+    if (pan.positionX) { pan.positionX.value = p.x; pan.positionY.value = p.y; pan.positionZ.value = p.z; } else pan.setPosition(p.x, p.y, p.z);
+    const air = ctx.createBiquadFilter();
+    air.type = 'lowpass'; air.frequency.value = 18000 / (1 + Math.max(0, d - 8) / 22);
+    air.connect(pan).connect(this.out);
+    const here = Object.create(this) as Sfx;
+    here.out = air as unknown as GainNode;
+    here.lag = Math.min(0.5, d / 340);
+    here.root = this;
+    return here;
+  }
+  private root: Sfx = this;
+
   private noiseHit(dur: number, f0: number, f1: number, gain: number, type: BiquadFilterType = 'lowpass', delay = 0) {
     if (!this.ctx || !this.noise || !this.out) return;
-    const t = this.ctx.currentTime + delay;
+    const t = this.ctx.currentTime + delay + this.lag;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noise;
     src.loop = true;
@@ -418,7 +463,7 @@ export class Sfx {
 
   private tone(dur: number, f0: number, f1: number, gain: number, type: OscillatorType = 'sine', delay = 0, swell = false) {
     if (!this.ctx || !this.out) return;
-    const t = this.ctx.currentTime + delay;
+    const t = this.ctx.currentTime + delay + this.lag;
     const osc = this.ctx.createOscillator();
     osc.type = type;
     osc.frequency.setValueAtTime(f0, t);
@@ -452,6 +497,14 @@ export class Sfx {
   ice() { this.noiseHit(0.3, 6000, 2000, 0.4, 'highpass'); this.tone(0.5, 1800, 900, 0.1, 'triangle'); this.tone(0.6, 2700, 1300, 0.07, 'triangle', 0.04); this.noiseHit(0.5, 900, 150, 0.35, 'lowpass'); }
   timeStop() { this.tone(1.4, 700, 40, 0.5, 'sine'); this.tone(1.4, 1050, 60, 0.25, 'sine'); this.noiseHit(1.2, 5000, 100, 0.3, 'lowpass'); }
   timeResume() { this.tone(0.7, 60, 800, 0.4, 'sine', 0, true); this.noiseHit(0.7, 200, 5000, 0.3, 'bandpass'); }
+  /** A counter at the last instant: a struck bell. */
+  perfect() { for (const [f, g, d] of [[1318.5, 0.2, 1.6], [1975.5, 0.13, 1.3], [2637, 0.09, 1.0], [659.3, 0.16, 1.9]]) this.tone(d, f, f * 0.998, g, 'sine'); this.noiseHit(0.12, 9000, 4000, 0.25, 'highpass'); this.tone(0.9, 90, 38, 0.6, 'sine'); }
+  /** Armour giving way. */
+  clang() { for (const [f, g] of [[312, 0.2], [747, 0.16], [1240, 0.12], [1893, 0.08]]) this.tone(0.9, f, f * 0.97, g, 'triangle'); this.noiseHit(0.4, 3800, 300, 0.7, 'bandpass'); this.tone(0.4, 120, 40, 0.6, 'sine'); }
+  /** One breath of a roaring beam; call it every tenth of a second or so while it lasts. */
+  sear() { this.noiseHit(0.28, 1800, 700, 0.3, 'bandpass'); this.tone(0.26, 74, 66, 0.3, 'sawtooth'); }
+  /** A huge thing about to do something terrible. */
+  growl(dur = 1.2) { this.tone(dur, 52, 74, 0.5, 'sawtooth', 0, true); this.tone(dur, 78, 110, 0.25, 'square', 0, true); this.noiseHit(dur, 200, 700, 0.3, 'lowpass'); }
   tick() { this.tone(0.05, 1500, 1400, 0.12, 'square'); }
   charge(dur: number) { this.tone(dur, 90, 520, 0.3, 'sawtooth', 0, true); this.noiseHit(dur, 300, 4000, 0.15, 'bandpass'); }
   zap() { this.noiseHit(0.15, 5000, 1500, 0.35, 'highpass'); this.tone(0.2, 900, 200, 0.15, 'sawtooth'); }
@@ -477,8 +530,8 @@ export class Sfx {
   meteorFall(dur: number) { this.tone(dur, 1500, 180, 0.2, 'sawtooth', 0, true); this.noiseHit(dur, 400, 2500, 0.25, 'bandpass'); }
   crack() { this.noiseHit(0.09, 3500, 900, 0.3, 'bandpass'); }
   thud(volume: number) {
-    if (!this.ctx || this.ctx.currentTime - this.lastThud < 0.07) return;
-    this.lastThud = this.ctx.currentTime;
+    if (!this.ctx || this.ctx.currentTime - this.root.lastThud < 0.07) return;
+    this.root.lastThud = this.ctx.currentTime;
     this.noiseHit(0.14, 500, 80, Math.min(0.4, volume));
   }
   jump() { this.noiseHit(0.15, 300, 900, 0.08, 'bandpass'); }
@@ -693,7 +746,7 @@ export class Fx {
     if (s >= 0.8) this.chips.burst(at, Math.min(34, Math.round(10 * s)), 5 + 2.5 * Math.sqrt(s), new THREE.Color('#8a7f72'), 0.1 + 0.03 * Math.min(s, 4), 0.9);
     this.flash(at, hot, s);
     if (at.y - this.groundY(at.x, at.z) < 1.2 && s < 4) this.scorch(at, 1.1 * s);
-    this.sfx.boom(s);
+    this.sfx.at(at).boom(s);
   }
 
   /**
@@ -730,7 +783,7 @@ export class Fx {
     this.chips.burst(at, 110, r * 3.2, new THREE.Color('#6a5a4c'), 0.34, 1.3);
     this.chips.burst(at, 60, r * 2, new THREE.Color('#2a2420'), 0.5, 1.6);
     this.flash(at, hot, 8);
-    this.sfx.boom(6);
+    this.sfx.at(at).boom(6);
   }
 
   update(dt: number) {

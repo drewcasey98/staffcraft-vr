@@ -8,8 +8,9 @@ import * as THREE from 'three';
 export const TILE = {
   stone: 0, cobble: 1, timber: 2, plaster: 3, planks: 4, beam: 5, roof: 6, thatch: 7, door: 8, window: 9,
   hay: 10, golem: 11, ice: 12, crate: 13, brick: 14, cloth: 15, glow: 16, marble: 17, metal: 18, lava: 19, earth: 20, flowers: 21,
+  plate: 22, scales: 23, hide: 24, bone: 25,
 } as const;
-const LAYERS = 22;
+const LAYERS = 26;
 const S = 256;
 /** How many metres of wall one tile covers before it repeats. */
 export const TILE_M = 1.8;
@@ -220,6 +221,52 @@ const PAINT: Record<number, (g: G, r: () => number) => void> = {
       const w = 30 + r() * 46, h = 26 + r() * 40, l = 10 + r() * 12;
       wrap(r() * S, r() * S, w, h, (x, y) => { g.fillStyle = hsl(15, 20, l); g.beginPath(); g.moveTo(x + r() * 8, y + r() * 8); g.lineTo(x + w - r() * 8, y + r() * 8); g.lineTo(x + w - r() * 8, y + h - r() * 8); g.lineTo(x + r() * 8, y + h - r() * 8); g.fill(); });
     }
+  },
+  // --- what bosses are made of. These are painted pale so a tint decides their colour.
+  [TILE.plate]: (g, r) => {
+    // a forged plate, meant to be stretched over one face: bevelled rim, engraved line, rivets
+    const grad = g.createLinearGradient(0, 0, S * 0.35, S);
+    grad.addColorStop(0, '#f2f4fa'); grad.addColorStop(0.45, '#bfc4d2'); grad.addColorStop(1, '#8f95a8');
+    g.fillStyle = grad; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 90; i++) { const x = r() * S, y = r() * S, q = 6 + r() * 16; g.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(30,34,60,0.07)'; g.beginPath(); g.ellipse(x, y, q, q * 0.7, r() * 3, 0, 7); g.fill(); }
+    g.lineWidth = 20; g.strokeStyle = '#7b8196'; g.strokeRect(10, 10, S - 20, S - 20);
+    g.lineWidth = 5; g.strokeStyle = '#f7f9ff'; g.strokeRect(5, 5, S - 10, S - 10);
+    g.lineWidth = 4; g.strokeStyle = '#4b5066'; g.strokeRect(22, 22, S - 44, S - 44);
+    g.lineWidth = 3; g.strokeStyle = 'rgba(60,64,90,0.55)';
+    g.beginPath(); g.moveTo(44, S / 2); g.quadraticCurveTo(S / 2, 44, S - 44, S / 2); g.quadraticCurveTo(S / 2, S - 44, 44, S / 2); g.stroke();
+    g.beginPath(); g.moveTo(74, S / 2); g.lineTo(S / 2, 84); g.lineTo(S - 74, S / 2); g.lineTo(S / 2, S - 84); g.closePath(); g.stroke();
+    for (const x of [34, S - 34]) for (const y of [34, S - 34]) { g.fillStyle = '#5a5f76'; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); g.fillStyle = '#f4f6ff'; g.beginPath(); g.arc(x - 2, y - 3, 4, 0, 7); g.fill(); }
+    for (let i = 0; i < 26; i++) { g.strokeStyle = `rgba(255,255,255,${0.1 + r() * 0.3})`; g.lineWidth = 0.8 + r(); const x = r() * S, y = r() * S; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 60, y + (r() - 0.5) * 60); g.stroke(); }
+  },
+  [TILE.scales]: (g, r) => {
+    g.fillStyle = '#5d6570'; g.fillRect(0, 0, S, S);
+    const n = 6, w = S / n, h = S / 8;
+    for (let row = 0; row < 9; row++) for (let i = -1; i <= n; i++) {
+      const x = i * w + (row % 2 ? w / 2 : 0), y = row * h - h * 0.4, k = 0.86 + 0.14 * Math.sin(((i + n) % n) * 12.9 + (row % 8) * 78.2);
+      const grad = g.createLinearGradient(0, y, 0, y + h * 1.6);
+      grad.addColorStop(0, `rgb(${110 * k},${116 * k},${128 * k})`); grad.addColorStop(0.75, `rgb(${222 * k},${230 * k},${238 * k})`); grad.addColorStop(1, `rgb(${255 * k},${255 * k},${255 * k})`);
+      g.fillStyle = grad; g.strokeStyle = 'rgba(24,28,40,0.75)'; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + h * 0.8); g.quadraticCurveTo(x + w / 2, y + h * 2.1, x + w, y + h * 0.8); g.lineTo(x + w, y); g.closePath(); g.fill(); g.stroke();
+    }
+    speckle(g, r, 600, 0.06, 0.06);
+  },
+  [TILE.hide]: (g, r) => {
+    const grad = g.createLinearGradient(0, 0, 0, S);
+    grad.addColorStop(0, '#e6e0ea'); grad.addColorStop(1, '#a79fb4');
+    g.fillStyle = grad; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 16; i++) {
+      g.strokeStyle = `rgba(60,40,80,${0.2 + r() * 0.3})`; g.lineWidth = 1 + r() * 3;
+      let x = r() * S, y = 0; g.beginPath(); g.moveTo(x, y);
+      while (y < S) { x += (r() - 0.5) * 34; y += 18 + r() * 20; g.lineTo(x, y); if (r() < 0.3) { g.lineTo(x + (r() - 0.5) * 60, y + 20); g.moveTo(x, y); } }
+      g.stroke();
+    }
+    speckle(g, r, 900, 0.07, 0.09);
+  },
+  [TILE.bone]: (g, r) => {
+    g.fillStyle = '#efe5cd'; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 26; i++) { const y = r() * S; g.fillStyle = `rgba(120,90,50,${0.06 + r() * 0.16})`; g.fillRect(0, y, S, 2 + r() * 7); }
+    grain(g, r, false, 60, 0.2);
+    speckle(g, r, 900, 0.1, 0.12, 4);
   },
 };
 

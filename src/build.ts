@@ -329,6 +329,7 @@ export class Spinner implements PieceOwner {
   }
 
   hit() { this.shatter(); }
+  cut() { this.shatter(); }
 
   private shatter() {
     if (this.broken) return;

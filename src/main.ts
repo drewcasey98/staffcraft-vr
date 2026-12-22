@@ -13,6 +13,8 @@ import { Spellbook, SPELLS, type Aim } from './spells';
 import { Bending, MOVES } from './elements';
 import { WIZARD, ELEMENTS, type Loadout, type Group } from './abilities';
 import { Horde } from './enemies';
+import './colossus';
+import './rival';
 import { Game, MAX_HP } from './game';
 import { UI } from './ui';
 import { Hud } from './hud';
@@ -625,18 +627,18 @@ async function start() {
     physics.crumbled.length = 0;
     for (const hit of physics.impacts) {
       if (hit.strength > 0.25 && Math.random() < 0.5) fx.dust(hit.point, hit.strength);
-      fx.sfx.thud(hit.strength * 0.25);
+      fx.sfx.at(hit.point).thud(hit.strength * 0.25);
     }
     for (const p of physics.shatters) {
       fx.dust(p, 1.4);
       fx.debris(p, 4, 3, '#b8a890', 0.08);
       fx.sparks(p, dustColor, 4, 2.5);
-      fx.sfx.crack();
+      fx.sfx.at(p).crack();
     }
     rumbleCd -= realDt;
     for (const p of physics.collapses) {
       fx.dust(p, 1.6);
-      if (rumbleCd <= 0) { rumbleCd = 0.8; fx.sfx.rumble(1.4, 0.35); stage.shake(p, 1); }
+      if (rumbleCd <= 0) { rumbleCd = 0.8; fx.sfx.at(p).rumble(1.4, 0.35); stage.shake(p, 1); }
     }
 
     // a cut mountain grinds as it slides

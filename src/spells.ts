@@ -4,7 +4,7 @@ import { CLOUD } from './effects';
 import type { Piece } from './pieces';
 import type { Stage } from './stage';
 import { Wedge } from './slice';
-import type { Caught } from './enemies';
+import type { Caught } from './shots';
 import { TILE } from './atlas';
 
 export type SpellId = 'blaze' | 'repulse' | 'grasp' | 'cleave' | 'storm' | 'starbeam' | 'singularity' | 'meteor' | 'glacier' | 'stasis';

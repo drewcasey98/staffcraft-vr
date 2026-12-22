@@ -4,7 +4,7 @@ import type { Fx } from './effects';
 import type { Terrain } from './terrain';
 import type { World } from './world';
 import type { Wedge } from './slice';
-import type { Shots } from './enemies';
+import type { Shots } from './shots';
 import type { Nature } from './nature';
 
 export interface BlastOpts {

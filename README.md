@@ -15,11 +15,15 @@ Open the menu with **Y**, from the bottom slot of the power wheel, or by touchin
 | Free Play | The village is yours. Nothing fights back. |
 | Golem Siege | Waves of stone golems dig out of the ground and march on you. A brute joins every third wave and a colossus every fifth. Your best score is kept. |
 | Rival Duel | Three rounds against another mage who blinks, fires hex bolts, calls down fire and summons golems. |
-| Colossus | One stone giant, taller than the chapel. It walks through buildings, slams the ground and throws boulders. |
+| Colossus | One armored giant, taller than the chapel. Break its plates, cut off its arms so it can't throw, and hit the core behind its breastplate. Taking both greaves brings it down for a moment. |
 | The Elements | Free play with fire, water, earth and air instead of spells: ten moves per element. |
 | Your Room | Mixed reality. Your real room becomes breakable. See below. |
 
-Each battle mode has its own difficulty switch on its row of the menu (Easy, Normal, Hard, Brutal). It changes enemy health, how hard they hit and how fast they move, and it scales the score. **Powers** on the menu chooses whether battles are fought with spells or with the elements. In a battle your health bar sits low in your view.
+Each battle mode has its own difficulty switch on its row of the menu (Easy, Normal, Hard, Brutal, Nightmare). It changes enemy health, how hard they hit and how fast they move, and it scales the score. Nightmare adds attacks nobody else sees: strings of blows that each want their own answer, a third phase, and no healing. Finishing a long string leaves a boss winded, which is the time to hit it.
+
+**Perfect counters.** Everything thrown at you can be cut, broken, turned or caught. A ring closes on it as it arrives; counter it as the ring turns gold and time slows, whoever threw it reels (everything hurts them twice as much) and your damage is half again as high for six seconds. The same works on a fist or a blade about to land (cut or Repulse), and on shockwaves rolling along the ground, which you can also fly over.
+
+**Powers** on the menu chooses whether battles are fought with spells or with the elements. In a battle your health bar sits low in your view.
 
 ## Your Room (mixed reality)
 
@@ -124,7 +128,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 - Cleave splits pieces along the cut plane; mountains, trees and clouds are split with clipping planes instead of re-meshing.
 - The ground is a height field, so big blasts dig real craters. Its shape and its state (scorched, frozen, grass cover, soaked) are also kept in two small textures, which the grass, the flowers and the water read in their shaders (`terrain.ts`, `field.ts`): about 100,000 blades and thousands of flowers are placed on the GPU and follow every crater, burn and flood at no extra cost.
 - Everything that grows shares one "painterly" shader hook (`world.ts` `painterly`): brushwork from a noise texture, warm light against cool shade, a rim of sky light, and sun glowing through leaves. It stands in for the bloom and colour grading a desktop game would do as full-screen passes, which a headset can't afford.
-- `nature.ts` holds the wildfire (a grid of burning cells), the water table, the fountain and well, and the wind. `enemies.ts` `Shots` holds the counters (break, split, turn, catch).
+- `nature.ts` holds the wildfire (a grid of burning cells), the water table, the fountain and well, and the wind. `shots.ts` holds everything enemies throw, the counters to it (break, split, turn, catch), perfect timing and ground shockwaves.
 - Enemies are built from the same pieces, moved as kinematic bodies, so they shove rubble and walk through walls.
 - A physics time budget keeps the frame rate up on the headset: when too much is moving at once, the oldest rubble crumbles to dust.
 - In mixed reality the room's blocks are drawn as holes in the picture, so the camera view shows through them. A broken block leaves an unseen ghost where it stood, and wherever a ghost is in front of the real room (marked in the stencil buffer) the room is painted over with a drawn version. That is what makes a real table look cut in half. This mode has its own page address (`?room`) so that the ordinary VR page keeps its simpler renderer settings.
@@ -146,7 +150,10 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/spells.ts` | The ten spells |
 | `src/elements.ts` | The four elements: forty moves built from a dozen shapes (bolt, stream, wave, wall...) |
 | `src/abilities.ts` | The two loadouts (spells and elements) the ring can carry |
-| `src/enemies.ts` | Golems, the Colossus, the Rival, their projectiles |
+| `src/enemies.ts` | What every enemy shares (a body of pieces, armor plates, limbs, reeling) and the golems |
+| `src/shots.ts` | Projectiles, shockwaves, counters |
+| `src/boss.ts` | Phases and strings of moves, shared by the bosses |
+| `src/colossus.ts`, `src/rival.ts` | The Colossus and the other mage |
 | `src/game.ts` | Game modes, health, waves, scoring |
 | `src/ui.ts` | The in-world menu, banners and the damage vignette |
 | `src/hud.ts` | The power card that flashes up in the middle of the view, and the health bar |

@@ -19,6 +19,8 @@ export type HitKind = 'blast' | 'cut' | 'beam' | 'bolt' | 'impact';
 /** Something alive that is built out of pieces (a golem, the colossus...). */
 export interface PieceOwner {
   hit(piece: Piece, damage: number, kind: HitKind, at: THREE.Vector3, dir?: THREE.Vector3): void;
+  /** A Cleave went through these parts of it. */
+  cut(parts: Piece[], at: THREE.Vector3): void;
 }
 
 export interface Piece {
@@ -258,6 +260,7 @@ export class Physics {
   private tmpM = new THREE.Matrix4();
   private v = new THREE.Vector3();
   private v2 = new THREE.Vector3();
+  private qInv = new THREE.Quaternion();
   private ex = new THREE.Vector3();
   private ey = new THREE.Vector3();
   private ez = new THREE.Vector3();
@@ -971,7 +974,8 @@ export class Physics {
     const gone: Piece[] = [];
     const owners = new Map<PieceOwner, { p: Piece; d: number }>();
     for (const p of this.around(center.x, center.z, radius + 3)) {
-      const d = p.pos.distanceTo(center) - (p.owner ? p.radius * 0.6 : 0);
+      // an enemy is hit on the part the blast actually touches, so aiming at a weak point works
+      const d = p.owner ? this.gap(p, center) : p.pos.distanceTo(center);
       if (d > radius) continue;
       if (p.owner) {
         const best = owners.get(p.owner);
@@ -1005,18 +1009,25 @@ export class Physics {
     }
   }
 
+  /** Distance from a point to the surface of a piece (0 inside it). */
+  gap(p: Piece, at: THREE.Vector3) {
+    const v = this.v2.subVectors(at, p.pos).applyQuaternion(this.qInv.copy(p.quat).invert());
+    return Math.hypot(Math.max(0, Math.abs(v.x) - p.size.x / 2), Math.max(0, Math.abs(v.y) - p.size.y / 2), Math.max(0, Math.abs(v.z) - p.size.z / 2));
+  }
+
   /** Shove everything inside a cone in front of `origin`. Close pieces are knocked loose first. */
   push(origin: THREE.Vector3, dir: THREE.Vector3, range: number, coneDeg: number, strength: number, damage = 0) {
     const cosCone = Math.cos(THREE.MathUtils.degToRad(coneDeg));
     const v = this.v;
     const owners = new Map<PieceOwner, Piece>();
+    const first = (p: Piece) => { const o = owners.get(p.owner!); if (!o || this.gap(p, origin) < this.gap(o, origin)) owners.set(p.owner!, p); };
     for (const p of this.around(origin.x, origin.z, range + 3)) {
       v.subVectors(p.pos, origin);
       const d = v.length();
       if (d > range + p.radius || d < 0.01) continue;
       v.divideScalar(d);
       if (v.dot(dir) < cosCone) continue;
-      if (p.owner) { owners.set(p.owner, p); continue; }
+      if (p.owner) { first(p); continue; }
       if (p.kind === 'fixed') { if (d < range * 0.7) this.release(p); else continue; }
       const fall = 1 - (d / range) * 0.7;
       v.lerp(dir, 0.6).normalize();
@@ -1081,6 +1092,7 @@ export class Physics {
     const v = this.v, c = this.v2;
     let touched = 0, broken = 0;
     const owners = new Map<PieceOwner, Piece>();
+    const first = (p: Piece) => { const o = owners.get(p.owner!); if (!o || this.gap(p, origin) < this.gap(o, origin)) owners.set(p.owner!, p); };
     const hits: Piece[] = [];
     const half = length / 2;
     for (const p of this.around(origin.x + dir.x * half, origin.z + dir.z * half, half * Math.hypot(dir.x, dir.z) + radius + 3)) {
@@ -1090,7 +1102,7 @@ export class Physics {
       c.copy(dir).multiplyScalar(t).sub(v); // from the piece to the beam axis
       const reach = radius + p.radius * 0.6;
       if (c.lengthSq() > reach * reach) continue;
-      if (p.owner) { owners.set(p.owner, p); continue; }
+      if (p.owner) { first(p); continue; }
       hits.push(p);
     }
     for (const p of hits) {
@@ -1117,20 +1129,20 @@ export class Physics {
     const slide = wedge.slideDir();
     const level = Math.abs(n.y) >= 0.3;
     const cands: { p: Piece; d: number }[] = [];
-    const owners = new Map<PieceOwner, Piece>();
+    const owners = new Map<PieceOwner, Piece[]>();
     for (const p of this.around(wedge.origin.x, wedge.origin.z, range)) {
       const dist = p.pos.distanceTo(wedge.origin);
       if (dist > range) continue;
       if (Math.abs(plane.distanceToPoint(p.pos)) > this.reach(p, n) + (p.owner ? 0.1 : -0.01)) continue;
       if (!wedge.contains(p.pos, p.radius)) continue;
       if (p.locked) continue;
-      if (p.owner) { owners.set(p.owner, p); continue; }
+      if (p.owner) { const l = owners.get(p.owner); if (l) l.push(p); else owners.set(p.owner, [p]); continue; }
       cands.push({ p, d: dist });
     }
     // enemies first: the ones that die drop their parts, which are then cut like anything else
-    for (const [owner, p] of owners) {
-      owner.hit(p, 9999, 'cut', p.pos, n);
-      if (!p.gone && !p.owner) cands.push({ p, d: p.pos.distanceTo(wedge.origin) });
+    for (const [owner, parts] of owners) {
+      owner.cut(parts, parts[0].pos);
+      for (const p of parts) if (!p.gone && !p.owner) cands.push({ p, d: p.pos.distanceTo(wedge.origin) });
     }
     for (const p of this.loose) {
       // parts just dropped by a dead enemy

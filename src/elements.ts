@@ -742,7 +742,7 @@ export class Bending {
     // a hair-thin white line at full reach, so a long cut still reads at the horizon
     const white = new THREE.Color('#ffffff');
     for (let i = 1; i < 16; i++) this.fx.segs.timedLine(o.clone().addScaledVector(dirs[i - 1], n.range), o.clone().addScaledVector(dirs[i], n.range), n.range * 0.002 + 0.006, white, 0.3);
-    const res = n.range > 100 ? this.stage.cleave(wedge, n.range, n.budget) : this.physics.cutPlane(wedge, n.range, n.budget);
+    const res = n.range > 100 ? this.stage.cleave(wedge, n.range, n.budget) : (this.stage.counters?.split(wedge, n.range), this.physics.cutPlane(wedge, n.range, n.budget));
     res.cuts.slice(0, 40).forEach((at, i) => {
       this.fx.sparks(at, c, 5, 4);
       if (el === 'fire' && i < 8) { this.fx.fire(at, 0.7, 4); this.tongues(at, 1, 1.4, 0.5, 0.6); }

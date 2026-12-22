@@ -9,7 +9,7 @@ export const MODES: { id: Mode; name: string; blurb: string }[] = [
   { id: 'free', name: 'Free Play', blurb: 'The village is yours. Nothing fights back.' },
   { id: 'siege', name: 'Golem Siege', blurb: 'Waves of stone golems. How long can you last?' },
   { id: 'duel', name: 'Rival Duel', blurb: 'Three rounds against another mage.' },
-  { id: 'colossus', name: 'Colossus', blurb: 'One enemy. It is taller than the chapel.' },
+  { id: 'colossus', name: 'Colossus', blurb: 'Break its armor, take its arms, find the core.' },
 ];
 
 export interface GameHooks {
@@ -33,6 +33,8 @@ export const DIFFICULTY = [
   { name: 'Normal', color: '#ffe07a', hp: 1, damage: 1, pace: 1, score: 1 },
   { name: 'Hard', color: '#ff9a4a', hp: 1.45, damage: 1.45, pace: 1.15, score: 1.5 },
   { name: 'Brutal', color: '#ff4a4a', hp: 2, damage: 2.1, pace: 1.3, score: 2.2 },
+  // bosses show everything they have, and no wound closes until it is over
+  { name: 'Nightmare', color: '#c86aff', hp: 1.7, damage: 1.4, pace: 1.2, score: 4 },
 ];
 
 /** Rules: health, score, waves, rounds, winning and losing. */
@@ -62,6 +64,7 @@ export class Game {
       for (const k of Object.keys(this.difficulty)) if (Number.isInteger(saved[k]) && DIFFICULTY[saved[k]]) this.difficulty[k] = saved[k];
     } catch { /* keep the defaults */ }
     horde.onKill = (e) => this.killed(e);
+    horde.onPerfect = () => { if (this.playing) this.score += Math.round(100 * this.level.score); };
     horde.announce = (text, color) => hooks.banner(text, '', color, 2.2);
     stage.onHurt = (amount, from) => this.hurt(amount, from);
   }
@@ -71,6 +74,8 @@ export class Game {
   /** The difficulty of the fight going on now. */
   get level() { return DIFFICULTY[this.difficulty[this.mode] ?? 1]; }
 
+  get nightmare() { return this.playing && this.level.name === 'Nightmare'; }
+
   /** Steps a mode's difficulty to the next level (wrapping round) and remembers it. */
   cycleDifficulty(mode: Mode) {
     if (!(mode in this.difficulty)) return;
@@ -79,7 +84,8 @@ export class Game {
   }
 
   /** One line of status for the display under the health bar. */
-  get status(): string {
+  get status(): string { return this.horde.focus > 0 ? `${this.line}   ·   Focus: damage x1.5` : this.line; }
+  private get line(): string {
     if (this.mode === 'siege') return `Wave ${this.wave}   ·   ${this.score} points`;
     if (this.mode === 'duel') return `Round ${this.round} of 3`;
     if (this.mode === 'colossus') return `${Math.floor(this.clock / 60)}:${String(Math.floor(this.clock % 60)).padStart(2, '0')}`;
@@ -102,6 +108,8 @@ export class Game {
     this.mode = mode;
     this.horde.toughness = this.level.hp;
     this.horde.pace = this.level.pace;
+    this.horde.nightmare = this.nightmare;
+    this.horde.shots.perfects = 0;
     this.hp = MAX_HP;
     this.score = 0;
     this.wave = 0;
@@ -125,6 +133,7 @@ export class Game {
     this.horde.clear();
     this.mode = 'free';
     this.horde.toughness = this.horde.pace = 1;
+    this.horde.nightmare = false;
     this.state = 'idle';
     this.hp = MAX_HP;
     this.pain = 0;
@@ -204,7 +213,7 @@ export class Game {
   private nextRound() {
     this.round++;
     const [x, z] = this.spawnPoint(14, 22);
-    this.boss = this.horde.spawn('rival', x, z, 280 + 90 * this.round, 0.85 + this.round * 0.15);
+    this.boss = this.horde.spawn('rival', x, z, (280 + 90 * this.round) * (this.nightmare ? 1.6 : 1), 0.85 + this.round * 0.15);
     this.hooks.banner(`Round ${this.round}`, this.round === 3 ? 'The Rival is done holding back' : '', '#c060ff', 2);
     this.stage.fx.sfx.warn();
   }
@@ -214,7 +223,7 @@ export class Game {
     if (!this.playing) return;
     this.sinceHurt += dt;
     // wounds close slowly, and only in the thick of a fight: nothing comes back between rounds
-    if (this.state === 'fight' && this.sinceHurt > 6 && this.hp < MAX_HP) this.hp = Math.min(MAX_HP, this.hp + 2.5 * dt);
+    if (this.state === 'fight' && !this.nightmare && this.sinceHurt > 6 && this.hp < MAX_HP) this.hp = Math.min(MAX_HP, this.hp + 2.5 * dt);
 
     if (this.state === 'over') {
       this.timer -= realDt;
