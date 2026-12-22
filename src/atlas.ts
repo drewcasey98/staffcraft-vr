@@ -7,9 +7,9 @@ import * as THREE from 'three';
  */
 export const TILE = {
   stone: 0, cobble: 1, timber: 2, plaster: 3, planks: 4, beam: 5, roof: 6, thatch: 7, door: 8, window: 9,
-  hay: 10, golem: 11, ice: 12, crate: 13, brick: 14, cloth: 15, glow: 16, marble: 17, metal: 18, lava: 19, earth: 20,
+  hay: 10, golem: 11, ice: 12, crate: 13, brick: 14, cloth: 15, glow: 16, marble: 17, metal: 18, lava: 19, earth: 20, flowers: 21,
 } as const;
-const LAYERS = 21;
+const LAYERS = 22;
 const S = 256;
 /** How many metres of wall one tile covers before it repeats. */
 export const TILE_M = 1.8;
@@ -80,7 +80,16 @@ function grain(g: G, r: () => number, vertical: boolean, n: number, alpha: numbe
 }
 
 const PAINT: Record<number, (g: G, r: () => number) => void> = {
-  [TILE.stone]: (g, r) => { blocks(g, r, 4, 2, 36, 9, 50, 64, '#56524a'); speckle(g, r, 2600, 0.1, 0.14); },
+  [TILE.stone]: (g, r) => { blocks(g, r, 4, 2, 38, 20, 62, 78, '#8a7a64'); speckle(g, r, 2600, 0.1, 0.12); },
+  [TILE.flowers]: (g, r) => {
+    g.fillStyle = '#2f7a2c'; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 260; i++) { g.fillStyle = hsl(95 + r() * 40, 55, 22 + r() * 26); const w = 8 + r() * 16; wrap(r() * S, r() * S, w, w, (x, y) => { g.beginPath(); g.ellipse(x, y, w / 2, w / 4, r() * 3, 0, 7); g.fill(); }); }
+    const cols = ['#ff5a4a', '#ffd23a', '#ffffff', '#ff8ac8', '#b08aff', '#ff9a3a'];
+    for (let i = 0; i < 120; i++) {
+      const c = cols[Math.floor(r() * cols.length)], w = 9 + r() * 9;
+      wrap(r() * S, r() * S, w, w, (x, y) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, w / 2, 0, 7); g.fill(); g.fillStyle = 'rgba(255,230,120,0.9)'; g.beginPath(); g.arc(x, y, w / 6, 0, 7); g.fill(); });
+    }
+  },
   [TILE.cobble]: (g, r) => {
     g.fillStyle = '#3d3a34'; g.fillRect(0, 0, S, S);
     for (let i = 0; i < 70; i++) {
@@ -258,7 +267,15 @@ export function pieceMaterial(atlas: THREE.DataArrayTexture, solid = false): THR
       attribute vec3 aUvOff;
       varying vec3 vTileUv;
       varying float vGlow;
+      varying vec3 vBox;
+      varying vec3 vHalfSz;
+      varying vec3 vFaceN;
+      varying float vWy;
     ` + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vBox = position * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+      vHalfSz = 0.5 * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+      vFaceN = abs(normal);
+      vWy = (instanceMatrix * vec4(position, 1.0)).y;
       vec3 isz = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
       bool fit = aTile.y > 0.5;
       vec3 lp = fit ? position + 0.5 : position * isz / ${TILE_M.toFixed(2)} + aUvOff;
@@ -271,8 +288,18 @@ export function pieceMaterial(atlas: THREE.DataArrayTexture, solid = false): THR
       uniform sampler2DArray uAtlas;
       varying vec3 vTileUv;
       varying float vGlow;
+      varying vec3 vBox;
+      varying vec3 vHalfSz;
+      varying vec3 vFaceN;
+      varying float vWy;
     ` + shader.fragmentShader
-      .replace('#include <map_fragment>', 'vec4 texel = texture(uAtlas, vTileUv); diffuseColor *= texel;')
+      .replace('#include <map_fragment>', `vec4 texel = texture(uAtlas, vTileUv); diffuseColor *= texel;
+      // every block gets a dark seam and a worn, lighter edge, and walls darken toward the ground
+      vec3 toEdge = vHalfSz - abs(vBox) + vFaceN * 9.0;
+      float edge = min(toEdge.x, min(toEdge.y, toEdge.z));
+      float seam = smoothstep(0.0, 0.035, edge);
+      diffuseColor.rgb *= mix(0.58, 1.0, seam) * (1.0 + 0.1 * seam * (1.0 - smoothstep(0.04, 0.1, edge)));
+      diffuseColor.rgb *= mix(0.66, 1.0, smoothstep(-0.2, 1.3, vWy));`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += max(vGlow, 0.0) * diffuseColor.rgb * smoothstep(0.35, 0.8, texel.r) * 1.6;')
       // a negative glow marks a "window": nothing is drawn, so the camera feed of the real room shows there
       .replace('#include <dithering_fragment>', solid ? '#include <dithering_fragment>' : '#include <dithering_fragment>\n      if (vGlow < -0.5) gl_FragColor = vec4(0.0);');

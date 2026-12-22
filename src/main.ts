@@ -4,7 +4,8 @@ import { buildAtlas } from './atlas';
 import { Physics } from './pieces';
 import { buildVillage, ROADS, PLAZAS, SPAWN } from './village';
 import { Terrain } from './terrain';
-import { World } from './world';
+import { World, SUN_DIR } from './world';
+import { Meadow, Water } from './field';
 import { Fx } from './effects';
 import { Stage } from './stage';
 import { Spellbook, SPELLS, type Aim } from './spells';
@@ -72,10 +73,12 @@ async function start() {
   const physics = new Physics();
   await physics.init(scene, atlas);
   const village = buildVillage(physics);
-  const terrain = new Terrain(scene, ROADS, PLAZAS, village.keepouts, standalone ? 15000 : 20000);
+  const terrain = new Terrain(scene, ROADS, PLAZAS, village.keepouts);
   terrain.onChange = (heights, cells, size) => physics.setGround(heights, cells, size);
   terrain.pushToPhysics();
-  const world = new World(scene, village.keepouts, (x, z) => terrain.isPaved(x, z));
+  const world = new World(scene, village.keepouts, terrain);
+  const meadow = new Meadow(scene, terrain, standalone ? 11000 : 34000);
+  const water = new Water(scene, terrain, SUN_DIR);
   for (const t of world.trees) physics.addTree(t);
 
   const fx = new Fx(scene);
@@ -101,7 +104,7 @@ async function start() {
       world.sun.shadow.map?.dispose();
       world.sun.shadow.map = null;
     }
-    terrain.setGrassDensity(q.grass);
+    meadow.setDensity(q.grass);
     physics.maxTemp = q.rubble;
     physics.maxAwake = q.awake;
     physics.world.numSolverIterations = q.solver;
@@ -569,6 +572,8 @@ async function start() {
     if (!roomMode && !ui.open) fx.motes(stage.head, realDt);
     fx.update(dt > 0 ? dt : realDt * 0.2);
     terrain.update(elapsed);
+    meadow.update(stage.head, realDt);
+    water.setLight(world.daylight, world.skyColor);
     world.update(realDt);
     ui.update(realDt, game.pain, game.playing && game.hp < 30, elapsed);
     if (game.playing) hud.setHealth(game.hp / MAX_HP, String(Math.max(0, Math.ceil(game.hp))), `${game.status}   ·   ${game.level.name}`, bending.guard > 0);

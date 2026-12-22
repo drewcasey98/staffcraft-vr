@@ -28,7 +28,7 @@ export const SPAWN = new THREE.Vector3(0, 0, 40);
 
 interface BoxOpts { tint?: THREE.Color; density?: number; fit?: boolean; glow?: number; rot?: THREE.Quaternion; uv?: THREE.Vector3; kind?: 'fixed' | 'kinematic'; owner?: PieceOwner }
 interface Opening { at: number; w: number; r0: number; r1: number; fill?: 'door' | 'window' | 'none' }
-interface WallOpts { thick?: number; panel?: number; rowH?: number; tint?: THREE.Color; density?: number; openings?: Opening[]; shade?: number }
+interface WallOpts { thick?: number; panel?: number; rowH?: number; tint?: THREE.Color; density?: number; openings?: Opening[]; shade?: number; dress?: { shutter: THREE.Color; box?: boolean } }
 
 function rng(seed: number) {
   let a = seed >>> 0;
@@ -108,7 +108,22 @@ class Builder {
       const h = (op.r1 - op.r0 + 1) * rowH;
       const y = y0 + op.r0 * rowH + h / 2;
       if (op.fill === 'door') place(op.at - op.w / 2, op.at + op.w / 2, y, h, 0.12, TILE.door, { fit: true, tint: col('#ffffff'), density: 0.7 });
-      else place(op.at - op.w / 2, op.at + op.w / 2, y, h, 0.1, TILE.window, { fit: true, glow: 0.85, tint: col('#ffffff'), density: 0.6 });
+      else {
+        place(op.at - op.w / 2, op.at + op.w / 2, y, h, 0.1, TILE.window, { fit: true, glow: 0.85, tint: col('#ffffff'), density: 0.6 });
+        if (!o.dress) continue;
+        // shutters either side, and a box of flowers on the sill
+        const nx = -dz / L, nz = dx / L, out = thick / 2;
+        const along = (a: number, off: number) => [ax + (dx * a) / L + nx * off, az + (dz * a) / L + nz * off] as const;
+        for (const side of [-1, 1]) {
+          const [sx, sz] = along(op.at + side * (op.w / 2 + 0.19), out + 0.03);
+          this.box(sx, y, sz, 0.34, h * 0.96, 0.06, TILE.planks, { rot, tint: vary(o.dress.shutter, 0.06), density: 0.4, fit: true });
+        }
+        if (o.dress.box) {
+          const [bx2, bz2] = along(op.at, out + 0.13), y1 = y - h / 2;
+          this.box(bx2, y1 - 0.07, bz2, op.w + 0.16, 0.2, 0.26, TILE.crate, { rot, density: 0.4, fit: true });
+          this.box(bx2, y1 + 0.1, bz2, op.w + 0.06, 0.16, 0.22, TILE.flowers, { rot, density: 0.2, uv: new THREE.Vector3(op.at * 0.7, y1, 0) });
+        }
+      }
     }
   }
 
@@ -180,7 +195,7 @@ class Builder {
 interface HouseOpts {
   w: number; d: number; rows: number; wall: number; wallTint: THREE.Color;
   upper?: { rows: number; wall: number; tint: THREE.Color };
-  roof: number; roofTint: THREE.Color; pitch?: number; post?: number; doorW?: number; chimney?: boolean; noFrontWindows?: boolean; noDoor?: boolean;
+  roof: number; roofTint: THREE.Color; pitch?: number; post?: number; doorW?: number; chimney?: boolean; noFrontWindows?: boolean; noDoor?: boolean; trim?: THREE.Color; awning?: THREE.Color; plain?: boolean;
 }
 
 /** A house with its door on the +z side (before rotation) and the roof ridge along x. Returns the builder for extras. */
@@ -197,13 +212,21 @@ function house(ph: Physics, keepouts: Keepout[], x: number, z: number, yaw: numb
     if (!door) front.push({ at: frontL / 2, w: 1, r0: winRow, r1: winRow, fill: 'window' });
     const back: Opening[] = frontL > 5 ? [{ at: frontL * 0.28, w: 1, r0: winRow, r1: winRow, fill: 'window' }, { at: frontL * 0.72, w: 1, r0: winRow, r1: winRow, fill: 'window' }] : [{ at: frontL / 2, w: 1, r0: winRow, r1: winRow, fill: 'window' }];
     const side: Opening[] = [{ at: sideL / 2, w: 1, r0: winRow, r1: winRow, fill: 'window' }];
-    b.wall(-hw + c, hd, hw - c, hd, y0, rows, tile, { tint, openings: front });
-    b.wall(hw - c, -hd, -hw + c, -hd, y0, rows, tile, { tint, openings: back });
-    b.wall(-hw, -hd + c, -hw, hd - c, y0, rows, tile, { tint, openings: side });
-    b.wall(hw, hd - c, hw, -hd + c, y0, rows, tile, { tint, openings: side });
+    const shutter = o.trim ?? col('#4c6f9c');
+    const dress = o.plain ? undefined : { shutter, box: true }, bare = o.plain ? undefined : { shutter };
+    b.wall(-hw + c, hd, hw - c, hd, y0, rows, tile, { tint, openings: front, dress });
+    b.wall(hw - c, -hd, -hw + c, -hd, y0, rows, tile, { tint, openings: back, dress: bare });
+    b.wall(-hw, -hd + c, -hw, hd - c, y0, rows, tile, { tint, openings: side, dress });
+    b.wall(hw, hd - c, hw, -hd + c, y0, rows, tile, { tint, openings: side, dress });
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * hw, y0 + (rows * ROW) / 2, sz * hd, 0.36, rows * ROW, 0.36, o.post ?? TILE.beam, { density: 0.8 });
   };
   storey(0, o.rows, o.wall, o.wallTint, !o.noDoor);
+  if (o.awning && !o.noDoor) {
+    // a striped awning over the door
+    const w = (o.doorW ?? 1.2) + 1.1;
+    b.box(0, 2.02, hd + 0.52, w, 0.06, 1.0, TILE.cloth, { rot: new THREE.Quaternion().setFromAxisAngle(X_AXIS, 0.36), tint: o.awning, density: 0.2 });
+    for (const sx of [-1, 1]) b.box(sx * (w / 2 - 0.05), 1.02, hd + 0.94, 0.07, 2.04, 0.07, TILE.beam, { density: 0.5 });
+  }
   let top = o.rows * ROW;
   if (o.upper) {
     // floor boards across the whole building, then a second storey on top of them
@@ -364,20 +387,20 @@ export function buildVillage(ph: Physics): Village {
   const landmarks: Village['landmarks'] = [];
   const H = Math.PI / 2;
 
-  const cream = col('#fff6e2'), white = col('#ffffff'), rose = col('#ffe6d8'), sage = col('#eef2dc'), ochre = col('#ffe9b8');
-  const red = col('#b8452e'), rust = col('#a85a32'), blue = col('#4c6f9c'), green = col('#5f8a4a'), slate = col('#6f7684'), plum = col('#8a4a6a'), straw = col('#fff0c0');
+  const cream = col('#fff3d6'), white = col('#ffffff'), rose = col('#ffc2b4'), sage = col('#cfeac0'), ochre = col('#ffd98a'), sky = col('#c4def6'), apricot = col('#ffc890');
+  const red = col('#c8432a'), rust = col('#b85c2c'), blue = col('#3f6fae'), green = col('#4f9050'), slate = col('#6f7684'), plum = col('#93486f'), straw = col('#fff0c0'), teal = col('#2f8f8a'), navy = col('#35508a'), wine = col('#a63a3a'), forest = col('#3f7a48');
 
   // ---- cottages
   const cottages: [number, number, number, Partial<HouseOpts>][] = [
-    [13, -8.5, -H, { w: 6.4, d: 5, wall: TILE.timber, wallTint: cream, roofTint: red, chimney: true }],
-    [15.5, 9.5, -H, { w: 5.6, d: 4.6, wall: TILE.plaster, wallTint: rose, roofTint: blue }],
-    [-13.5, 10.5, H, { w: 6, d: 4.8, wall: TILE.timber, wallTint: sage, roofTint: green, chimney: true }],
-    [-9.5, 21.5, H, { w: 5.4, d: 4.6, wall: TILE.stone, wallTint: white, roof: TILE.thatch, roofTint: straw, post: TILE.stone }],
-    [9.5, 20, -H, { w: 6, d: 4.8, wall: TILE.timber, wallTint: ochre, roofTint: rust, chimney: true }],
-    [-25, -13, 0.45, { w: 5.6, d: 4.6, wall: TILE.plaster, wallTint: cream, roof: TILE.thatch, roofTint: straw }],
-    [21.5, -15, -0.5 - H, { w: 6, d: 4.8, wall: TILE.brick, wallTint: white, roofTint: slate, chimney: true, post: TILE.stone }],
-    [9, -17.5, -H, { w: 5.4, d: 4.4, wall: TILE.timber, wallTint: rose, roofTint: plum }],
-    [-10.5, -14.5, H + 0.5, { w: 5.6, d: 4.6, wall: TILE.stone, wallTint: white, roofTint: red, post: TILE.stone, chimney: true }],
+    [13, -8.5, -H, { w: 6.4, d: 5, wall: TILE.timber, wallTint: cream, roofTint: red, chimney: true, trim: teal, awning: col('#e8563a') }],
+    [15.5, 9.5, -H, { w: 5.6, d: 4.6, wall: TILE.plaster, wallTint: rose, roofTint: blue, trim: navy }],
+    [-13.5, 10.5, H, { w: 6, d: 4.8, wall: TILE.timber, wallTint: sage, roofTint: green, chimney: true, trim: wine, awning: col('#f0c040') }],
+    [-9.5, 21.5, H, { w: 5.4, d: 4.6, wall: TILE.stone, wallTint: white, roof: TILE.thatch, roofTint: straw, post: TILE.stone, trim: forest }],
+    [9.5, 20, -H, { w: 6, d: 4.8, wall: TILE.timber, wallTint: ochre, roofTint: rust, chimney: true, trim: navy, awning: col('#4a8fd8') }],
+    [-25, -13, 0.45, { w: 5.6, d: 4.6, wall: TILE.plaster, wallTint: sky, roof: TILE.thatch, roofTint: straw, trim: wine }],
+    [21.5, -15, -0.5 - H, { w: 6, d: 4.8, wall: TILE.brick, wallTint: white, roofTint: slate, chimney: true, post: TILE.stone, trim: forest }],
+    [9, -17.5, -H, { w: 5.4, d: 4.4, wall: TILE.timber, wallTint: apricot, roofTint: plum, trim: teal }],
+    [-10.5, -14.5, H + 0.5, { w: 5.6, d: 4.6, wall: TILE.stone, wallTint: white, roofTint: red, post: TILE.stone, chimney: true, trim: navy, awning: col('#58b070') }],
   ];
   for (const [x, z, yaw, o] of cottages) {
     house(ph, keepouts, x, z, yaw, { w: 6, d: 5, rows: 3, wall: TILE.timber, wallTint: cream, roof: TILE.roof, roofTint: red, ...o });
@@ -494,7 +517,7 @@ export function buildVillage(ph: Physics): Village {
   // ---- the town gate and the south wall
   {
     const b = new Builder(ph, 0, 31, 0, keepouts);
-    const wallStone = col('#e9e2d4');
+    const wallStone = col('#fff4e0');
     for (const s of [-1, 1]) {
       b.pillar(s * 3.6, 0, 0, 5, 2.4, 2.4, TILE.stone, wallStone);
       b.clear(2.4, s * 3.6, 0);

@@ -1,0 +1,261 @@
+import * as THREE from 'three';
+import { GRID, SIZE, type Terrain } from './terrain';
+
+/**
+ * What grows on the land and what lies in its hollows: the meadow (grass and
+ * wild flowers) and the water. Both read the terrain's height and ground-state
+ * textures in their shaders, so they follow every crater, fire and frost
+ * without any per-blade bookkeeping.
+ *
+ * The meadow is one carpet of tufts that wraps around the player: a tuft that
+ * falls behind reappears ahead, so the grass is thick wherever you stand and
+ * costs the same wherever you go.
+ */
+
+const TILE = 46; // metres: the carpet's side. Tufts shrink to nothing before its edge.
+const N1 = GRID + 1;
+const CELL = SIZE / GRID;
+
+/** GLSL shared by the grass and the flowers: where a tuft stands and what the ground there is like. */
+const PLACE = /* glsl */ `
+  vec2 cell = aBase.xy;
+  vec2 w = cell + floor((uHead - cell) / ${TILE.toFixed(1)} + 0.5) * ${TILE.toFixed(1)};
+  float inside = step(abs(w.x), ${(SIZE / 2 - 0.6).toFixed(1)}) * step(abs(w.y), ${(SIZE / 2 - 0.6).toFixed(1)});
+  float gh = texture2D(uHeight, ((w + ${(SIZE / 2).toFixed(1)}) / ${CELL.toFixed(4)} + 0.5) / ${N1.toFixed(1)}).r * inside;
+  vec4 st = mix(vec4(0.0, 0.0, 1.0, 0.0), texture2D(uState, w / ${SIZE.toFixed(1)} + 0.5), inside);
+  float dist = length(w - uHead);
+  float fade = 1.0 - smoothstep(${(TILE * 0.33).toFixed(1)}, ${(TILE * 0.47).toFixed(1)}, dist);
+  float cover = smoothstep(0.3, 0.62, st.b + (aBase.w - 0.5) * 0.3) * step(uWater + 0.06, gh);
+  float ca = cos(aBase.w * 6.283), sa = sin(aBase.w * 6.283);
+  vec3 lp = vec3(position.x * ca - position.z * sa, position.y, position.x * sa + position.z * ca);
+  // wind, and the shockwaves of spells flattening the grass as they pass
+  float gust = sin(uTime * 1.6 + w.x * 0.35 + w.y * 0.27) + 0.45 * sin(uTime * 3.3 + w.y * 1.1 - w.x * 0.6);
+  vec2 bend = vec2(gust * 0.05, gust * 0.03) * (1.0 + uWind.z) + uWind.xy;
+  for (int i = 0; i < 4; i++) {
+    vec2 d = w - uRipples[i].xy;
+    float dl = length(d) + 0.001;
+    float front = (uTime - uRipples[i].z) * 30.0;
+    float k = exp(-pow((dl - front) / 2.5, 2.0)) * uRipples[i].w * clamp(1.5 - front / 60.0, 0.0, 1.0);
+    bend += d / dl * k * 0.33;
+  }
+  float bl = length(bend);
+  if (bl > 0.34) bend *= 0.34 / bl;
+`;
+
+function fieldMaterial(key: string, terrain: Terrain, uHead: { value: THREE.Vector2 }, uWind: { value: THREE.Vector3 }, body: string, colour: string): THREE.MeshLambertMaterial {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  mat.customProgramCacheKey = () => key; // two materials with the same hook would otherwise share one program
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, {
+      uHeight: { value: terrain.heightTex }, uState: { value: terrain.stateTex }, uDetail: { value: terrain.detailTex },
+      uTime: terrain.uTime, uWater: terrain.uWater, uRipples: { value: terrain.ripples }, uHead, uWind,
+    });
+    shader.vertexShader = /* glsl */ `
+      attribute vec4 aBase; // x, z inside the carpet, size, a random number
+      uniform sampler2D uHeight; uniform sampler2D uState; uniform sampler2D uDetail;
+      uniform float uTime; uniform float uWater; uniform vec4 uRipples[4]; uniform vec2 uHead; uniform vec3 uWind;
+    ` + shader.vertexShader
+      // lit like the ground it stands on, so a meadow reads as one soft surface
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
+      .replace('#include <begin_vertex>', `${PLACE}${body}${colour}`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
+  };
+  return mat;
+}
+
+export class Meadow {
+  /** x, z: a steady push on every blade (a gale). z: how much harder the wind gusts. */
+  readonly wind = new THREE.Vector3();
+  private uHead = { value: new THREE.Vector2() };
+  private uWind = { value: this.wind };
+  private grass: THREE.Mesh;
+  private flowers: THREE.Mesh;
+  private grassGeo: THREE.InstancedBufferGeometry;
+  private flowerGeo: THREE.InstancedBufferGeometry;
+  private tufts: number;
+  private blooms: number;
+
+  constructor(scene: THREE.Scene, terrain: Terrain, tufts: number) {
+    this.tufts = tufts;
+    this.blooms = Math.round(tufts * 0.16);
+
+    // --- a tuft: seven blades leaning their own ways
+    const pos: number[] = [], col: number[] = [], idx: number[] = [];
+    const base = new THREE.Color('#12421a'), mid = new THREE.Color('#34862a'), tip = new THREE.Color('#93cc42');
+    for (let b = 0; b < 10; b++) {
+      const a = Math.random() * 6.28, r = b === 0 ? 0 : 0.08 + Math.random() * 0.3;
+      const ox = Math.cos(a) * r, oz = Math.sin(a) * r;
+      const face = Math.random() * 6.28, wx = Math.cos(face), wz = Math.sin(face);
+      const lean = 0.04 + Math.random() * 0.14, la = Math.random() * 6.28, lx = Math.cos(la) * lean, lz = Math.sin(la) * lean;
+      const h = 0.2 + Math.random() * 0.22, wd = 0.013 + Math.random() * 0.011;
+      const v = pos.length / 3, shade = 0.85 + Math.random() * 0.3;
+      const rows: [number, number, THREE.Color][] = [[0, wd, base], [0.5, wd * 0.75, mid], [1, 0, tip]];
+      for (const [t, half, c] of rows) {
+        const cx = ox + lx * t * t, cz = oz + lz * t * t, y = h * t;
+        if (half > 0) { pos.push(cx - wx * half, y, cz - wz * half, cx + wx * half, y, cz + wz * half); col.push(c.r * shade, c.g * shade, c.b * shade, c.r * shade, c.g * shade, c.b * shade); }
+        else { pos.push(cx, y, cz); col.push(c.r * shade, c.g * shade, c.b * shade); }
+      }
+      idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2, v + 2, v + 3, v + 4);
+    }
+    this.grassGeo = this.carpet(pos, col, idx, tufts, 0.75, 0.75);
+    const grassMat = fieldMaterial('grass', terrain, this.uHead, this.uWind, /* glsl */ `
+      float patch_ = texture2D(uDetail, w * 0.021).g;
+      float size = aBase.z * fade * cover * (0.75 + patch_ * 0.6) * (1.0 - st.r * 0.8);
+      vec3 transformed = vec3(w.x, gh, w.y) + lp * vec3(size, size * (0.8 + aBase.w * 0.5), size);
+      transformed.xz += bend * position.y * 3.0 * size;
+      transformed.y -= bl * position.y * 1.1 * size;
+    `, /* glsl */ `
+      float up = position.y / 0.4;
+      // meadows run from fresh yellow-green to deep green in drifts; frost whitens the tips, fire blackens
+      vColor.rgb *= mix(vec3(0.7, 0.95, 0.75), vec3(1.18, 1.05, 0.6), patch_);
+      vColor.rgb = mix(vColor.rgb, vec3(0.9, 0.97, 1.0), st.g * (0.35 + 0.65 * up));
+      vColor.rgb = mix(vColor.rgb, vec3(0.03, 0.025, 0.02), min(1.0, st.r * 1.6));
+    `);
+    this.grass = new THREE.Mesh(this.grassGeo, grassMat);
+
+    // --- a wild flower: a stalk and a head of six petals
+    const fp: number[] = [], fc: number[] = [], fi: number[] = [];
+    const stalk = new THREE.Color('#3c8a2c');
+    fp.push(-0.008, 0, 0, 0.008, 0, 0, 0, 0.5, 0);
+    for (let i = 0; i < 3; i++) fc.push(stalk.r, stalk.g, stalk.b);
+    fi.push(0, 1, 2);
+    const tilt = new THREE.Matrix4().makeRotationX(0.55);
+    const c0 = fp.length / 3;
+    const centre = new THREE.Vector3(0, 0.01, 0).applyMatrix4(tilt);
+    fp.push(centre.x, centre.y + 0.5, centre.z); fc.push(-1, -1, -1); // negative marks the eye of the flower
+    const P = 10;
+    for (let i = 0; i < P; i++) {
+      const a = (i / P) * 6.283, rad = i % 2 ? 0.062 : 0.05;
+      const p = new THREE.Vector3(Math.cos(a) * rad, i % 2 ? 0.004 : 0, Math.sin(a) * rad).applyMatrix4(tilt);
+      fp.push(p.x, p.y + 0.5, p.z); fc.push(1, 1, 1);
+    }
+    for (let i = 0; i < P; i++) fi.push(c0, c0 + 1 + i, c0 + 1 + ((i + 1) % P));
+    this.flowerGeo = this.carpet(fp, fc, fi, this.blooms, 0.62, 0.42);
+    const flowerMat = fieldMaterial('flowers', terrain, this.uHead, this.uWind, /* glsl */ `
+      // flowers gather in drifts of one kind
+      float drift = texture2D(uDetail, w * 0.043 + 0.37).g;
+      float kind = floor(fract(drift * 6.0 + step(0.75, aBase.w) * 0.41) * 5.0);
+      float show = smoothstep(0.42, 0.56, texture2D(uDetail, w * 0.017 + 0.11).g + (aBase.w - 0.5) * 0.25);
+      float size = aBase.z * fade * cover * show * step(st.r, 0.25) * (1.0 - st.g * 0.7);
+      vec3 transformed = vec3(w.x, gh, w.y) + lp * size;
+      transformed.xz += bend * position.y * 2.2 * size;
+    `, /* glsl */ `
+      vec3 petal = kind < 0.5 ? vec3(1.0, 0.98, 0.94) : kind < 1.5 ? vec3(1.0, 0.76, 0.1) : kind < 2.5 ? vec3(0.92, 0.12, 0.1) : kind < 3.5 ? vec3(0.52, 0.36, 1.0) : vec3(1.0, 0.45, 0.72);
+      vec3 eye = kind < 0.5 ? vec3(1.0, 0.78, 0.1) : kind < 2.5 && kind > 1.5 ? vec3(0.08, 0.05, 0.05) : vec3(1.0, 0.9, 0.4);
+      vColor.rgb = color.r < 0.0 ? eye : (color.g > 0.99 ? petal * 1.12 : color.rgb);
+    `);
+    this.flowers = new THREE.Mesh(this.flowerGeo, flowerMat);
+
+    for (const m of [this.grass, this.flowers]) {
+      m.frustumCulled = false;
+      m.receiveShadow = true;
+      m.matrixAutoUpdate = false;
+      scene.add(m);
+    }
+  }
+
+  private carpet(pos: number[], col: number[], idx: number[], count: number, minSize: number, sizeRange: number) {
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    g.setIndex(idx);
+    const b = new Float32Array(count * 4);
+    for (let i = 0; i < count; i++) b.set([Math.random() * TILE, Math.random() * TILE, minSize + Math.random() * sizeRange, Math.random()], i * 4);
+    g.setAttribute('aBase', new THREE.InstancedBufferAttribute(b, 4));
+    g.instanceCount = count;
+    return g;
+  }
+
+  /** Thin the meadow out (used when the frame rate needs help). */
+  setDensity(fraction: number) {
+    this.grassGeo.instanceCount = Math.floor(this.tufts * fraction);
+    this.flowerGeo.instanceCount = Math.floor(this.blooms * Math.min(1, fraction * 1.2));
+  }
+
+  set visible(v: boolean) { this.grass.visible = this.flowers.visible = v; }
+
+  update(head: THREE.Vector3, dt: number) {
+    this.uHead.value.set(head.x, head.z);
+    // a gale dies away on its own
+    const k = Math.exp(-dt * 1.5);
+    this.wind.x *= k; this.wind.y *= k; this.wind.z *= k;
+  }
+}
+
+/**
+ * The water table: one sheet at water level. It only shows where the land is
+ * lower, which is the river, the lake, and any hole dug deep enough. Raise the
+ * level and the valley floods.
+ */
+export class Water {
+  readonly mesh: THREE.Mesh;
+  private mat: THREE.ShaderMaterial;
+
+  constructor(scene: THREE.Scene, private terrain: Terrain, sunDir: THREE.Vector3) {
+    this.mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, fog: true,
+      uniforms: {
+        ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+        uHeight: { value: terrain.heightTex }, uState: { value: terrain.stateTex }, uDetail: { value: terrain.detailTex },
+        uTime: terrain.uTime, uLevel: terrain.uWater, uSun: { value: sunDir },
+        uSky: { value: new THREE.Color('#9cc8f2') }, uLight: { value: 1 },
+      },
+      vertexShader: /* glsl */ `
+        #include <fog_pars_vertex>
+        uniform float uLevel;
+        varying vec3 vWorld;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position.x, uLevel, position.z, 1.0);
+          vWorld = wp.xyz;
+          vec4 mvPosition = viewMatrix * wp;
+          gl_Position = projectionMatrix * mvPosition;
+          #include <fog_vertex>
+        }`,
+      fragmentShader: /* glsl */ `
+        #include <fog_pars_fragment>
+        uniform sampler2D uHeight; uniform sampler2D uState; uniform sampler2D uDetail;
+        uniform float uTime; uniform float uLevel; uniform vec3 uSun; uniform vec3 uSky; uniform float uLight;
+        varying vec3 vWorld;
+        void main() {
+          vec2 xz = vWorld.xz;
+          float h = texture2D(uHeight, ((xz + ${(SIZE / 2).toFixed(1)}) / ${CELL.toFixed(4)} + 0.5) / ${N1.toFixed(1)}).r;
+          float depth = uLevel - h;
+          if (depth < -0.02) discard;
+          vec2 flow = vec2(0.012, 0.03) * uTime;
+          float n1 = texture2D(uDetail, xz * 0.09 + flow).g;
+          float n2 = texture2D(uDetail, xz * 0.21 - flow * 1.7 + 0.5).g;
+          float fine = texture2D(uDetail, xz * 0.6 + flow * 3.0).r;
+          float wave = n1 + n2 - 1.0;
+          vec3 V = normalize(cameraPosition - vWorld);
+          vec3 N = normalize(vec3(wave * 0.5 + (fine - 0.5) * 0.25, 1.0, (n1 - n2) * 0.5));
+          vec3 col = mix(vec3(0.1, 0.66, 0.68), vec3(0.03, 0.27, 0.52), smoothstep(0.05, 1.5, depth));
+          float fres = pow(1.0 - max(dot(V, N), 0.0), 3.0);
+          col = mix(col, uSky, fres * 0.75);
+          col += vec3(1.0, 0.93, 0.78) * pow(max(dot(N, normalize(uSun + V)), 0.0), 140.0) * 1.6;
+          // foam where the water thins out against the bank, in slow bands
+          float lap = sin(depth * 16.0 - uTime * 1.3 + n1 * 5.0);
+          float foam = smoothstep(0.2, 0.02, depth + wave * 0.1) + smoothstep(0.55, 0.95, lap) * smoothstep(0.75, 0.2, depth) * 0.55;
+          col = mix(col, vec3(1.0), clamp(foam, 0.0, 1.0) * 0.9);
+          float ice = smoothstep(0.25, 0.6, texture2D(uState, xz / ${SIZE.toFixed(1)} + 0.5).g);
+          col = mix(col, vec3(0.78, 0.9, 1.0) * (0.78 + 0.3 * n2 + 0.15 * fine), ice);
+          float alpha = mix(mix(0.62, 0.95, smoothstep(0.0, 1.3, depth)), 0.97, max(ice, clamp(foam, 0.0, 1.0)));
+          alpha *= smoothstep(-0.02, 0.03, depth);
+          gl_FragColor = vec4(col * uLight, alpha);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+          #include <fog_fragment>
+        }`,
+    });
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(SIZE - 1.5, SIZE - 1.5).rotateX(-Math.PI / 2), this.mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 2;
+    scene.add(this.mesh);
+  }
+
+  /** Match the water to the daylight (storms and eclipses darken it). */
+  setLight(k: number, sky: THREE.Color) {
+    this.mat.uniforms.uLight.value = k;
+    this.mat.uniforms.uSky.value.copy(sky);
+  }
+}
