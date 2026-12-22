@@ -7,10 +7,11 @@ import { AREAS, MISSIONS, Story } from './story';
 import type { Sky } from './weather';
 import type { Building } from './build';
 import { Works } from './works';
+import { MEDALS, Trials } from './trials';
 import type { BossKind, SquadKind, Enemy, Horde } from './enemies';
 import { PLAY_RADIUS } from './terrain';
 
-export type Mode = 'free' | 'siege' | 'defend' | 'duel' | 'colossus' | 'haunt' | 'story';
+export type Mode = 'free' | 'siege' | 'defend' | 'duel' | 'colossus' | 'haunt' | 'story' | 'trial';
 
 export const MODES: { id: Mode; name: string; blurb: string }[] = [
   { id: 'story', name: 'Story', blurb: '' },
@@ -19,6 +20,7 @@ export const MODES: { id: Mode; name: string; blurb: string }[] = [
   { id: 'defend', name: 'Save the Village', blurb: 'Eight waves come for the town. What still stands is your score.' },
   { id: 'duel', name: 'Rival Duel', blurb: '' },
   { id: 'colossus', name: 'Boss Fight', blurb: '' },
+  { id: 'trial', name: 'Trials', blurb: '' },
 ];
 
 /** The bosses: where each one appears, where you stand, and what to know about it. */
@@ -47,6 +49,8 @@ export interface GameHooks {
   place(x: number, z: number, yaw: number): void;
   /** The round is over and the player is back in free play: show the menu. */
   finished(): void;
+  /** The dragon is wanted here and now. */
+  dragon(): void;
   /** Something fell. */
   fell(kind: string): void;
   /** Between waves, with something in the purse: time to build. */
@@ -119,6 +123,7 @@ export class Game {
   private clock = 0;
   private addTimer = 0;
   readonly story: Story;
+  readonly trials: Trials;
   /** What the town has built with its points. */
   readonly works: Works;
   /** How far into the story the player has come, and how well each mission went (1 to 3 stars). */
@@ -134,6 +139,7 @@ export class Game {
 
   constructor(private stage: Stage, private horde: Horde, private hooks: GameHooks, private folk: Villagers, buildings: Building[]) {
     this.works = new Works(stage, horde, folk);
+    this.trials = new Trials(stage, horde);
     this.story = new Story(stage, horde, buildings, (...a) => hooks.banner(...a));
     try { const s = JSON.parse(localStorage.getItem('staffcraft.story') ?? 'null'); if (s && Number.isInteger(s.open) && s.open >= 0 && s.open < MISSIONS.length && Array.isArray(s.stars)) { this.saga = s; this.story.index = s.open; } } catch { /* from the beginning */ }
     stage.onStrike = (at, r) => { folk.strike(at, r); this.works.strike(at, r); };
@@ -225,7 +231,7 @@ export class Game {
   /** The town's health: what stands of it above the least it can live with, less the people it has lost. */
   get townHp() { return Math.max(0, Math.round(TOWN_HP * (this.folk.town - LEAST) / (1 - LEAST)) - LIFE * (this.folk.count - this.folk.left)); }
   /** Seconds the player can fly for, or null where nothing fights back. */
-  get flight() { return !this.playing || (this.mode === 'story' && this.story.mission.goal.do === 'gather') ? null : (this.boss?.kind === 'dragon' || (this.mode === 'colossus' && this.foe.id === 'dragon') ? FLIGHT_DRAGON : FLIGHT) * (1 + 0.4 * this.stage.boons.n('lift')); }
+  get flight() { return !this.playing || this.mode === 'trial' || (this.mode === 'story' && this.story.mission.goal.do === 'gather') ? null : (this.boss?.kind === 'dragon' || (this.mode === 'colossus' && this.foe.id === 'dragon') ? FLIGHT_DRAGON : FLIGHT) * (1 + 0.4 * this.stage.boons.n('lift')); }
   get maxHp() { return MAX_HP + 25 * this.stage.boons.n('heart'); }
   /** The difficulty of the fight going on now. */
   get level() { return DIFFICULTY[this.difficulty[this.mode] ?? 1]; }
@@ -233,12 +239,13 @@ export class Game {
   get nightmare() { return this.playing && this.level.name === 'Nightmare'; }
 
   /** The piece of music that fits what is going on. */
-  get tune() { return !this.playing || this.state === 'over' ? 'valley' : this.boss && BOSSES.some((b) => b.id === this.boss!.kind) ? this.boss.kind : this.mode === 'colossus' ? this.foe.id : this.mode === 'duel' ? this.rival.id : this.mode === 'story' ? (this.story.mission.goal.do === 'duel' ? this.story.mission.goal.who : this.story.mission.goal.do === 'boss' ? this.story.mission.goal.who : this.story.mission.goal.do === 'protect' ? 'defend' : 'siege') : this.mode; }
+  get tune() { return !this.playing || this.state === 'over' ? 'valley' : this.mode === 'trial' ? (this.trials.trial.dragon ? 'dragon' : this.trials.trial.rings ? 'duel' : 'siege') : this.boss && BOSSES.some((b) => b.id === this.boss!.kind) ? this.boss.kind : this.mode === 'colossus' ? this.foe.id : this.mode === 'duel' ? this.rival.id : this.mode === 'story' ? (this.story.mission.goal.do === 'duel' ? this.story.mission.goal.who : this.story.mission.goal.do === 'boss' ? this.story.mission.goal.who : this.story.mission.goal.do === 'protect' ? 'defend' : 'siege') : this.mode; }
 
   /** How much of the band should be playing, 0 to 1. */
   get heat() {
     if (!this.playing) return 0;
     if (this.state !== 'fight') return 0.3;
+    if (this.mode === 'trial') return 0.45 + 0.4 * (this.trials.trial.rings ? this.trials.part : 1 - this.trials.part);
     const danger = this.hp < 40 ? 0.15 : 0, boss = this.boss ? 1 - this.boss.hp / this.boss.maxHp : 0;
     if (this.mode === 'duel') return 0.5 + this.round * 0.1 + boss * 0.2 + danger;
     if (this.boss) return 0.6 + boss * 0.4 + danger;
@@ -259,6 +266,7 @@ export class Game {
     if (this.mode === 'defend') return `Wave ${this.wave} of ${NIGHTS}   ·   ${this.score} points   ·   People ${this.folk.left}/${this.folk.count}`;
     if (this.master) return this.rival.name;
     if (this.mode === 'story') return this.story.status;
+    if (this.mode === 'trial') return this.trials.status;
     if (this.mode === 'duel') return `Round ${this.round} of 3`;
     if (this.mode === 'colossus') return `${Math.floor(this.clock / 60)}:${String(Math.floor(this.clock % 60)).padStart(2, '0')}`;
     return '';
@@ -267,6 +275,7 @@ export class Game {
   /** One line for the wrist display. */
   get hud(): string {
     if (this.mode === 'free') return '';
+    if (this.mode === 'trial') return `${this.trials.clock} s   ${this.trials.status}`;
     const hp = `♥ ${Math.max(0, Math.ceil(this.hp))}`;
     if (this.mode === 'siege' || this.mode === 'haunt') return `${hp}   Wave ${this.wave}   ${this.score}`;
     if (this.mode === 'defend') return `${hp}   Town ${this.townHp}   ${this.folk.left} people`;
@@ -298,12 +307,14 @@ export class Game {
     this.timer = 2.4;
     const fx = this.stage.fx;
     this.folk.stop();
+    this.trials.stop();
     this.works.stand(mode === 'free' || mode === 'defend' || mode === 'siege');
     this.works.brace(mode === 'defend');
     if (mode !== 'story') { this.hooks.sky(null); this.stage.physics.guarded = -1; }
     if (mode === 'free') { this.hooks.place(0, 40, 0); return; }
     fx.sfx.fanfare(true);
     if (mode === 'story') this.openMission();
+    if (mode === 'trial') { const t = this.trials.trial; this.hooks.place(...t.you); this.trials.prepare(); this.timer = t.dragon ? 6.4 : 5.4; if (t.dragon) this.hooks.dragon(); this.hooks.banner(t.name, t.blurb, '#8fe0ff', 2.2); }
     if (mode === 'siege') { this.hooks.place(0, 12, 0); this.hooks.banner('Golem Siege', 'They are coming out of the ground', '#ffb040', 2.6); }
     if (mode === 'haunt') this.hooks.banner('Golems in the House', 'They are under the floor. Stay where you have room to move', '#7affd0', 3);
     if (mode === 'defend') { this.folk.start(); this.hooks.place(0, 9, 0); this.hooks.banner('Save the Village', 'They have come for the town, not for you', '#7ae0c0', 3); }
@@ -327,6 +338,7 @@ export class Game {
   /** Back to free play, keeping whatever is left of the village. */
   private finish() {
     this.horde.clear();
+    this.trials.stop();
     this.mode = 'free';
     this.horde.toughness = this.horde.pace = 1;
     this.horde.nightmare = false;
@@ -350,7 +362,7 @@ export class Game {
   }
 
   hurt(amount: number, from: THREE.Vector3) {
-    if (!this.playing || this.state === 'over' || amount <= 0) return;
+    if (!this.playing || this.mode === 'trial' || this.state === 'over' || amount <= 0) return;
     // a moment of grace after each hit, so a crowd can't land everything at once
     if (this.sinceHurt < 0.45) return;
     if (amount > 4 && this.stage.boons.block()) { this.sinceHurt = 0; return; }
@@ -388,6 +400,7 @@ export class Game {
 
   private killed(e: Enemy) {
     if (!this.playing || this.state === 'over') return;
+    if (this.mode === 'trial') { this.trials.hit(e); return; }
     // defending the town, only the town counts
     if (this.mode !== 'defend') this.score += Math.round(e.points * this.level.score);
     const boons = this.stage.boons, burst = boons.n('burst');
@@ -489,7 +502,9 @@ export class Game {
     }
     if (this.state === 'pause') {
       this.timer -= dt;
+      if (this.mode === 'trial') this.trials.countdown(this.timer, (n) => this.hooks.banner(n, '', '#ffe07a', 0.9));
       if (this.timer > 0) return;
+      if (this.mode === 'trial') { this.state = 'fight'; this.trials.begin(); this.hooks.banner('Go', '', '#9fe39a', 0.8); return; }
       if (this.mode === 'story') {
         if (!this.onward) { this.state = 'fight'; this.story.begin(); this.boss = this.story.boss; return; }
         if (!this.chosen) { this.state = 'choose'; this.stage.boons.offer(this.mode, this.nightmare, false, `Next: ${MISSIONS[this.story.index + 1].name}`); return; }
@@ -519,6 +534,16 @@ export class Game {
     if (this.mode === 'story') {
       const end = this.story.update(dt);
       if (end?.won) this.missionWon(); else if (end) this.lose(end.why);
+      return;
+    }
+    if (this.mode === 'trial') {
+      const r = this.trials.update(dt);
+      if (!r) return;
+      this.trials.stop();
+      this.state = 'over';
+      this.timer = 5;
+      this.stage.fx.sfx.fanfare(r.medal < 3);
+      this.hooks.banner(r.medal < 3 ? `${MEDALS[r.medal].name} medal` : r.value ? 'So close' : 'Out of time', r.value ? r.text : 'Take the rings in order. The arrow points to the next', MEDALS[r.medal]?.color ?? '#bfe8ff', 4.8);
       return;
     }
     // enemies queued for this wave appear one after another

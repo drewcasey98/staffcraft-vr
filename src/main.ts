@@ -254,6 +254,7 @@ async function start() {
     colossus: { chip: game.foe.name, note: game.foe.blurb, color: game.foe.color, best: game.best[game.foe.id] },
     duel: { chip: game.rival.name, note: game.rival.blurb, color: game.rival.color, best: game.best[game.rival.id] },
     story: { chip: `${game.story.label}  ${game.story.mission.name}`, note: game.missionNote, color: '#ffd98a' },
+    trial: { chip: game.trials.trial.name, note: game.trials.note, color: '#8fe0ff' },
     defend: { chip: `Build: ${game.works.coins} points`, note: 'Eight waves. What stands is your score', color: '#7ae0c0', best: game.best.town },
   }, works: { coins: game.works.coins, rows: game.works.rows }, fighting: game.playing, sky: SKIES[weather.pick], music: music.label });
   let roomMode = false;
@@ -284,7 +285,7 @@ async function start() {
     },
     rebuild: () => { rebuild(); ui.hide(); },
     toggleTurn: () => (locomotion.snapTurn = !locomotion.snapTurn),
-    pick: (row) => { if (row === 'colossus') game.cycleBoss(); else if (row === 'duel') game.cycleRival(); else if (row === 'story') game.cycleMission(); pushMenu(); },
+    pick: (row) => { if (row === 'colossus') game.cycleBoss(); else if (row === 'duel') game.cycleRival(); else if (row === 'story') game.cycleMission(); else if (row === 'trial') game.trials.cycle(mount.tamed); pushMenu(); },
     dragon: () => callDragon(),
     build: (id) => { const ok = game.works.buy(id); if (ok) pushMenu(); return ok; },
     sky: () => { weather.cycle(); try { localStorage.setItem('staffcraft.sky', SKIES[weather.pick].id); } catch { /* private browsing */ } pushMenu(); },
@@ -306,6 +307,7 @@ async function start() {
     place: (x, z, yaw) => { titan.stop(true); mount.reset(); if (!roomMode) locomotion.place(x, z, yaw); },
     finished: () => { casting.end(); pushMenu(); ui.show(); },
     sky: (kind) => { if (kind) weather.set(kind, true); else weather.choose(true); },
+    dragon: () => { mount.reset(); mount.call(); },
     fell: (kind) => { if (kind === 'dragon' && mount.tame()) stage.after(3.5, () => ui.say('The dragon is yours', 'Hold your right arm straight up to call it', '#c8b8ff', 5)); },
     build: () => { casting.end(); pushMenu(); ui.show('works'); },
     guard: () => Math.max(bending.guard, titan.active ? 0.65 : 0),
@@ -314,6 +316,7 @@ async function start() {
   mount.onMounted = () => { bending.ride.drop(); ui.say('Look where you want to fly', renderer.xr.isPresenting ? 'Close your right fist: it breathes lightning. Pinch left to hang still. Right arm up to get off' : 'F breathes lightning. S to hang still. Space to get off', '#c8b8ff', 5); };
   const callDragon = () => {
     if (roomMode) return;
+    if (game.mode === 'trial' && !game.trials.trial.dragon) { ui.say('Not in this one', 'This trial is yours alone', '#c8b8ff', 2); return; }
     if (!mount.tamed) ui.say('It does not know you yet', 'Beat the Storm Dragon, in Boss Fight or at the end of the Story', '#c8b8ff', 3.5);
     else { ui.hide(); bending.ride.drop(); mount.call(); }
   };
@@ -762,7 +765,7 @@ async function start() {
     water.setLight(world.daylight, world.skyColor);
     world.update(realDt);
     ui.update(realDt, game.pain, game.playing && game.hp < 30, elapsed);
-    hud.setVitals(!game.playing || boons.open ? null : {
+    hud.setVitals(!game.playing || boons.open ? null : game.mode === 'trial' ? { clock: true, hp: game.trials.part, hpText: game.trials.clock, status: game.trials.status, shield: false, lift: null, giant: null, perks: [], town: null } : {
       hp: game.hp / game.maxHp, hpText: String(Math.max(0, Math.ceil(game.hp))), status: `${game.status}   ·   ${game.level.name}`, shield: bending.guard > 0,
       lift: roomMode ? null : locomotion.lift, giant: roomMode ? null : { k: titan.meter, on: titan.active }, perks: boons.held, town: game.mode === 'defend' ? { hp: game.townHp, max: TOWN_HP } : null,
     });

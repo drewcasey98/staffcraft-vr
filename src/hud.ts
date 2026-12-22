@@ -17,6 +17,8 @@ export interface Vitals {
   perks: { boon: Boon; n: number }[];
   /** The town's health, when the fight is about the town. */
   town: { hp: number; max: number } | null;
+  /** A race against the clock: the bar is how far you are, the number is seconds. */
+  clock?: boolean;
 }
 
 /**
@@ -108,10 +110,11 @@ export class Hud {
     g.translate(0, PERKS);
     g.fillStyle = 'rgba(10,12,20,0.72)';
     g.beginPath(); g.roundRect(4, 4, W - 8, PANEL - 8, 26); g.fill();
-    const x = 84, w = W - 84 - 110, low = v.hp < 0.3;
-    meter(g, x, 18, w, 34, v.hp, low ? '#ff3a2a' : '#39d86a', low ? '#ff7a4a' : '#b6f070', v.shield ? '#7fd0ff' : 'rgba(255,255,255,0.55)', v.shield ? 5 : 2.5);
+    const x = 84, w = W - 84 - 110, low = v.hp < 0.3 && !v.clock;
+    meter(g, x, 18, w, 34, v.hp, v.clock ? '#3a9adf' : low ? '#ff3a2a' : '#39d86a', v.clock ? '#a8ecff' : low ? '#ff7a4a' : '#b6f070', v.shield ? '#7fd0ff' : 'rgba(255,255,255,0.55)', v.shield ? 5 : 2.5);
     g.fillStyle = low ? '#ff5a4a' : '#ff6f7f';
-    heart(g, 46, 36, 17);
+    if (v.clock) { g.strokeStyle = '#a8ecff'; g.lineWidth = 4; g.beginPath(); g.arc(46, 36, 16, 0, 7); g.moveTo(46, 26); g.lineTo(46, 37); g.lineTo(53, 41); g.stroke(); }
+    else heart(g, 46, 36, 17);
     g.textAlign = 'left'; g.fillStyle = '#ffffff'; g.font = 'bold 38px system-ui, sans-serif';
     g.fillText(v.hpText, x + w + 14, 37);
     if (v.lift !== null) {

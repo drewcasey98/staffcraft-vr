@@ -95,7 +95,7 @@ export const MAGE_PARTS: PartDef[] = [
 export type BossKind = 'colossus' | 'serpent' | 'dragon' | 'cinder';
 /** Enemies with a job in a squad (squad.ts). */
 export type SquadKind = 'archer' | 'guard' | 'burrower' | 'harrier';
-export type EnemyKind = 'golem' | 'brute' | SquadKind | 'rival' | 'ashka' | 'maren' | 'orrin' | 'sael' | 'totem' | 'imp' | 'ogre' | BossKind;
+export type EnemyKind = 'golem' | 'brute' | SquadKind | 'rival' | 'ashka' | 'maren' | 'orrin' | 'sael' | 'totem' | 'board' | 'imp' | 'ogre' | BossKind;
 /** Where a bone is in the world this frame. */
 export interface Bone { p: THREE.Vector3; q: THREE.Quaternion }
 
@@ -797,6 +797,13 @@ export class Horde {
     const i = this.list.indexOf(e);
     if (i >= 0) this.list.splice(i, 1);
     this.onKill(e);
+  }
+
+  /** Takes one away without it counting as beaten. */
+  drop(e: Enemy) {
+    const i = this.list.indexOf(e);
+    if (i >= 0) this.list.splice(i, 1);
+    e.dispose();
   }
 
   /** Keep enemies from standing inside each other. */

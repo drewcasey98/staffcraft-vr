@@ -18,6 +18,7 @@ Open the menu with **Y**, from the bottom slot of the power wheel, or by touchin
 | Rival Duel | Touch the name to choose who. The Rival is best of three rounds: a mage who blinks, fires hex bolts, calls down fire and summons golems. The four masters fight one long duel each, on ground of their own. See below. |
 | Story | Fifteen missions across five parts of the valley, each part ending in something large. Touch the mission name to go back to one you have reached. See below. |
 | Boss Fight | One great enemy. Touch its name on the menu to choose which. See below. |
+| Trials | Three races through rings (round the valley, between the houses, and one on your dragon) and three target trials (boards that spring up, boards that are thrown, and far ones on the rooftops). Gold, silver and bronze for each. In a race your best run flies beside you as a streak of light. |
 | The Elements | Free play with fire, water, earth and air instead of spells: ten moves per element. |
 | Your Room | Mixed reality. Your real room becomes breakable. See below. |
 
@@ -265,6 +266,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/ride.ts` | The wave, the ice ramp and the flying slab |
 | `src/moves.ts` | Recognizing raise, shove, stomp and arms to the sky |
 | `src/titan.ts` | Giant form |
+| `src/trials.ts` | Races and target trials |
 | `src/mount.ts` | The dragon you ride |
 | `src/xrInput.ts` | Controllers, hand tracking, staff, teleport arc, palm-push and fist gestures, ring twisting |
 | `src/boundary.ts` | The play-area outline on the floor |

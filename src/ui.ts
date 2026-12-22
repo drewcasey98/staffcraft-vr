@@ -38,11 +38,11 @@ interface Button { id: string; x: number; y: number; w: number; h: number; title
 
 const W = 1024, H = 1040;
 const PANEL_W = 1.7, PANEL_H = PANEL_W * (H / W);
-const COLORS: Partial<Record<MenuChoice, string>> = { story: '#ffd98a', free: '#9fe39a', siege: '#ffb040', defend: '#7ae0c0', duel: '#c060ff', colossus: '#ff5a3a' };
+const COLORS: Partial<Record<MenuChoice, string>> = { story: '#ffd98a', free: '#9fe39a', siege: '#ffb040', defend: '#7ae0c0', duel: '#c060ff', colossus: '#ff5a3a', trial: '#8fe0ff' };
 const ROWS: { id: MenuChoice; name: string; blurb: string; color: string }[] = MODES.map((m) => ({ ...m, color: COLORS[m.id] ?? '#bfe8ff' }));
 ROWS.splice(2, 0, { id: 'elements', name: 'The Elements', blurb: 'Bend fire, water, earth and air. Free play.', color: '#5fd0ff' });
 /** Cards on the menu that always have something to choose. */
-const PICKS: MenuChoice[] = ['story', 'defend', 'duel', 'colossus'];
+const PICKS: MenuChoice[] = ['story', 'defend', 'duel', 'colossus', 'trial'];
 
 /** What your body can do, whatever power is chosen. */
 const MOVES: [string, string, string][] = [
@@ -443,7 +443,7 @@ export class UI {
     g.clearRect(0, 0, 1024, 256);
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.lineJoin = 'round';
-    g.font = 'bold 118px Georgia, serif';
+    g.font = `bold ${title.length < 3 ? 210 : 118}px Georgia, serif`;
     g.strokeStyle = 'rgba(8,8,14,0.85)'; g.lineWidth = 16;
     g.strokeText(title, 512, sub ? 96 : 128, 1000);
     g.fillStyle = color;
