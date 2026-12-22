@@ -50,6 +50,7 @@ export function glyph(g: CanvasRenderingContext2D, kind: string, x: number, y: n
   else if (kind === 'shield') { g.moveTo(0, -r * 0.85); g.lineTo(r * 0.7, -r * 0.55); g.bezierCurveTo(r * 0.7, r * 0.3, r * 0.4, r * 0.65, 0, r * 0.9); g.bezierCurveTo(-r * 0.4, r * 0.65, -r * 0.7, r * 0.3, -r * 0.7, -r * 0.55); g.closePath(); g.fill(); }
   else if (kind === 'wind') { for (const [yy, l] of [[-0.45, 0.6], [0, 0.95], [0.45, 0.5]]) { g.moveTo(-r * 0.8, r * yy); g.lineTo(r * l * 0.6, r * yy); g.arc(r * l * 0.6, r * (yy - 0.17), r * 0.17, Math.PI / 2, -Math.PI, true); } g.stroke(); }
   else if (kind === 'house') { g.moveTo(-r * 0.85, 0); g.lineTo(0, -r * 0.8); g.lineTo(r * 0.85, 0); g.closePath(); g.fill(); g.fillRect(-r * 0.6, r * 0.05, r * 1.2, r * 0.75); }
+  else if (kind === 'fist') { g.beginPath(); g.roundRect(-r * 0.8, -r * 0.6, r * 1.6, r * 1.15, r * 0.3); g.fill(); g.fillRect(-r * 0.5, r * 0.5, r, r * 0.45); g.globalCompositeOperation = 'destination-out'; g.lineWidth = r * 0.12; g.beginPath(); for (const x0 of [-0.4, 0, 0.4]) { g.moveTo(r * x0, -r * 0.55); g.lineTo(r * x0, 0); } g.stroke(); g.globalCompositeOperation = 'source-over'; }
   else if (kind === 'hourglass') { g.moveTo(-r * 0.6, -r * 0.8); g.lineTo(r * 0.6, -r * 0.8); g.lineTo(-r * 0.6, r * 0.8); g.lineTo(r * 0.6, r * 0.8); g.closePath(); g.stroke(); g.beginPath(); g.moveTo(0, r * 0.1); g.lineTo(r * 0.42, r * 0.72); g.lineTo(-r * 0.42, r * 0.72); g.closePath(); g.fill(); }
   else if (kind === 'cross') { g.fillRect(-r * 0.24, -r * 0.8, r * 0.48, r * 1.6); g.fillRect(-r * 0.8, -r * 0.24, r * 1.6, r * 0.48); }
   else if (kind === 'chevrons') { g.lineWidth = r * 0.24; for (const x0 of [-0.65, -0.1, 0.45]) { g.moveTo(r * x0, -r * 0.6); g.lineTo(r * (x0 + 0.4), 0); g.lineTo(r * x0, r * 0.6); } g.stroke(); }
@@ -135,7 +136,9 @@ export class Boons {
     const s = this.stage, f = new THREE.Vector3(0, 0, -1).applyQuaternion(s.look).setY(0);
     if (f.lengthSq() < 0.01) f.set(0, 0, -1);
     f.normalize();
-    this.group.position.copy(s.head).addScaledVector(f, 1.55).setY(s.head.y - 0.06);
+    const big = s.camera.getWorldScale(new THREE.Vector3()).x;
+    this.group.scale.setScalar(big);
+    this.group.position.copy(s.head).addScaledVector(f, 1.55 * big).setY(s.head.y - 0.06 * big);
     this.group.rotation.y = Math.atan2(-f.x, -f.z);
     this.group.visible = true;
     this.open = true; this.age = 0; this.hover = -1; this.closing = -1; this.picked = -1;

@@ -96,18 +96,26 @@ The powers are also gems set round a mechanical ring on your left wrist, and the
 
 ### The Elements
 
-With the elements equipped, the wheel and the ring carry the ten moves of one element, and the wheel's inner tokens or the four studs beside the ring switch element (or press **X**).
+With the elements equipped, the wheel and the ring carry the moves of one element, and the wheel's inner tokens or the four studs beside the ring switch element (or press **X**).
 
 The elements are drawn as flowing bodies rather than puffs of particles: fire pours and coils in ribbons of flame, water travels as glassy streams and rings with bright edges, air shows as pale spiralling currents, and earth moves as tumbling rock in trails of sand. Each element also plays round your casting hand while it is equipped.
 
 | Element | Moves |
 |---|---|
 | Fire | Ember Shot, Flamethrower, Fire Whip, Blazing Trail, Ring of Fire, Fire Pillar, Lightning Lance, Comet Fist, Firestorm, Wildfire Cyclone |
-| Water | Water Bullet, Torrent, Water Whip, Ice Spikes, Ice Wall, Geyser, Frost Breath, Bubble Shield, Hailstorm, Tidal Wave |
-| Earth | Stone Shot, Boulder Hurl, Rock Wall, Earth Spikes, Stone Pillar, Quake Stomp, Stone Guard, Sand Blast, Rockfall, Faultline |
+| Water | Water Bullet, Torrent, Water Whip, Ice Spikes, Ice Wall, Geyser, Frost Breath, Bubble Shield, Hailstorm, Tidal Wave, Wave Rider |
+| Earth | Stone Shot, Boulder Hurl, Rock Wall, Earth Spikes, Stone Pillar, Quake Stomp, Stone Guard, Sand Blast, Rockfall, Faultline, Stone Rider |
 | Air | Air Bullet, Gale, Wind Blade, Skyrider, Updraft, Air Burst, Vacuum, Twister, Wind Wall, Hurricane |
 
-The three shields (Bubble Shield, Stone Guard, Wind Wall) turn away part of every hit while they are up. Skyrider carries you through the air where you point.
+The three shields (Bubble Shield, Stone Guard, Wind Wall) turn away part of every hit while they are up. Skyrider carries you through the air where you point, Wave Rider surfs you over land and lake (point up and the wave freezes into a ramp you slide on), and Stone Rider is a slab of ground you fly standing on, through houses if they are in the way (`src/ride.ts`).
+
+### Body moves
+
+With an element equipped, your arms are enough (`src/moves.ts`):
+
+- **Raise** both open hands from the waist and a wall of the element rises in front of you. **Shove** both palms at it and it flies.
+- **Stomp** by jumping and landing, or by throwing both hands down. In the air that drops you like a hammer.
+- **Giant form** (`src/titan.ts`): damage you deal fills the gold bar under your health. When it is full, hold both arms up to the sky. For twenty seconds you are a giant of stone, fire, water or storm, five times your size, and your real fists and steps do the damage. In Free Play the bar fills by itself.
 
 ## Controls
 
@@ -119,6 +127,7 @@ The three shields (Bubble Shield, Stone Guard, Wind Wall) turn away part of ever
 | Flamethrowers and flight | Squeeze a grip: that hand pours fire, whatever power is chosen. Both grips pointed at the ground lift you. **A** to drop | Close the right fist, or both, and point the knuckles. The left alone: punch forward, or hold the arm straight | Hold F (aim at the ground to fly). Space to drop |
 | How long you can fly | As long as you like in Free Play and The Elements. In a battle about 8 seconds (14 against the Storm Dragon), shown by the blue line under your health; landing for 3 seconds brings it all back | The same | The same |
 | Steer in the air | You are pushed away from your own flames: aim them behind you to go forward, at the sky to come down | The same | The same |
+| Raise, shove, stomp, giant | Both hands up from the waist, both palms forward, both hands down (or jump), both arms held to the sky | The same | Z, X, V, B |
 | Menu and game modes | **Y**, or the wheel's bottom slot | The wheel's bottom slot, or the ring's silver stud | M or Tab |
 | Walk | Left stick (click it to sprint) | | WASD, Shift to sprint |
 | Turn | Right stick (smooth, or snap from the menu) | Turn your body | Mouse |
@@ -195,6 +204,9 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/aim.ts` | Aiming laser and reticle |
 | `src/ring.ts` | The mechanical ring on the left wrist |
 | `src/locomotion.ts` | Smooth walking, turning, jumping, gliding, flying |
+| `src/ride.ts` | The wave, the ice ramp and the flying slab |
+| `src/moves.ts` | Recognizing raise, shove, stomp and arms to the sky |
+| `src/titan.ts` | Giant form |
 | `src/xrInput.ts` | Controllers, hand tracking, staff, teleport arc, palm-push and fist gestures, ring twisting |
 | `src/boundary.ts` | The play-area outline on the floor |
 | `src/room.ts` | Mixed reality: the real room as breakable blocks |

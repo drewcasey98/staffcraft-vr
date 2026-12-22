@@ -21,6 +21,7 @@ const CEILING = 150;
 const BATTLE_CEILING = 40; // metres up in a fight: high enough for the dragon, low enough to be back down soon
 const HOVER_COST = 0.6; // hanging in the air tires you this much as fast as climbing
 const REST = 3; // seconds on your feet to get it all back
+const SLAM = 30; // m/s: coming down on purpose
 const GLIDE = 7; // m/s: out of lift you sink, you don't drop
 
 /**
@@ -41,6 +42,8 @@ export class Locomotion {
   /** Called when it runs out in the air. */
   onSpent: () => void = () => {};
   private spent = false;
+  /** A giant: long strides, a huge jump, and nothing that could lift it. */
+  heavy = false;
   /** Off in mixed reality, where you move by really walking. */
   enabled = true;
   private push = new THREE.Vector3(); // thrust asked for since the last update
@@ -66,7 +69,7 @@ export class Locomotion {
    * `free` is a push from the world (an updraft), which costs nothing and works even when you are spent.
    */
   thrust(accel: THREE.Vector3, lift = false, free = false) {
-    if (this.spent && !free) return;
+    if (this.heavy || (this.spent && !free)) return;
     if (free) this.carried = true;
     this.push.add(accel);
     if (lift) this.forceLift = true;
@@ -89,10 +92,23 @@ export class Locomotion {
    * False when they are too tired to hold on.
    */
   carry(vel: THREE.Vector3, grip: number, cost: number, drift = false) {
-    if (!this.enabled || (this.spent && cost > 0)) return false;
+    if (!this.enabled || this.heavy || (this.spent && cost > 0)) return false;
     this.ferry = { vel: vel.clone(), grip, cost, drift };
     return true;
   }
+
+  /** Come down like a hammer. `onSlam` hears how far it was. */
+  slam() {
+    if (!this.enabled || this.grounded || this.altitude < 1.2) return false;
+    this.ferry = null;
+    this.flying = false;
+    this.slamFrom = this.floorY;
+    this.vy = -SLAM;
+    this.vel.multiplyScalar(0.3);
+    return true;
+  }
+  onSlam: (drop: number) => void = () => {};
+  private slamFrom: number | null = null;
 
   /** Lose some of the speed (having just gone through a wall). */
   brake(k: number) { this.vel.multiplyScalar(k); }
@@ -104,6 +120,7 @@ export class Locomotion {
   place(x: number, z: number, yaw: number) {
     this.dash = null;
     this.ferry = null;
+    this.slamFrom = null;
     this.flying = this.spent = false;
     this.lift = 1;
     this.push.set(0, 0, 0);
@@ -180,7 +197,7 @@ export class Locomotion {
       this.grounded = false;
       if (this.vy < 1.5) this.vy = 1.5;
     }
-    const speed = this.flying ? (input.sprint ? FLY_DRIFT * 1.8 : FLY_DRIFT) : input.sprint ? SPRINT : WALK;
+    const speed = this.flying ? (input.sprint ? FLY_DRIFT * 1.8 : FLY_DRIFT) : (input.sprint ? SPRINT : WALK) * (this.heavy ? 1.9 : 1);
     const mag = Math.min(1, Math.hypot(input.x, input.y));
     const wishX = (this.fwd.x * -input.y + -this.fwd.z * input.x) * speed;
     const wishZ = (this.fwd.z * -input.y + this.fwd.x * input.x) * speed;
@@ -215,9 +232,10 @@ export class Locomotion {
       const ease = 1 - Math.exp(-(mag > 0.01 ? ACCEL : ACCEL * 1.3) * hold * dt);
       this.vel.x += (wishX - this.vel.x) * ease;
       this.vel.z += (wishZ - this.vel.z) * ease;
-      if (input.jump && this.grounded) { this.vy = JUMP; this.grounded = false; this.onJump(); }
+      if (input.jump && this.grounded) { this.vy = JUMP * (this.heavy ? 1.7 : 1); this.grounded = false; this.onJump(); }
       this.vy -= GRAVITY * dt;
-      if (this.spent) this.vy = Math.max(this.vy, -GLIDE);
+      if (this.slamFrom !== null) this.vy = -SLAM;
+      else if (this.spent) this.vy = Math.max(this.vy, -GLIDE);
     }
     // in a battle flight is a leap, not a place to live: it tires, and only solid footing brings it back
     if (this.limit === null) { this.lift = 1; this.spent = false; } else if (ferry && ferry.cost > 0) {
@@ -244,6 +262,7 @@ export class Locomotion {
     this.player.position.z += move.z;
     this.floorY += move.y;
     if (grounded && this.vy < 0) this.vy = 0;
+    if (this.slamFrom !== null && (grounded || ferry || this.flying)) { const d = this.slamFrom - this.floorY; this.slamFrom = null; if (grounded) this.onSlam(d); }
     // a safety net: never sink below the ground itself
     const g = this.groundY(this.head.x + move.x, this.head.z + move.z);
     if (this.floorY < g - 0.05) { this.floorY = g; if (this.vy < 0) { this.vy = 0; this.grounded = true; } }

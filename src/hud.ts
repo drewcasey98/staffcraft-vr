@@ -12,6 +12,8 @@ export interface Vitals {
   hp: number; hpText: string; status: string; shield: boolean;
   /** How much flight is left, 0 to 1, or null when there is no limit. */
   lift: number | null;
+  /** How full the giant meter is, 0 to 1; `on` while you are one. Null where there is none. */
+  giant: { k: number; on: boolean } | null;
   perks: { boon: Boon; n: number }[];
   /** The town's health, when the fight is about the town. */
   town: { hp: number; max: number } | null;
@@ -81,7 +83,7 @@ export class Hud {
     if (town < this.townShown - 0.0005) this.townHit = 1;
     this.townShown = town;
     const flare = Math.ceil(this.townHit * 4);
-    const key = `${Math.round(v.hp * 200)}|${v.hpText}|${v.status}|${v.shield}|${v.lift === null || v.lift >= 1 ? '' : Math.round(v.lift * 60)}|${v.perks.map((p) => p.boon.id + p.n)}|${v.town ? Math.ceil(v.town.hp) : ''}|${flare}`;
+    const key = `${Math.round(v.hp * 200)}|${v.hpText}|${v.status}|${v.shield}|${v.lift === null || v.lift >= 1 ? '' : Math.round(v.lift * 60)}|${v.giant ? Math.round(v.giant.k * 50) + (v.giant.on ? 'g' : '') : ''}|${v.perks.map((p) => p.boon.id + p.n)}|${v.town ? Math.ceil(v.town.hp) : ''}|${flare}`;
     if (key === this.barKey) return;
     this.barKey = key;
     const g = this.barCanvas.getContext('2d')!, W = BW;
@@ -115,12 +117,19 @@ export class Hud {
     if (v.lift !== null) {
       // how much flight is left: a thin line of sky under the health
       const out = v.lift < 0.3;
-      g.fillStyle = 'rgba(255,255,255,0.14)'; g.beginPath(); g.roundRect(x, 60, w, 10, 5); g.fill();
-      if (v.lift > 0.01) { g.fillStyle = out ? '#ffb04a' : '#8fdcff'; g.beginPath(); g.roundRect(x, 60, Math.max(10, w * v.lift), 10, 5); g.fill(); }
+      g.fillStyle = 'rgba(255,255,255,0.14)'; g.beginPath(); g.roundRect(x, 57, w, 8, 4); g.fill();
+      if (v.lift > 0.01) { g.fillStyle = out ? '#ffb04a' : '#8fdcff'; g.beginPath(); g.roundRect(x, 57, Math.max(10, w * v.lift), 8, 4); g.fill(); }
       boonGlyph(g, 'wind', 46, 67, 13, out ? '#ffb04a' : '#8fdcff');
     }
+    if (v.giant) {
+      // the giant meter, in gold: full means you can turn
+      const full = v.giant.k >= 1 && !v.giant.on;
+      g.fillStyle = 'rgba(255,255,255,0.14)'; g.beginPath(); g.roundRect(x, 70, w, 8, 4); g.fill();
+      if (v.giant.k > 0.01) { g.fillStyle = full ? '#fff0b0' : v.giant.on ? '#ff9a4a' : '#d8a03a'; g.beginPath(); g.roundRect(x, 70, Math.max(10, w * v.giant.k), 8, 4); g.fill(); }
+      boonGlyph(g, 'fist', x + w + 30, 70, 13, full ? '#fff0b0' : '#d8a03a');
+    }
     g.textAlign = 'center'; g.fillStyle = '#d6dae6'; g.font = '27px system-ui, sans-serif';
-    g.fillText(v.status, W / 2, 95, W - 40);
+    g.fillText(v.status, W / 2, 100, W - 40);
     g.restore();
 
     if (v.town) {

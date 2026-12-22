@@ -104,7 +104,7 @@ export class XRInput {
   private prevRingQ: THREE.Quaternion | null = null;
   private prevRel: THREE.Quaternion | null = null;
 
-  constructor(private renderer: THREE.WebGLRenderer, player: THREE.Group, scene: THREE.Scene, private camera: THREE.Camera, private cb: XRInputCallbacks) {
+  constructor(private renderer: THREE.WebGLRenderer, private player: THREE.Group, scene: THREE.Scene, private camera: THREE.Camera, private cb: XRInputCallbacks) {
     const controllerModels = new XRControllerModelFactory();
     const handModels = new XRHandModelFactory();
 
@@ -170,6 +170,8 @@ export class XRInput {
     scene.add(this.arc, this.marker);
   }
 
+  /** How big the player is (a giant's hands are further apart). */
+  private get big() { return this.player.scale.x; }
   get right() { return this.bySide.right ?? null; }
   get left() { return this.bySide.left ?? null; }
   /** True when the casting hand is a bare hand rather than a controller. */
@@ -264,7 +266,7 @@ export class XRInput {
 
   private nearRing(reach: number) {
     const hold = this.rightHold();
-    return !!hold && !!this.ringCentre && hold.distanceTo(this.ringCentre) < reach;
+    return !!hold && !!this.ringCentre && hold.distanceTo(this.ringCentre) < reach * this.big;
   }
   /** The right grip is squeezed with that hand at the left wrist: it is holding the ring. */
   private get gripOnRing() { const r = this.right; return !!r && r.squeeze && this.nearRing(0.24); }
@@ -331,7 +333,7 @@ export class XRInput {
     if (!wrist || !wrist.visible || !knuckle) return null;
     const w = wrist.getWorldPosition(new THREE.Vector3());
     const size = knuckle.getWorldPosition(new THREE.Vector3()).distanceTo(w);
-    if (size < 0.03) return null;
+    if (size < 0.03 * this.big) return null;
     let worst = 0;
     const p = new THREE.Vector3();
     for (const name of ['index-finger-tip', 'middle-finger-tip', 'ring-finger-tip', 'pinky-finger-tip']) {
@@ -398,7 +400,7 @@ export class XRInput {
     const k = knuckle.getWorldPosition(new THREE.Vector3());
     const dir = k.clone().sub(wrist.getWorldPosition(new THREE.Vector3())).normalize();
     const head = this.camera.getWorldPosition(new THREE.Vector3());
-    const rel = k.sub(head); // from the head, so that flying or walking does not count as a push
+    const rel = k.sub(head).divideScalar(this.big); // from the head, so that flying or walking does not count as a push
     if (!this.wheelGrip) {
       this.wheelT = 0;
       this.punch = 0;
@@ -433,7 +435,7 @@ export class XRInput {
       if (!h.squeeze || (side === 'right' && this.gripOnRing)) return null;
       h.ray.getWorldQuaternion(this.tmpQ);
       const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.tmpQ).normalize();
-      return { origin: h.ray.getWorldPosition(new THREE.Vector3()).addScaledVector(dir, 0.06), dir, right: new THREE.Vector3(1, 0, 0).applyQuaternion(this.tmpQ).normalize() };
+      return { origin: h.ray.getWorldPosition(new THREE.Vector3()).addScaledVector(dir, 0.06 * this.big), dir, right: new THREE.Vector3(1, 0, 0).applyQuaternion(this.tmpQ).normalize() };
     }
     if (!h.fist || (side === 'left' && !this.flameLatch)) return null;
     const wrist = h.hand.joints['wrist'], knuckle = h.hand.joints['middle-finger-phalanx-proximal'];
@@ -441,11 +443,18 @@ export class XRInput {
     const w = wrist.getWorldPosition(new THREE.Vector3()), k = knuckle.getWorldPosition(new THREE.Vector3());
     const dir = k.clone().sub(w).normalize();
     const right = new THREE.Vector3().crossVectors(dir, THREE.Object3D.DEFAULT_UP).normalize();
-    return { origin: k.addScaledVector(dir, 0.05), dir, right };
+    return { origin: k.addScaledVector(dir, 0.05 * this.big), dir, right };
   }
 
   /** True while a bare hand is clenched (the game holds its casting while it is). */
   fistOf(side: Side) { const h = this.bySide[side]; return !!h && h.isHand && h.fist; }
+
+  /** The hands are casting, gripping, clenched, teleporting or on the wheel: not free for a gesture. */
+  get handsBusy() {
+    if (this.wheelGrip || this.ringHeld) return true;
+    for (const h of [this.left, this.right]) if (!h || !h.source || h.selecting || h.squeeze || h.fist) return true;
+    return false;
+  }
 
   /** Where the hand holding the wheel is (the knuckles of the fist, or the controller). */
   wheelPoint(): THREE.Vector3 | null {
@@ -547,14 +556,14 @@ export class XRInput {
     if (!wrist || !tip || !wrist.visible) { state.prevWrist = null; return; }
     const w = wrist.getWorldPosition(new THREE.Vector3());
     if (state.prevWrist && dt > 0) {
-      const inst = w.clone().sub(state.prevWrist).divideScalar(dt);
+      const inst = w.clone().sub(state.prevWrist).divideScalar(dt * this.big);
       state.vel.lerp(inst, 0.5);
     }
     state.prevWrist = w;
     const speed = state.vel.length();
     if (speed < 1.6 || state.selecting) return;
     const t = tip.getWorldPosition(new THREE.Vector3());
-    const extended = t.distanceTo(w) > 0.14;
+    const extended = t.distanceTo(w) > 0.14 * this.big;
     // the palm faces along the wrist joint's -Y axis
     const palm = new THREE.Vector3(0, -1, 0).applyQuaternion(wrist.getWorldQuaternion(this.tmpQ));
     const moveDir = state.vel.clone().normalize();

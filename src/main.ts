@@ -30,6 +30,9 @@ import { Ring } from './ring';
 import { Wheel } from './wheel';
 import { Boundary } from './boundary';
 import { Room } from './room';
+import { BodyMoves, type BodyMove } from './moves';
+import { Titan } from './titan';
+import { bigUniform } from './effects';
 import { Locomotion, type MoveInput } from './locomotion';
 import { AimGuide } from './aim';
 
@@ -115,6 +118,7 @@ async function start() {
   const locomotion = new Locomotion(player, camera, physics, (x, z) => terrain.height(x, z), () => fx.sfx.jump(),
     (x, y, z) => Math.max(terrain.frozen(x, z) * (y - terrain.height(x, z) < 0.4 ? 1 : 0), bending.ride.icy(x, y, z) ? 1 : 0));
   const bending = new Bending(stage, locomotion);
+  const titan = new Titan(stage, player, locomotion);
   const hud = new Hud(camera);
   const boundary = new Boundary();
   player.add(boundary.group);
@@ -282,9 +286,9 @@ async function start() {
   const game = new Game(stage, horde, {
     banner: (title, sub, color, seconds) => ui.say(title, sub, color, seconds),
     rebuild: (keep) => { rebuild(); if (keep) clearOfHouses(); },
-    place: (x, z, yaw) => { if (!roomMode) locomotion.place(x, z, yaw); },
+    place: (x, z, yaw) => { titan.stop(true); if (!roomMode) locomotion.place(x, z, yaw); },
     finished: () => { casting.end(); pushMenu(); ui.show(); },
-    guard: () => bending.guard,
+    guard: () => Math.max(bending.guard, titan.active ? 0.65 : 0),
   }, folk);
   locomotion.onHopOff = () => bending.ride.drop();
   locomotion.onSpent = () => { ui.say('Out of lift', 'Touch down to catch your breath', '#8fdcff', 2.2); fx.sfx.whoosh(); stage.onHaptic(0.5, 150); };
@@ -300,7 +304,7 @@ async function start() {
   const xr = new XRInput(renderer, player, scene, camera, {
     castBegin: (aim) => { if (ui.open) { if (ui.click()) fx.sfx.click(); } else if (!boons.click()) casting.begin(aim); },
     castEnd: () => casting.end(),
-    palmPush: (aim) => { if (!ui.open && loadout === WIZARD) spells.palmPush(aim); },
+    palmPush: (aim) => { if (!ui.open && loadout === WIZARD && !bending.canShove(aim.dir)) spells.palmPush(aim); },
     cycleSpell: (step) => { cycle(step); xr.haptic(0.3, 30); },
     menu: toggleMenu,
     teleport: (target) => { tips.done[0] = true; bending.ride.drop(); locomotion.dashTo(target); },
@@ -483,6 +487,10 @@ async function start() {
       deskWheel.x = deskWheel.y = 0;
       openWheel(camera.getWorldPosition(new THREE.Vector3()).add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(0.55)));
     }
+    if (!e.repeat && desktopActive && (e.code === 'KeyZ' || e.code === 'KeyX' || e.code === 'KeyV' || (e.code === 'KeyB' && titan.ready))) {
+      const f = camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+      bodyMove(e.code === 'KeyZ' ? 'raise' : e.code === 'KeyX' ? 'shove' : e.code === 'KeyB' ? 'giant' : 'stomp', f);
+    }
     if (e.code === 'KeyM' || e.code === 'Tab') { toggleMenu(); e.preventDefault(); }
     if (e.code === 'Space') { jumpQueued = true; e.preventDefault(); }
   });
@@ -513,6 +521,22 @@ async function start() {
   // start outside the gate, looking up the road at the village and the mountains behind it
   locomotion.place(SPAWN.x, SPAWN.z, 0);
 
+  // --- moves made with the whole body
+  const body = new BodyMoves();
+  const bodyMove = (m: BodyMove, forward: THREE.Vector3) => {
+    if (ui.open || boons.open || wheel.isOpen) return;
+    casting.end();
+    if (m === 'raise') bending.raiseWall(forward);
+    else if (m === 'giant') { bending.ride.drop(); titan.start(power().move && loadout === ELEMENTS ? power().move!.element : 'earth'); }
+    else if (m === 'shove') bending.shove(forward);
+    else if (m === 'stomp' && !locomotion.slam()) bending.stomp();
+  };
+  body.onMove = bodyMove;
+  locomotion.onSlam = (drop) => bending.stomp(drop);
+  const facing = new THREE.Vector3();
+  titan.onStart = (name, color) => ui.say(name, 'Swing your fists. Walk through walls', color, 2.6);
+  let giantTold = 0, giantWas = false;
+
   // --- One frame of the game. `realDt` is seconds since the last frame.
   let elapsed = 0;
   let frameNo = 0;
@@ -526,6 +550,7 @@ async function start() {
   const dustColor = new THREE.Color('#d8c8a8');
   const rubbleColor = new THREE.Color();
 
+  let testHands: (() => (THREE.Vector3 | null)[]) | null = null; // and move them
   let testGrips: (() => Aim | null) | null = null; // lets a test hold the grips
   const frame = (realDt: number, aimOverride?: Aim | null) => {
     elapsed += realDt;
@@ -539,6 +564,7 @@ async function start() {
     if (inVR) {
       xr.dualCast = both;
       xr.update(realDt);
+      titan.update(ui.open ? 0 : realDt, realDt, xr.handPositions());
       locomotion.update(realDt, ui.open ? idle : xr.move, true);
       if (Math.hypot(xr.move.x, xr.move.y) > 0.4) tips.done[0] = true;
       player.updateMatrixWorld(true);
@@ -562,6 +588,7 @@ async function start() {
       bending.grips.L = ui.open || wheel.isOpen ? null : xr.flameAim('left');
       if (xr.fistOf('right') && casting.held) casting.end();
       hands = xr.handPositions();
+      body.update(realDt, hands, stage.head, camera.getWorldDirection(facing), camera.position.y, player.scale.x, ui.open || wheel.isOpen || boons.open || casting.held || xr.handsBusy);
       if (showMenuIn > 0) { showMenuIn -= realDt; if (showMenuIn <= 0) { pushMenu(); ui.show(); } }
       // until each has been done once, say how to move, fly and change power, in words for hands or for controllers
       ui.usingHands = xr.rightIsHand;
@@ -595,6 +622,7 @@ async function start() {
       }
     } else {
       camera.rotation.set(pitch, yaw, 0, 'YXZ');
+      titan.update(ui.open ? 0 : realDt, realDt, testHands ? testHands() : [null, null]);
       locomotion.update(realDt, desktopActive && !ui.open ? desktopInput() : idle, false);
       player.updateMatrixWorld(true);
       spells.reach = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
@@ -643,6 +671,12 @@ async function start() {
     music.play(game.tune, game.heat);
     music.update(realDt, stage.frozen || worldDt < realDt * 0.6);
     horde.update(worldDt);
+    titan.allowed = !roomMode;
+    titan.watch(worldDt, horde.list, !game.playing);
+    body.giantReady = titan.ready;
+    bigUniform.value = inVR ? player.scale.x : 1;
+    if (titan.ready && !giantWas && !ui.open && giantTold < (game.playing ? 4 : 1)) { giantTold++; ui.say('Giant form is ready', inVR ? 'Hold both arms up to the sky' : 'Press B', '#ffd98a', 3); fx.sfx.charge(0.6); }
+    giantWas = titan.ready;
     folk.update(worldDt, horde.list);
     nature.update(worldDt);
     village.update(worldDt);
@@ -690,7 +724,7 @@ async function start() {
     ui.update(realDt, game.pain, game.playing && game.hp < 30, elapsed);
     hud.setVitals(!game.playing || boons.open ? null : {
       hp: game.hp / game.maxHp, hpText: String(Math.max(0, Math.ceil(game.hp))), status: `${game.status}   ·   ${game.level.name}`, shield: bending.guard > 0,
-      lift: roomMode ? null : locomotion.lift, perks: boons.held, town: game.mode === 'defend' ? { hp: game.townHp, max: TOWN_HP } : null,
+      lift: roomMode ? null : locomotion.lift, giant: roomMode ? null : { k: titan.meter, on: titan.active }, perks: boons.held, town: game.mode === 'defend' ? { hp: game.townHp, max: TOWN_HP } : null,
     });
 
     // --- shadows are only redrawn when something that casts one has moved
@@ -739,8 +773,9 @@ async function start() {
         setRoomMode: (on: boolean) => { if (on) { roomMode = true; enterRoom(); } else leaveRoom(); },
         setLook: (y: number, p: number) => { yaw = y; pitch = p; },
         setQuality: (q: number) => { quality = q; applyQuality(); },
+        titan, setHands: (f: typeof testHands) => { testHands = f; },
         setGrips: (f: (() => Aim | null) | null) => { testGrips = f; },
-        meadow, water, nature,
+        meadow, water, nature, body, bodyMove,
       },
     });
   }

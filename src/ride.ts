@@ -108,7 +108,7 @@ export class Ride {
       if (this.slab && f.y - s.ground(f.x, f.z) < 1.1) this.drop(); else this.parked = true;
       return;
     }
-    if (this.way === 'wave') this.breakWave();
+    if (this.way === 'wave') this.breakWave(); else this.flight.brake(0.12); // and on a ramp you come to rest at the top of it
     this.way = null;
     this.clearRibs();
   }
@@ -266,7 +266,7 @@ export class Ride {
     while (this.ribs.length < 4) this.ribs.push(flows.ribbon('water', this.ribs.length < 3 ? 18 : 22, 6));
     const grow = Math.min(1, this.t * 2.5), side = this.side.set(-this.dir.z, 0, this.dir.x), T = this.t;
     // three rolls of water across the way you are going: the back of the wave, the crest you stand on, the lip in front
-    const rows: [number, number, number, number][] = [[-1.5, 0.35, 0.75, 6.2], [-0.35, 0.2, 0.95, 5.4], [0.95, -0.25, 0.55, 4.4]];
+    const rows: [number, number, number, number][] = [[-1.5, 0.35, 0.75, 6.2], [-0.35, 0.2, 0.95, 5.4], [1.9, 0.05, 0.5, 5.2]];
     for (let k = 0; k < 3; k++) {
       const r = this.ribs[k], [back, y, rad, width] = rows[k];
       for (let j = 0; j < r.n; j++) {

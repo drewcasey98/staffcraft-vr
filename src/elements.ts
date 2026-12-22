@@ -112,7 +112,7 @@ const ROCK = TILE.earth; // raised stone uses its own tile so its own blasts can
 const ease = (k: number) => 1 - (1 - k) * (1 - k);
 
 /** A rough lump of stone: every face its own shade. */
-function rockGeometry(seed: number) {
+export function rockGeometry(seed: number) {
   const g = new THREE.IcosahedronGeometry(1, 1);
   const pos = g.attributes.position as THREE.BufferAttribute;
   const hash = (x: number, y: number, z: number) => { const s = Math.sin(Math.round(x * 50) * 12.9898 + Math.round(y * 50) * 78.233 + Math.round(z * 50) * 37.719 + seed) * 43758.5453; return s - Math.floor(s); };
@@ -543,6 +543,7 @@ export class Bending {
     this.dropAura();
     this.gather.reset();
     this.ride.reset();
+    this.curtain = null;
     this.flows.clearClips();
     this.cooldown = {};
   }
@@ -1043,6 +1044,155 @@ export class Bending {
     }
     stage.nature.douse(point, n.cols * w * 0.6);
     stage.shake(point, 0.8);
+  }
+
+  // ------------------------------------------------------------------ with the whole body
+
+  /** A bar across the way ahead that came from a gesture: fire that can be sent rolling. */
+  private curtain: { at: THREE.Vector3; dir: THREE.Vector3; t: number; tick: number } | null = null;
+
+  /** Aim level, the way the player faces. */
+  private ahead(dir: THREE.Vector3): Aim {
+    const h = this.stage.head, down = 1.45;
+    return { origin: new THREE.Vector3(h.x, h.y - 0.3, h.z), dir: dir.clone().multiplyScalar(4.2).setY(-down).normalize(), right: new THREE.Vector3(-dir.z, 0, dir.x) };
+  }
+
+  /** Both hands swept up: the element rises in front of you. */
+  raiseWall(dir: THREE.Vector3) {
+    const el: Element = this.active ? this.move.element : 'earth', aim = this.ahead(dir), id = el === 'water' ? 'icewall' : 'rockwall';
+    if ((this.cooldown.body ?? 0) > 0) return;
+    if (el === 'earth' || el === 'water') {
+      const mv = MOVES.find((x) => x.id === id)!;
+      this.lastAim = aim;
+      if (!this.feed(mv)) return;
+      this.wall(aim, el, mv.n);
+    } else if (el === 'air') this.raiseShield('air', MOVES.find((x) => x.id === 'windwall')!.n);
+    else {
+      const at = this.stage.feet.clone().addScaledVector(dir, 4);
+      this.curtain = { at, dir: dir.clone(), t: 0, tick: 0 };
+      this.gather.converge('fire', at.setY(this.stage.ground(at.x, at.z)), 4, 0.3);
+      this.fx.sfx.at(at).boom(0.8);
+    }
+    this.cooldown.body = 0.8;
+    this.stage.onHaptic(0.9, 160);
+  }
+
+  private updateCurtain(dt: number) {
+    const c = this.curtain;
+    if (!c || dt <= 0) return;
+    c.t += dt;
+    c.tick -= dt;
+    if (c.t > 5) { this.curtain = null; return; }
+    if (c.tick > 0) return;
+    c.tick = 0.22;
+    const side = new THREE.Vector3(-c.dir.z, 0, c.dir.x), stage = this.stage;
+    stage.branded('fire', () => {
+      for (let i = -3; i <= 3; i++) {
+        const p = c.at.clone().addScaledVector(side, i * 1.05);
+        p.y = stage.ground(p.x, p.z);
+        this.tongues(p, 1, 3.4 * Math.min(1, c.t * 3), 0.9, 0.5);
+        if (c.t < 0.3) stage.fx.fire(p, 1, 4.6);
+        if (i % 2 === 0) { stage.strike(p.clone().setY(p.y + 1), 1.3, 9, 'blast'); stage.counters?.disrupt(p.setY(p.y + 1.6), 1.6); }
+      }
+    });
+  }
+
+  /** The newest wall standing in front of the player, if there is one to push. */
+  private wallAhead(dir: THREE.Vector3): { wall: Piece[]; mid: THREE.Vector3 } | null {
+    const f = this.stage.feet;
+    for (let i = this.walls.length - 1; i >= 0; i--) {
+      const up = this.walls[i].filter((p) => !p.gone && p.kind !== 'dynamic');
+      if (up.length < 3) continue;
+      const mid = new THREE.Vector3();
+      for (const p of up) mid.add(p.pos);
+      mid.divideScalar(up.length);
+      const d = this.v.subVectors(mid, f).setY(0), far = d.length();
+      if (far < 9 && d.dot(dir) > far * 0.55) return { wall: this.walls[i], mid };
+    }
+    return null;
+  }
+
+  /** There is something here for a shove to send flying. */
+  canShove(dir: THREE.Vector3) { return !!this.curtain || !!this.wallAhead(this.w.copy(dir).setY(0).normalize().clone()); }
+
+  /** Both hands pushed away: the wall in front goes with them. Without one, it is a hard push of air. */
+  shove(dir: THREE.Vector3) {
+    const stage = this.stage, found = this.wallAhead(dir);
+    stage.onHaptic(1, 140);
+    if (this.curtain) {
+      const n = MOVES.find((x) => x.id === 'trail')!.n;
+      this.curtain = null;
+      this.lastAim = this.ahead(dir);
+      this.wave(this.lastAim, 'fire', { ...n, width: 3, len: 22, dmg: 40 });
+      return;
+    }
+    if (found) {
+      // a wall still coming out of the ground is let finish first
+      const rising = found.wall.some((p) => !p.gone && p.kind === 'kinematic');
+      stage.after(rising ? 0.45 : 0, () => this.launchWall(found.wall, dir));
+      return;
+    }
+    const o = stage.head.clone().addScaledVector(dir, 0.4).setY(stage.head.y - 0.3);
+    stage.branded('air', () => { this.physics.push(o, dir, 13, 42, 11, 22); });
+    stage.onRepulse(o, 11, dir);
+    for (let i = 0; i < 3; i++) stage.after(i * 0.04, () => this.hoop('air', o.clone().addScaledVector(dir, 0.8 + i * 2.6), 1.4 + i * 1.3, 0.4, 0.1 + i * 0.05, dir));
+    this.fx.sfx.whoosh();
+    this.fx.sfx.boom(0.6);
+  }
+
+  private launchWall(wall: Piece[], dir: THREE.Vector3) {
+    const stage = this.stage, ph = this.physics, mid = new THREE.Vector3(), ice = wall.some((p) => p.tile === TILE.ice);
+    let n = 0;
+    for (const p of wall) {
+      if (p.gone) continue;
+      if (p.kind === 'kinematic') ph.settle(p);
+      if (p.kind === 'fixed' && !ph.release(p)) continue;
+      mid.add(p.pos);
+      n++;
+      p.thrown = ph.time;
+      p.body.setGravityScale(0.35, true);
+      p.body.setLinvel({ x: dir.x * 25 + (Math.random() - 0.5) * 2, y: 1.6 + Math.random() * 1.2, z: dir.z * 25 + (Math.random() - 0.5) * 2 }, true);
+      p.body.setAngvel({ x: (Math.random() - 0.5) * 2, y: (Math.random() - 0.5) * 2, z: (Math.random() - 0.5) * 2 }, true);
+      stage.after(0.7, () => { if (!p.gone && p.kind === 'dynamic') p.body.setGravityScale(1, true); });
+    }
+    const i = this.walls.indexOf(wall);
+    if (i >= 0) this.walls.splice(i, 1);
+    if (!n) return;
+    mid.divideScalar(n);
+    stage.hitStop(0.05);
+    stage.onRepulse(mid, 7, dir);
+    // it ploughs through whatever is in the way
+    const hurt = new Set<object>(), side = new THREE.Vector3(-dir.z, 0, dir.x);
+    for (let k = 0; k < 12; k++) stage.after(k * 0.06, () => stage.branded(ice ? 'ice' : 'stone', () => {
+      const at = mid.clone().addScaledVector(dir, k * 1.5);
+      ph.smash(at, 2.2, dir, 11);
+      for (const t of stage.targets) {
+        if (!t.alive || hurt.has(t)) continue;
+        const d = t.pos.clone().sub(at);
+        if (Math.abs(d.dot(dir)) < 1.6 + t.radius && Math.abs(d.dot(side)) < 3.6 + t.radius && Math.abs(d.y) < 4 + t.radius) { hurt.add(t); t.damage(110, 'blast', at); if (ice) t.freeze?.(2.5); }
+      }
+      if (k % 2 === 0) this.fx.dust(at.setY(stage.ground(at.x, at.z) + 0.3), 1.6);
+    }));
+    this.fellTrees(mid.clone().addScaledVector(dir, 6), 3);
+    this.hoop(ice ? 'frost' : 'sand', mid, 4, 0.4, 0.22, dir, 1);
+    this.fx.sfx.at(mid).boom(1.4);
+    this.fx.sfx.rumble(1.1, 0.5);
+    stage.shake(mid, 2);
+  }
+
+  /** The ground takes a blow from the player. `drop` is how far they fell into it. */
+  stomp(drop = 0) {
+    if ((this.cooldown.stomp ?? 0) > 0) return;
+    this.cooldown.stomp = 1.4;
+    const el: Element = this.active ? this.move.element : 'earth', k = Math.min(1, drop / 14), n: P = { radius: 9 + k * 6, strength: 7.5 + k * 5, dmg: 32 + k * 70, lift: 1, brk: 0 };
+    if (el === 'water') {
+      this.nova('air', n);
+      const f = this.stage.feet.clone();
+      this.stage.terrain.frost(f, n.radius * 0.8, 0.9);
+      this.stage.nature.douse(f, n.radius);
+      this.stage.branded('ice', () => this.freeze(f, n.radius * 0.7, 2));
+      this.fx.sfx.ice();
+    } else this.nova(el, el === 'fire' ? { ...n, lift: 0.5 } : n);
   }
 
   // ------------------------------------------------------------------ pillars and geysers
@@ -1656,6 +1806,7 @@ export class Bending {
     this.ride.update(dt, this.held && mv.kind === 'ride' ? aim : null, (share) => this.feed(mv, share));
     this.updateAura(dt > 0 || this.aura ? aim : null);
     this.gather.update(dt, this.active ? el : null, this.flight.flying, this.time);
+    this.updateCurtain(dt);
     this.updateBoulder(dt, aim);
     this.updateShots(dt);
     this.updateZones(dt);

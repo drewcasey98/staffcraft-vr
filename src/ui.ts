@@ -35,6 +35,31 @@ const ROWS: { id: MenuChoice; name: string; blurb: string; color: string }[] = [
   { id: 'elements', name: 'The Elements', blurb: 'Bend fire, water, earth and air. Ten moves each.', color: '#5fd0ff' },
 ];
 
+/** What your body can do, whatever power is chosen. */
+const MOVES: [string, string, string][] = [
+  ['Raise', '#9fe39a', 'With an element chosen, sweep both open hands up from your waist: a wall of it rises in front of you.'],
+  ['Shove', '#9fe39a', 'Push both palms at that wall and it flies at whoever is behind it.'],
+  ['Stomp', '#9fe39a', 'Jump and land, or throw both hands down hard. In the air it brings you down like a hammer.'],
+  ['Wave Rider', '#8fd8ff', 'A water power. Hold to surf where you point. Point up and the wave freezes into a ramp.'],
+  ['Stone Rider', '#e0b070', 'An earth power. Hold to fly on a slab of rock, straight through houses. Let go to park it.'],
+  ['Giant', '#ffd98a', 'Hurting enemies fills the gold bar under your health. When it is full, hold both arms up to the sky. For twenty seconds you are a giant made of your element.'],
+  ['As a giant', '#ffd98a', 'Your fists and your feet do the work. You take a third of the damage and nothing you walk into stays up.'],
+];
+
+/** What beats what. */
+const FIGHT: [string, string, string][] = [
+  ['Perfect counter', '#ffe07a', 'A ring closes on everything coming at you, and on fists about to land. Cut or hit it as the ring turns gold: time slows, they reel, and you do half again the damage for a while.'],
+  ['Shockwaves', '#ffe07a', 'They roll along the ground. Fly over them, or break them.'],
+  ['Armor', '#ffb070', 'Plates take most of the blow. Keep hitting one to break it, then aim for what it was covering.'],
+  ['Limbs', '#ffb070', 'Cut an arm off and it can no longer throw. Tear a wing and the dragon falls.'],
+  ['Wet + lightning', '#8fd8ff', 'Electrifies them, and jumps to everything wet nearby.'],
+  ['Burning + wind', '#ff9a50', 'Becomes a firestorm.'],
+  ['Wet + fire', '#e8e8f4', 'Scalds them in steam. Water also puts the Cinder King out.'],
+  ['Frozen + a blow', '#b8ecff', 'Shatters: stone, a blade or a blast.'],
+  ['Flight', '#8fdcff', 'In a battle you can fly for about eight seconds. Land anywhere, even on a roof, to get it back.'],
+  ['Winded', '#9fe39a', 'After a long string of attacks a boss stops to breathe. That is your moment.'],
+];
+
 export class UI {
   open = false;
   private panel: THREE.Mesh;
@@ -44,7 +69,7 @@ export class UI {
   private buttons: Button[] = [];
   private hover = '';
   private snap = false;
-  private page: 'main' | 'help' | 'fight' = 'main';
+  private page: 'main' | 'help' | 'moves' | 'fight' = 'main';
   /** Which column of the controls page to light up. */
   usingHands = false;
   private state: MenuState = { best: {}, difficulty: {}, powers: 'Spells', room: false, boss: 0, music: 'on' };
@@ -103,8 +128,9 @@ export class UI {
     this.buttons = [];
     const b = (id: string, x: number, y: number, w: number, h: number, title: string, sub = '', color = '#bfe8ff') => this.buttons.push({ id, x, y, w, h, title, sub, color });
     if (this.page !== 'main') {
-      if (this.page === 'help') b('fight', 206, 836, 300, 72, 'Fighting', '', '#ffb070'); else b('help', 206, 836, 300, 72, 'Controls', '', '#ffe07a');
-      b('back', 518, 836, 300, 72, 'Back', '', '#ffffff');
+      const tabs = ([['help', 'Controls', '#ffe07a'], ['moves', 'Body moves', '#9fe39a'], ['fight', 'Fighting', '#ffb070']] as const).filter(([id]) => id !== this.page);
+      tabs.forEach(([id, title, color], i) => b(id, 90 + i * 290, 836, 270, 72, title, '', color));
+      b('back', 670, 836, 264, 72, 'Back', '', '#ffffff');
       return;
     }
     if (this.state.room) {
@@ -148,9 +174,10 @@ export class UI {
     g.fillText('STAFFCRAFT', W / 2, 90);
     g.fillStyle = '#b8bccc';
     g.font = 'italic 28px Georgia, serif';
-    g.fillText(this.page === 'help' ? 'How to play' : this.page === 'fight' ? 'How to win' : this.state.room ? 'Your own room' : 'The valley of Emberfall', W / 2, 152);
+    g.fillText(this.page === 'help' ? 'How to play' : this.page === 'moves' ? 'Use your whole body' : this.page === 'fight' ? 'How to win' : this.state.room ? 'Your own room' : 'The valley of Emberfall', W / 2, 152);
     if (this.page === 'help') this.paintHelp(g);
-    if (this.page === 'fight') this.paintFight(g);
+    if (this.page === 'moves') this.paintRows(g, MOVES, 58);
+    if (this.page === 'fight') this.paintRows(g, FIGHT, 43);
     if (this.page !== 'main') this.paintKeys(g);
     else if (this.state.room) {
       g.fillStyle = '#e4e6f0';
@@ -262,20 +289,8 @@ export class UI {
     });
   }
 
-  /** The second page of help: what beats what. */
-  private paintFight(g: CanvasRenderingContext2D) {
-    const rows: [string, string, string][] = [
-      ['Perfect counter', '#ffe07a', 'A ring closes on everything coming at you, and on fists about to land. Cut or hit it as the ring turns gold: time slows, they reel, and you do half again the damage for a while.'],
-      ['Shockwaves', '#ffe07a', 'They roll along the ground. Fly over them, or break them.'],
-      ['Armor', '#ffb070', 'Plates take most of the blow. Keep hitting one to break it, then aim for what it was covering.'],
-      ['Limbs', '#ffb070', 'Cut an arm off and it can no longer throw. Tear a wing and the dragon falls.'],
-      ['Wet + lightning', '#8fd8ff', 'Electrifies them, and jumps to everything wet nearby.'],
-      ['Burning + wind', '#ff9a50', 'Becomes a firestorm.'],
-      ['Wet + fire', '#e8e8f4', 'Scalds them in steam. Water also puts the Cinder King out.'],
-      ['Frozen + a blow', '#b8ecff', 'Shatters: stone, a blade or a blast.'],
-      ['Flight', '#8fdcff', 'In a battle you can fly for about eight seconds. Land anywhere, even on a roof, to get it back.'],
-      ['Winded', '#9fe39a', 'After a long string of attacks a boss stops to breathe. That is your moment.'],
-    ];
+  /** A page of names and what they mean, with `gap` between one and the next. */
+  private paintRows(g: CanvasRenderingContext2D, rows: [string, string, string][], gap: number) {
     let y = 206;
     for (const [name, color, text] of rows) {
       g.textAlign = 'left'; g.textBaseline = 'middle';
@@ -288,7 +303,7 @@ export class UI {
         line += word + ' ';
       }
       g.fillText(line, 316, y + 4);
-      y += 50;
+      y += gap;
     }
   }
 
@@ -315,8 +330,9 @@ export class UI {
     this.camera.getWorldDirection(this.fwd).setY(0);
     if (this.fwd.lengthSq() < 1e-4) this.fwd.set(0, 0, -1);
     this.fwd.normalize();
-    this.panel.position.copy(this.tmp).addScaledVector(this.fwd, 2.1);
-    this.panel.position.y = this.tmp.y - 0.05;
+    this.panel.position.copy(this.tmp).addScaledVector(this.fwd, 2.1 * this.big);
+    this.panel.scale.setScalar(this.big);
+    this.panel.position.y = this.tmp.y - 0.05 * this.big;
     this.panel.lookAt(this.tmp.x, this.panel.position.y, this.tmp.z);
     this.panel.visible = true;
   }
@@ -354,7 +370,7 @@ export class UI {
   click(): boolean {
     if (!this.open || !this.hover) return false;
     const id = this.hover;
-    if (id === 'help' || id === 'back' || id === 'fight') { this.page = id === 'back' ? 'main' : id; this.hover = ''; this.layout(); this.paint(); }
+    if (id === 'help' || id === 'back' || id === 'moves' || id === 'fight') { this.page = id === 'back' ? 'main' : id; this.hover = ''; this.layout(); this.paint(); }
     else if (id === 'rebuild') this.actions.rebuild();
     else if (id === 'turn') { this.snap = this.actions.toggleTurn(); this.paint(); }
     else if (id === 'powers') this.actions.powers();
@@ -390,15 +406,18 @@ export class UI {
     this.placeBanner(1);
   }
 
+  /** How big the player is: things in front of a giant have to be giant too. */
+  private get big() { return this.camera.getWorldScale(new THREE.Vector3()).x; }
+
   private placeBanner(k: number) {
     this.camera.getWorldPosition(this.tmp);
     this.camera.getWorldDirection(this.fwd).setY(0);
     if (this.fwd.lengthSq() < 1e-4) this.fwd.set(0, 0, -1);
     this.fwd.normalize();
-    const want = this.tmp.clone().addScaledVector(this.fwd, 5.5);
-    want.y = this.tmp.y + 0.9;
+    const want = this.tmp.clone().addScaledVector(this.fwd, 5.5 * this.big);
+    want.y = this.tmp.y + 0.9 * this.big;
     this.banner.position.lerp(want, k);
-    this.banner.lookAt(this.tmp.x, this.banner.position.y - 0.6, this.tmp.z);
+    this.banner.lookAt(this.tmp.x, this.banner.position.y - 0.6 * this.big, this.tmp.z);
   }
 
   /** `pain` 0..1 flashes the edge of vision red; `low` pulses it when health is nearly gone. */
@@ -410,7 +429,7 @@ export class UI {
         this.placeBanner(Math.min(1, dt * 2.5));
         const age = this.bannerTotal - this.bannerLeft;
         (this.banner.material as THREE.MeshBasicMaterial).opacity = Math.min(1, age / 0.25, this.bannerLeft / 0.5);
-        this.banner.scale.setScalar(1 + 0.25 * Math.max(0, 1 - age / 0.2));
+        this.banner.scale.setScalar(this.big * (1 + 0.25 * Math.max(0, 1 - age / 0.2)));
       }
     }
     const v = Math.max(pain, low ? 0.35 + 0.2 * Math.sin(time * 6) : 0);

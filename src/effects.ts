@@ -6,6 +6,9 @@ export interface EmitOpts { drag?: number; gravity?: number; size?: number; grow
 export const DOT = 0, CLOUD = 1, FLAME = 2, GLINT = 3;
 
 /** Pooled point particles with per-particle size. One draw call for all of them. */
+/** In the headset, how big the player is: depth is measured in their own metres there, so dots have to shrink to match. */
+export const bigUniform = { value: 1 };
+
 export class Particles {
   readonly points: THREE.Points;
   private pos: Float32Array;
@@ -63,10 +66,11 @@ export class Particles {
       mat.blendDst = THREE.OneMinusSrcAlphaFactor;
     }
     mat.onBeforeCompile = (shader) => {
-      shader.vertexShader = 'attribute float aSize;\nattribute vec2 aLook;\nvarying vec2 vLook;\n' + shader.vertexShader
+      shader.uniforms.uBig = bigUniform;
+      shader.vertexShader = 'uniform float uBig;\nattribute float aSize;\nattribute vec2 aLook;\nvarying vec2 vLook;\n' + shader.vertexShader
         .replace('gl_PointSize = size;', 'gl_PointSize = size * aSize;\n vLook = aLook;')
         // cap the on-screen size so a puff right in your face doesn't eat the GPU
-        .replace('gl_PointSize *= ( scale / - mvPosition.z );', 'gl_PointSize = min( gl_PointSize * ( scale / - mvPosition.z ), 260.0 );');
+        .replace('gl_PointSize *= ( scale / - mvPosition.z );', 'gl_PointSize = min( gl_PointSize * ( scale / ( - mvPosition.z * uBig ) ), 260.0 );');
       // each particle picks one of four pictures from the atlas and turns it by its own angle
       shader.fragmentShader = 'varying vec2 vLook;\n' + shader.fragmentShader
         .replace('#include <map_particle_fragment>', `
