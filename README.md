@@ -321,6 +321,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/moves.ts` | Recognizing raise, shove, stomp and arms to the sky |
 | `src/titan.ts` | Giant form |
 | `src/surfaces.ts` | Which of the room's surfaces is a table, and where on it the village goes |
+| `src/eyes.ts` | Keeps the view right for a player who is far bigger than life (a giant, or somebody with a village on their table) |
 | `src/tabletop.ts` | A map on your table: cutting it out, finding the table, reaching in |
 | `src/outposts.ts` | The towers you place on it: the row, the bell, gold, and how each one fights |
 | `src/cast.ts` | Sculpted shapes put together into one drawable thing |

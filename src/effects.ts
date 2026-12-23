@@ -10,8 +10,6 @@ import { ENERGIES, energyClock, energyMaterial } from './energy';
 export { CLOUD, DOT, FLAME, GLINT, SPLASH, STREAK };
 export interface EmitOpts { drag?: number; gravity?: number; size?: number; grow?: number; alpha?: number; /** one of the pictures in sprites.ts */ shape?: number; spin?: number }
 
-/** In the headset, how big the player is: depth is measured in their own metres there, so dots have to shrink to match. */
-export const bigUniform = { value: 1 };
 const clock = energyClock;
 
 /** Pooled point particles with per-particle size. One draw call for all of them. */
@@ -74,9 +72,9 @@ export class Particles {
     }
     const smoke = !additive && !flame;
     mat.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, { uBig: bigUniform, uNow: clock, uNoise: { value: noiseTexture() }, uSunAt: sunAt, uPuffSun: puffSun, uPuffSky: puffSky, uSpellAt: spellAt, uSpellColor: spellColor });
+      Object.assign(shader.uniforms, { uNow: clock, uNoise: { value: noiseTexture() }, uSunAt: sunAt, uPuffSun: puffSun, uPuffSky: puffSky, uSpellAt: spellAt, uSpellColor: spellColor });
       shader.vertexShader = /* glsl */ `
-        uniform float uBig; attribute float aSize; attribute vec4 aLook; varying vec4 vLook; varying float vNear;
+        attribute float aSize; attribute vec4 aLook; varying vec4 vLook; varying float vNear;
         ${additive ? 'attribute vec3 aVel;' : ''}
         ${smoke ? `uniform vec3 uSunAt; uniform vec4 uSpellAt[${SPELLS}]; uniform vec3 uSpellColor[${SPELLS}]; varying vec3 vSun; varying vec3 vGlow;` : ''}
       ` + shader.vertexShader
@@ -99,7 +97,7 @@ export class Particles {
           vGlow *= 0.05;` : ''}
           gl_PointSize = grown;`)
         // cap the on-screen size so a puff right in your face doesn't eat the GPU
-        .replace('gl_PointSize *= ( scale / - mvPosition.z );', `gl_PointSize = min( gl_PointSize * ( scale / ( - mvPosition.z * uBig ) ), ${flame ? '340.0' : '280.0'} );`);
+        .replace('gl_PointSize *= ( scale / - mvPosition.z );', `gl_PointSize = min( gl_PointSize * ( scale / - mvPosition.z ), ${flame ? '340.0' : '280.0'} );`);
       // each particle turns its picture by its own angle
       shader.fragmentShader = /* glsl */ `
         varying vec4 vLook; varying float vNear; uniform sampler2D uNoise; uniform float uNow;

@@ -56,7 +56,7 @@ import { Boundary } from './boundary';
 import { Room } from './room';
 import { BodyMoves, type BodyMove } from './moves';
 import { Titan } from './titan';
-import { bigUniform } from './effects';
+import { plainEyes } from './eyes';
 import { Locomotion, type MoveInput } from './locomotion';
 import { AimGuide } from './aim';
 
@@ -112,6 +112,7 @@ async function start() {
   renderer.xr.enabled = true;
   renderer.xr.setReferenceSpaceType('local-floor');
   renderer.xr.setFoveation(1);
+  plainEyes(renderer);
   document.body.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
@@ -957,7 +958,6 @@ async function start() {
     titan.allowed = !roomMode;
     titan.watch(worldDt, horde.list, !game.playing);
     body.giantReady = titan.ready;
-    bigUniform.value = inVR ? player.scale.x : 1;
     if (titan.ready && !giantWas && !ui.open && giantTold < (game.playing ? 4 : 1)) { giantTold++; ui.say('Giant form is ready', inVR ? 'Hold both arms up to the sky' : 'Press B', '#ffd98a', 3); fx.sfx.charge(0.6); }
     giantWas = titan.ready;
     folk.update(worldDt, horde.list);
