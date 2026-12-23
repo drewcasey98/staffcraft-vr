@@ -42,7 +42,7 @@ export const MISSIONS: Mission[] = [
   // --- the old village
   { name: 'They came at dawn', brief: 'Old Tobb: "Stones are walking up the road. You are the only one awake."', done: 'The square is quiet again', at: [0, 0], you: [0, 14, 0], sky: 'day', goal: { do: 'slay', waves: [[g, g, g], [g, g, a, a]] } },
   { name: 'Hold the chapel', brief: 'Hanne: "The children are in the chapel. Do not let it fall."', done: 'Everyone inside is safe', at: [0, -26], you: [0, -14, 0], sky: 'day', goal: { do: 'protect', what: 'chapel', waves: [[g, g, g], [g, g, s, a], [B, g, g]] } },
-  { name: 'What woke them', brief: 'The bell is ringing by itself. Something is standing up beyond the chapel.', done: 'The Colossus falls, but it was following orders', at: [0, -42], you: [0, 22, 0], sky: 'dusk', goal: { do: 'boss', who: 'colossus', hp: 2800, at: [0, -42] } },
+  { name: 'What woke them', brief: 'The bell is ringing by itself. Something is standing up beyond the chapel.', done: 'The Colossus falls, but it was following orders', at: [-1, -57], you: [-8, -32, -0.27], sky: 'dusk', goal: { do: 'boss', who: 'colossus', hp: 2800, at: [-1, -57] } },
   // --- the lake
   { name: 'Light the lamp', brief: 'Corvin: "Boats are lost out there. Get to the lighthouse and wake the lamp."', done: 'The lamp is burning. The boats turn home', at: [-20, 82], you: [-17.4, 69.3, 2.94], sky: 'night', goal: { do: 'hold', seconds: 40, waves: [[g, g, a], [b, b], [h, h, a]] } },
   { name: 'The woman on the water', brief: 'Maren guards the lake for someone. She will not say who.', done: 'Maren: "It is not me you should worry about. It is what I was holding down."', at: [-40, 66], you: [-16.5, 65, Math.PI / 2], sky: 'rain', goal: { do: 'duel', who: 'maren' } },

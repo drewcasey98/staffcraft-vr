@@ -107,6 +107,9 @@ export class Particles {
     this.spin[i] = o.spin ?? (shape === DOT ? 0 : (Math.random() - 0.5) * (shape === FLAME ? 0.8 : 1.6));
   }
 
+  /** When these are drawn, among everything else that is see-through. */
+  order(n: number) { this.points.renderOrder = n; }
+
   burst(center: THREE.Vector3, count: number, speed: number, color: THREE.Color, life: number, o: EmitOpts = {}) {
     const v = new THREE.Vector3();
     for (let k = 0; k < count; k++) {

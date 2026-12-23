@@ -254,6 +254,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/shapes.ts` | The sculpted pieces enemies are made of (`shapes.bin`, made by `npm run sculpt`) |
 | `tools/clay.ts`, `tools/bodies.ts`, `tools/beasts.ts` | How those pieces are sculpted: the tools, the people and stone folk, the creatures |
 | `src/folk.ts` | Rivals, masters and archers: one body, different clothes |
+| `src/cinema.ts` | The title sequence and the name cards. The entrances themselves are the `enter` methods of the bosses, masters and rival |
 | `src/enemies.ts` | What every enemy shares (a body of pieces, armor plates, limbs, reeling) and the golems |
 | `src/squad.ts` | Archers, shield carriers, burrowers, harriers, and the brain that times them |
 | `src/shots.ts` | Projectiles, shockwaves, counters |

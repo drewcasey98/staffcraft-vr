@@ -29,6 +29,32 @@ export abstract class Giant extends Boss {
     this.stage.fx.sfx.at(this.root).rumble(3, 0.9);
   }
 
+  protected entered() { super.entered(); this.risen = 9; this.lift = 0; this.burning = this.alight; }
+  /** Whether it burns from the start. */
+  protected alight = false;
+
+  /** Dust and tremors around where it is coming out of the ground. */
+  protected quake(dt: number, k: number) {
+    const stage = this.stage, r = 8 * k + 2;
+    if (Math.random() < dt * 26 * k) stage.fx.dust(this.root.clone().add(new THREE.Vector3((Math.random() - 0.5) * r * 2, 0.2, (Math.random() - 0.5) * r * 2)), 3);
+    if (Math.random() < dt * 5 * k) stage.fx.debris(this.root.clone().add(new THREE.Vector3((Math.random() - 0.5) * r, 0.3, (Math.random() - 0.5) * r)), 5, 7, '#7a6f60', 0.3);
+    if (Math.random() < dt * 9 * k) stage.shake(this.root, 1.6);
+  }
+  /** Something this heavy lands (a fist, a foot, a hammer). */
+  protected thump(at: THREE.Vector3, size: number) {
+    const stage = this.stage;
+    stage.terrain.ripple(at, size);
+    for (let i = 0; i < 5 * size; i++) stage.fx.dust(at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 5, 0.2, (Math.random() - 0.5) * 5)), 3);
+    stage.fx.debris(at, 10, 8, '#7a6f60', 0.35);
+    stage.fx.sfx.at(at).boom(1 + size);
+    stage.shake(at, 3 * size);
+  }
+  /** The ground in front of it, a little to one side. */
+  protected before(side: number, ahead: number) {
+    const f = this.forward();
+    return onGround(this.stage, this.root.x + f.x * ahead + f.z * side, this.root.z + f.z * ahead - f.x * side);
+  }
+
   protected plateBroken(id: string) {
     // both shins gone: it can't hold itself up for a moment
     if (id.startsWith('shin') && !this.plates.has('shinL') && !this.plates.has('shinR')) { this.stagger(4.5); this.stage.terrain.ripple(this.root, 2); this.stage.fx.sfx.at(this.root).boom(3); }

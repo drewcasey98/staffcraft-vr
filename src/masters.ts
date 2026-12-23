@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Horde, part, type EnemyKind, type PartDef, type Swing } from './enemies';
+import { ease, Horde, part, type EnemyKind, type PartDef, type Swing } from './enemies';
 import { ELBOW, folk, HEAD, HIPS, PALM, shoulder } from './folk';
 import { Boss, onGround, type Move } from './boss';
 import type { FlowStyle, Stream } from './flow';
@@ -97,6 +97,60 @@ abstract class Master extends Boss {
     this.radius = 0.95;
     this.addBar(2.4);
   }
+
+  readonly entrance = { long: 6.4, name: 3.1, again: 2.2 };
+  private readonly berth = new THREE.Vector3();
+  /** Each comes the way their element would: out of a fire, up on the water, together out of stones, down on the wind. */
+  protected enter(t: number, dt: number) {
+    const { stage } = this, { fx } = stage, A = this.angles, b = this.berth, V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z), r = () => Math.random() - 0.5;
+    if (!b.lengthSq()) b.copy(this.root).setY(Math.max(stage.ground(this.root.x, this.root.z), stage.terrain.waterLevel));
+    this.root.copy(b);
+    // a stance to be remembered in: the arms come up and round, and the last of it is a fist toward you
+    const pose = ease(t, 2.6, 3.4), punch = ease(t, 4.7, 4.86) * (1 - ease(t, 5.6, 6.2));
+    A.armL = -0.35 - 0.75 * pose; A.armR = 0.25 * pose - 1.85 * punch - 0.2; A.legL = -0.3 * pose; A.legR = 0.38 * pose; A.head = 0.45 * (1 - pose); this.lean = 0.1 * pose + 0.12 * punch;
+    this.face(stage.feet, dt, 9);
+    if (this.el === 'fire') {
+      const k = ease(t, 0, 0.7) * (1 - ease(t, 2.2, 3)), back = 5 * (1 - ease(t, 1.5, 2.8)), f = this.forward();
+      this.root.addScaledVector(f, -back); this.root.y = Math.max(stage.ground(this.root.x, this.root.z), stage.terrain.waterLevel);
+      const walk = Math.sin(t * 6) * 0.55 * ease(t, 1.4, 1.7) * (1 - ease(t, 2.6, 2.9)); A.legL += walk; A.legR -= walk;
+      const c = b.clone().addScaledVector(f, -5);
+      for (let i = 0; i < 4; i++) if (Math.random() < k * dt * 60) { const a = Math.random() * 6.28, q = 1.7; fx.flame.emit(V(c.x + Math.cos(a) * q, c.y, c.z + Math.sin(a) * q), V(-Math.sin(a) * 3, 5 + Math.random() * 4, Math.cos(a) * 3), this.glow, 1, { size: 0.9, grow: 1.2 }); }
+      if (k > 0.05) fx.glowAt(c.clone().setY(c.y + 1.6), this.glow, 4 * k);
+      this.lift = t < 1.4 ? -9 : 0; // not there until the fire is
+    } else if (this.el === 'water') {
+      const up = ease(t, 1.2, 2.3), down = ease(t, 2.6, 3.6), h = 5.2 * up * (1 - down) + this.high * down;
+      this.lift = -4 * (1 - up) + h;
+      this.yaw += (1 - ease(t, 1.6, 3)) * dt * 9;
+      for (let i = 0; i < 6; i++) if (t < 3.4 && Math.random() < dt * 60 * (0.3 + up)) { const a = Math.random() * 6.28, q = 1.1 + 0.6 * Math.random(); fx.glow.emit(V(b.x + Math.cos(a) * q, b.y, b.z + Math.sin(a) * q), V(-Math.sin(a) * 3.5, 3 + 1.6 * h + Math.random() * 2, Math.cos(a) * 3.5), this.glow, 0.9, { size: 0.16, gravity: -9 }); }
+      if (t < 3.4 && Math.random() < dt * 14) fx.smoke.emit(V(b.x + r() * 3, b.y, b.z + r() * 3), V(r(), 2 + h * 0.4, r()), this.glow, 0.9, { size: 1, grow: 1.6, alpha: 0.25 });
+    } else if (this.el === 'earth') {
+      const up = ease(t, 1.4, 2.5);
+      this.lift = -this.height * (1 - up);
+      if (t < 2.6 && Math.random() < dt * 26) fx.dust(V(b.x + r() * 5, b.y + 0.2, b.z + r() * 5), 2);
+      if (t < 2.5 && Math.random() < dt * 12) fx.debris(V(b.x + r() * 4, b.y + 0.2, b.z + r() * 4), 4, 6, '#8a7a5c', 0.24);
+      const step = ease(t, 4.2, 4.6) * (1 - ease(t, 4.72, 4.82)); A.legL -= 0.8 * step;
+    } else {
+      const down = 1 - (1 - THREE.MathUtils.clamp((t - 0.5) / 2.5, 0, 1)) ** 2.4;
+      this.lift = 26 * (1 - down) + this.high;
+      this.yaw += (1 - ease(t, 1.8, 3)) * dt * 14;
+      A.armL = -1.5 + 0.5 * pose; A.legL = A.legR = 0.35 * (1 - pose);
+      if (t < 3.2) for (let i = 0; i < 2; i++) if (Math.random() < dt * 40) { const a = t * 9 + i * 3.14, q = 2.4; fx.smoke.emit(V(b.x + Math.cos(a) * q, b.y + this.lift + r() * 5, b.z + Math.sin(a) * q), V(-Math.sin(a) * 7, -1, Math.cos(a) * 7), this.glow, 0.7, { size: 0.5, grow: 1.8, alpha: 0.22 }); }
+    }
+    const from = this.pos.clone();
+    if (this.cue(0.1)) { if (this.el === 'earth') fx.sfx.at(b).rumble(2.6, 0.8); else fx.sfx.at(b).whoosh(); }
+    if (this.cue(this.el === 'air' ? 2.5 : 1.45)) {
+      fx.shock(b, this.glow, 6, 0.5, 0.45); stage.shake(b, 3); fx.sfx.at(b)[this.el === 'earth' ? 'boom' : 'whoosh'](2);
+      if (this.el === 'earth') stage.terrain.ripple(b, 1.4);
+    }
+    if (this.cue(4.8)) {
+      fx.shock(from, this.glow, 8, 0.55, 0.5); fx.sfx.at(from).boom(1.5); fx.sfx.at(from).cast(); stage.shake(b, 3);
+      if (this.el === 'earth') stage.terrain.ripple(b, 1.6);
+      const f = this.forward();
+      for (let i = 0; i < 34; i++) { const v = f.clone().multiplyScalar(6 + Math.random() * 9).add(V(r() * 5, r() * 4 + 1, r() * 5)); if (this.el === 'fire') fx.flame.emit(from.clone(), v, this.glow, 0.7, { size: 0.6, grow: 1.4, drag: 2 }); else fx.glow.emit(from.clone(), v, this.glow, 0.9, { size: 0.13, drag: 1.5, gravity: this.el === 'air' ? 0 : -6 }); }
+    }
+    this.hands();
+  }
+  protected entered() { super.entered(); this.lift = Math.max(0, this.lift); }
 
   protected get turns() { return [0.68, 0.36]; }
   protected rest() { return (this.nightmare ? [1.5, 1.1, 0.7] : [2.6, 2, 1.5])[this.phase - 1] / this.pace; }

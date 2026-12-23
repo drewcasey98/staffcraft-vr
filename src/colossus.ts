@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { golemParts, Horde, part, type PartDef, type Swing } from './enemies';
+import { golemParts, ease, Horde, part, type PartDef, type Swing } from './enemies';
 import { Giant } from './giant';
 import { TILE } from './atlas';
 
@@ -42,6 +42,38 @@ export class Colossus extends Giant {
     this.armor('helm', 240 * k);
     this.limbs.armL = this.limbs.armR = 300 * k * horde.toughness;
   }
+
+  readonly entrance = { long: 8.2, name: 5.1, again: 4.3 };
+  /** One fist out of the ground, then the other, and then it hauls itself up between them, cold, and wakes. */
+  protected enter(t: number, dt: number) {
+    const A = this.angles, { fx } = this.stage, ph = this.stage.physics;
+    const push = ease(t, 2.5, 4.3), wake = ease(t, 4.9, 5.6);
+    this.face(this.stage.feet, dt);
+    this.lift = -this.height * (1.0 - 0.13 * ease(t, 1.2, 1.5)) * (1 - push);
+    const up = -3.05, down = -1.15;
+    A.armR = THREE.MathUtils.lerp(up * ease(t, 0.95, 1.3), down, ease(t, 1.7, 2.6)) * (1 - ease(t, 3.9, 4.7)) + 0.35 * wake * (1 - ease(t, 6.6, 7.2));
+    A.armL = THREE.MathUtils.lerp(up * ease(t, 1.75, 2.1), down, ease(t, 2.3, 2.9)) * (1 - ease(t, 3.9, 4.7)) + 0.35 * wake * (1 - ease(t, 6.6, 7.2));
+    // it comes up bent double, stands with its head hanging, and lifts it
+    this.lean = 0.62 * (1 - ease(t, 3.4, 4.6)) * ease(t, 2, 2.6) - 0.2 * wake * (1 - ease(t, 6.4, 7));
+    A.head = 0.62 * (1 - wake) - 0.25 * wake * (1 - ease(t, 6.3, 7));
+    const step = ease(t, 6.7, 7.15) * (1 - ease(t, 7.25, 7.42));
+    A.legR = -0.85 * step; A.legL = 0.14 * step;
+    this.stiff.elbowL = this.stiff.elbowR = -0.08 - 0.5 * push;
+    this.quake(dt, t < 4.4 ? 0.4 + 0.6 * ease(t, 0, 1.4) : 0);
+    // the fire in the cracks: hardly there, then all at once
+    const heat = t < 4.9 ? 0.05 : 1 + 1.6 * Math.max(0, 1 - Math.abs(t - 5.6) / 0.8);
+    for (const p of this.parts) if (p.def.ember && !p.piece.gone) ph.setEmber(p.piece, heat);
+    for (const p of this.parts) if (p.def.glow && !p.piece.gone) ph.setGlow(p.piece, (p.def.glow ?? 1) * (t < 4.9 ? 0.04 : 1));
+    if (this.cue(0.15)) fx.sfx.at(this.root).rumble(4.4, 0.9);
+    if (this.cue(1.25)) this.thump(this.before(-3.4, 0), 1.2);
+    if (this.cue(2.05)) this.thump(this.before(3.4, 0), 1.4);
+    if (this.cue(2.6)) this.thump(this.before(-3, 4), 1);
+    if (this.cue(3.0)) fx.sfx.at(this.pos).growl(1.8);
+    if (this.cue(4.95)) { fx.sfx.at(this.pos).charge(0.6); }
+    if (this.cue(5.6)) { fx.sfx.at(this.pos).roar(); fx.shock(this.pos, RED, 16, 0.8, 0.5); this.stage.shake(this.root, 5); }
+    if (this.cue(7.36)) { this.thump(this.before(-1.4, 2.6), 2); fx.shock(this.before(-1.4, 2.6), RED, 12, 0.6, 0.35); }
+  }
+  protected entered() { super.entered(); delete this.stiff.elbowL; delete this.stiff.elbowR; for (const p of this.parts) if (p.def.ember && !p.piece.gone) this.stage.physics.setEmber(p.piece, p.def.heat ?? 1); }
 
   protected onPhase(n: number) {
     const { fx } = this.stage;

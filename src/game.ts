@@ -27,18 +27,18 @@ export const MODES: { id: Mode; name: string; blurb: string }[] = [
 
 /** The bosses: where each one appears, where you stand, and what to know about it. */
 export const BOSSES: { id: BossKind; name: string; blurb: string; color: string; intro: string; hp: number; at: [number, number]; you: [number, number, number]; end: string }[] = [
-  { id: 'colossus', name: 'Colossus', blurb: 'Break its armor, take its arms, find the core.', color: '#ff5a3a', intro: 'Something is waking beyond the chapel', hp: 4200, at: [0, -42], you: [0, 22, 0], end: 'The Colossus falls' },
-  { id: 'serpent', name: 'Lake Serpent', blurb: 'Always soaked: lightning. The gem is on its brow.', color: '#4fc8ff', intro: 'The lake is moving', hp: 3900, at: [-39, 66], you: [-14, 40, 0.75 * Math.PI], end: 'The lake is still' },
+  { id: 'colossus', name: 'Colossus', blurb: 'Break its armor, take its arms, find the core.', color: '#ff5a3a', intro: 'Something is waking under the castle green', hp: 4200, at: [-1, -57], you: [-8, -32, -0.27], end: 'The Colossus falls' },
+  { id: 'serpent', name: 'Lake Serpent', blurb: 'Always soaked: lightning. The gem is on its brow.', color: '#4fc8ff', intro: 'The lake is moving', hp: 3900, at: [-39, 66], you: [-18.2, 51, 2.2], end: 'The lake is still' },
   { id: 'dragon', name: 'Storm Dragon', blurb: 'Meet it in the air. Tear a wing and it falls.', color: '#b8a0ff', intro: 'Look up', hp: 3600, at: [0, -74], you: [0, 30, 0], end: 'The sky clears' },
-  { id: 'cinder', name: 'Cinder King', blurb: 'Put its fire out with water, then break it.', color: '#ff9a3a', intro: 'The grass is starting to smoke', hp: 4400, at: [0, -42], you: [0, 22, 0], end: 'The fire dies' },
+  { id: 'cinder', name: 'Cinder King', blurb: 'Put its fire out with water, then break it.', color: '#ff9a3a', intro: 'The grass is starting to smoke', hp: 4400, at: [23, -56], you: [8, -35, -0.62], end: 'The fire dies' },
 ];
 
 /** Who a duel can be against, and where each of them waits. The first is best of three rounds; the masters fight one long one. */
 export const RIVALS: { id: 'duel' | MasterKind; name: string; blurb: string; color: string; intro: string; at: [number, number]; you: [number, number, number]; end: string }[] = [
   { id: 'duel', name: 'The Rival', blurb: 'Three rounds against another mage.', color: '#c060ff', intro: 'Best the other mage three times', at: [0, 0], you: [0, 14, 0], end: 'The Rival yields' },
   { id: 'ashka', name: 'Ashka, Fire', blurb: 'In the arena. Never stops coming. Water wears her down.', color: '#ff8a3a', intro: 'The braziers in the arena are lit', at: [62, -63], you: [62, -52, 0], end: 'Ashka bows' },
-  { id: 'maren', name: 'Maren, Water', blurb: 'On the lake, over drifting ice. Stone and lightning hurt her.', color: '#4fc0ff', intro: 'Someone is standing on the lake', at: [-40, 66], you: [-16.5, 65, Math.PI / 2], end: 'Maren sinks away' },
-  { id: 'orrin', name: 'Orrin, Earth', blurb: 'At the old stones. Break his armor. Wind wears him down.', color: '#d8a860', intro: 'The old stones have a keeper', at: [-81, -72], you: [-78, -52, 0.2], end: 'Orrin sits down' },
+  { id: 'maren', name: 'Maren, Water', blurb: 'On the lake, over drifting ice. Stone and lightning hurt her.', color: '#4fc0ff', intro: 'Someone is standing on the lake', at: [-37, 58], you: [-19, 55.5, 1.44], end: 'Maren sinks away' },
+  { id: 'orrin', name: 'Orrin, Earth', blurb: 'At the old stones. Break his armor. Wind wears him down.', color: '#d8a860', intro: 'The old stones have a keeper', at: [-81, -72], you: [-75.5, -57, 0.35], end: 'Orrin sits down' },
   { id: 'sael', name: 'Sael, Air', blurb: 'Among hanging stones on the castle green. Fire hurts him.', color: '#c8baff', intro: 'The wind is holding up the stones', at: [0, -54], you: [0, -34, 0], end: 'The wind drops' },
 ];
 
@@ -59,6 +59,8 @@ export interface GameHooks {
   table(): void;
   /** The dragon is wanted here and now. */
   dragon(): void;
+  /** Someone worth an entrance is here. */
+  entrance(e: Enemy, brief?: boolean): void;
   /** Something fell. */
   fell(kind: string): void;
   /** Between waves, with something in the purse: time to build. */
@@ -216,6 +218,7 @@ export class Game {
     const m = this.story.mission;
     this.hooks.sky(m.sky);
     this.hooks.place(...m.you);
+    if (m.goal.do === 'boss' || m.goal.do === 'duel') this.stage.clearSight(m.you, m.goal.do === 'boss' ? m.goal.at : m.at);
     this.story.prepare();
     this.boss = null;
     this.hp = this.maxHp;
@@ -250,6 +253,9 @@ export class Game {
   /** The difficulty of the fight going on now. */
   get level() { return DIFFICULTY[this.difficulty[this.mode] ?? 1]; }
 
+  /** The one this fight is about is still making an entrance: nobody gets hurt, and no clock runs. */
+  get staged() { return !!this.boss && this.boss.entering >= 0 && !this.waves; }
+
   get nightmare() { return this.playing && this.level.name === 'Nightmare'; }
 
   /** The piece of music that fits what is going on. */
@@ -259,6 +265,7 @@ export class Game {
   get heat() {
     if (!this.playing) return 0;
     if (this.state !== 'fight') return 0.3;
+    if (this.staged) return 0.08;
     if (this.mode === 'trial') return 0.45 + 0.4 * (this.trials.trial.rings ? this.trials.part : 1 - this.trials.part);
     const danger = this.hp < 40 ? 0.15 : 0, boss = this.boss ? 1 - this.boss.hp / this.boss.maxHp : 0;
     if (this.mode === 'duel') return 0.5 + this.round * 0.1 + boss * 0.2 + danger;
@@ -333,8 +340,8 @@ export class Game {
     if (mode === 'table') { this.hooks.table(); this.folk.start(TABLE, TABLE.r - 4); for (const w of this.folk.wards) this.stage.physics.sturdy.set(w.b.structure, { hold: 0.62, spare: true }); this.hooks.banner('Tabletop', 'They are small. You are not', '#ffd98a', 3); }
     if (mode === 'haunt') this.hooks.banner('Golems in the House', 'They are under the floor. Stay where you have room to move', '#7affd0', 3);
     if (mode === 'defend') { this.folk.start(); this.hooks.place(0, 9, 0); this.hooks.banner('Save the Village', 'They have come for the town, not for you', '#7ae0c0', 3); }
-    if (mode === 'duel') { const r = this.rival; this.hooks.place(...r.you); if (this.master) dressArena(this.stage, r.id, new THREE.Vector3(r.at[0], 0, r.at[1])); this.hooks.banner(this.master ? r.name : 'Rival Duel', r.intro, r.color, 2.8); }
-    if (mode === 'colossus') { const f = this.foe; this.hooks.place(...f.you); this.hooks.banner(f.name, f.intro, f.color, 2.8); }
+    if (mode === 'duel') { const r = this.rival; this.hooks.place(...r.you); this.stage.clearSight(r.you, r.at); if (this.master) dressArena(this.stage, r.id, new THREE.Vector3(r.at[0], 0, r.at[1])); this.hooks.banner('', r.intro, r.color, 2.6); }
+    if (mode === 'colossus') { const f = this.foe; this.hooks.place(...f.you); this.stage.clearSight(f.you, f.at); this.hooks.banner('', f.intro, f.color, 2.6); }
   }
 
   /** An upgrade was taken: some of them do something at once. */
@@ -377,7 +384,7 @@ export class Game {
   }
 
   hurt(amount: number, from: THREE.Vector3) {
-    if (!this.playing || this.mode === 'trial' || this.mode === 'table' || this.state === 'over' || amount <= 0) return;
+    if (!this.playing || this.mode === 'trial' || this.mode === 'table' || this.state === 'over' || amount <= 0 || this.staged) return;
     // a moment of grace after each hit, so a crowd can't land everything at once
     if (this.sinceHurt < 0.45) return;
     if (amount > 4 && this.stage.boons.block()) { this.sinceHurt = 0; return; }
@@ -437,6 +444,19 @@ export class Game {
       fallback = [x, z];
     }
     return fallback;
+  }
+
+  /** A place to appear that the player is looking at, with nothing in the way. */
+  private inView(rMin: number, rMax: number): [number, number] {
+    const { head, look, feet, physics } = this.stage, fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(look), to = new THREE.Vector3();
+    let best: [number, number] | null = null, most = 0.2;
+    for (let i = 0; i < 40; i++) {
+      const [x, z] = this.spawnPoint(rMin, rMax);
+      to.set(x, this.stage.ground(x, z) + 1.6, z).sub(head);
+      const d = to.length(), k = to.divideScalar(d).dot(fwd);
+      if (k > most && Math.hypot(x - feet.x, z - feet.z) >= rMin - 1 && !physics.raycast(head, to, d) && !physics.raycast(head, to.clone().multiplyScalar(d).add(new THREE.Vector3(0, -1.1, 0)).normalize(), d)) { most = k; best = [x, z]; }
+    }
+    return best ?? this.spawnPoint(rMin, rMax);
   }
 
   /** Where a wave of the defence comes from: the edge of town, all from about the same side. */
@@ -517,9 +537,10 @@ export class Game {
 
   private nextRound() {
     this.round++;
-    if (this.master) { this.boss = this.horde.spawn(this.rival.id as MasterKind, ...this.rival.at); this.stage.fx.sfx.warn(); return; }
-    const [x, z] = this.spawnPoint(14, 22);
+    if (this.master) { this.boss = this.horde.spawn(this.rival.id as MasterKind, ...this.rival.at); this.hooks.entrance(this.boss); return; }
+    const [x, z] = this.round === 1 ? this.inView(14, 21) : this.spawnPoint(14, 22);
     this.boss = this.horde.spawn('rival', x, z, (280 + 90 * this.round) * (this.nightmare ? 1.6 : 1), 0.85 + this.round * 0.15);
+    if (this.round === 1) { this.hooks.entrance(this.boss); return; }
     this.hooks.banner(`Round ${this.round}`, this.round === 3 ? 'The Rival is done holding back' : '', '#c060ff', 2);
     this.stage.fx.sfx.warn();
   }
@@ -545,7 +566,7 @@ export class Game {
       if (this.timer > 0) return;
       if (this.mode === 'trial') { this.state = 'fight'; this.trials.begin(); this.hooks.banner('Go', '', '#9fe39a', 0.8); return; }
       if (this.mode === 'story') {
-        if (!this.onward) { this.state = 'fight'; this.story.begin(); this.boss = this.story.boss; return; }
+        if (!this.onward) { this.state = 'fight'; this.story.begin(); this.boss = this.story.boss; if (this.boss) this.hooks.entrance(this.boss); return; }
         if (!this.chosen) { this.state = 'choose'; this.stage.boons.offer(this.mode, this.nightmare, false, `Next: ${MISSIONS[this.story.index + 1].name}`); return; }
         this.story.index++;
         this.horde.clear();
@@ -562,6 +583,7 @@ export class Game {
       else if (this.mode === 'duel') this.nextRound();
       else {
         this.boss = this.horde.spawn(this.foe.id, ...this.foe.at, this.foe.hp);
+        this.hooks.entrance(this.boss);
         this.addTimer = 22;
       }
       return;
@@ -569,6 +591,7 @@ export class Game {
 
     if (this.state === 'choose') return; // until a card is taken
 
+    if (this.staged) return;
     this.clock += dt;
     if (this.mode === 'story') {
       const end = this.story.update(dt);
@@ -600,7 +623,7 @@ export class Game {
       const big = BOSSES.some((b) => b.id === s.kind);
       const [x, z] = this.raid ? this.edgePoint() : big ? this.spawnPoint(38, 48) : this.spawnPoint(18, 34);
       const e = this.horde.spawn(s.kind, x, z, big ? 1800 : undefined);
-      if (big) this.boss = e;
+      if (big) { this.boss = e; this.hooks.entrance(e, true); }
     }
 
     if (this.raid) {

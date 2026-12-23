@@ -56,6 +56,8 @@ export abstract class Boss extends Enemy {
 
   protected jolt() { this.stage.fx.shock(this.pos, new THREE.Color('#9fd8ff'), this.radius * 1.4, 0.35, 0.6); }
 
+  protected entered() { super.entered(); this.queue = []; this.move = ''; this.t = this.prev = -1; this.cd = 1.1; }
+
   protected reeling() { this.queue = []; this.move = ''; this.t = -1; this.strikeIn = Infinity; this.cd = 1.2; }
 
   protected think(dt: number) {

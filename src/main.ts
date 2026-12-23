@@ -39,6 +39,7 @@ import { BOSSES, Game, RIVALS, TOWN_HP, type Mode } from './game';
 import { Music } from './music';
 import { UI } from './ui';
 import type { MenuChoice } from './menu';
+import { Cinema } from './cinema';
 import { Hud } from './hud';
 import { XRInput } from './xrInput';
 import { Ring } from './ring';
@@ -426,10 +427,12 @@ async function start() {
     sky: (kind) => { if (kind) weather.set(kind, true); else weather.choose(true); },
     dragon: () => { mount.reset(); mount.call(); },
     table: () => { if (!table.on) { room.clear(); horde.den = null; table.begin(camera.position, camera.rotation.reorder('YXZ').y); } },
+    entrance: (e, brief) => cinema.entrance(e, brief),
     fell: (kind) => { if (kind === 'dragon' && mount.tame()) stage.after(3.5, () => ui.say('The dragon is yours', 'Hold your right arm straight up to call it', '#c8b8ff', 5)); },
     build: () => { casting.end(); pushMenu(); ui.show('town'); },
     guard: () => Math.max(bending.guard, titan.active ? 0.65 : 0),
   }, folk, village.buildings);
+  const cinema = new Cinema(scene, stage, music, mount, renderer);
   locomotion.onHopOff = () => { bending.ride.drop(); mount.dismiss(); };
   mount.onMounted = () => { bending.ride.drop(); ui.say('Look where you want to fly', renderer.xr.isPresenting ? 'Close your right fist: it breathes lightning. Pinch left to hang still. Right arm up to get off' : 'F breathes lightning. S to hang still. Space to get off', '#c8b8ff', 5); };
   const callDragon = () => {
@@ -448,11 +451,11 @@ async function start() {
   // --- VR input
   boons.onPick = (b) => { game.picked(b); };
   const xr = new XRInput(renderer, player, scene, camera, {
-    castBegin: (aim) => { if (ui.open) { ui.click(); } else if (!boons.click()) casting.begin(aim); },
+    castBegin: (aim) => { if (cinema.skip()) return; if (ui.open) { ui.click(); } else if (!boons.click()) casting.begin(aim); },
     castEnd: () => casting.end(),
     palmPush: (aim) => { if (!ui.open && loadout === WIZARD && !bending.canShove(aim.dir)) spells.palmPush(aim); },
     cycleSpell: (step) => { cycle(step); xr.haptic(0.3, 30); },
-    menu: toggleMenu,
+    menu: () => { if (!cinema.skip()) toggleMenu(); },
     teleport: (target) => { tips.done[0] = true; if (mount.riding) return; bending.ride.drop(); locomotion.dashTo(target); },
     groundY: (x, z) => terrain.height(x, z),
   });
@@ -556,6 +559,14 @@ async function start() {
   };
 
   let showMenuIn = -1;
+  /** The headset is on: the title, once, and then the menu. */
+  let titled = false;
+  const opening = () => {
+    const menu = () => { pushMenu(); ui.show(); };
+    if (titled) { menu(); return; }
+    titled = true;
+    cinema.title(land.now.id === 'emberfall' ? 'The valley of Emberfall' : land.now.name, menu);
+  };
   const TIPS: [string, string, string][] = [
     ['To move', 'Pinch and hold your LEFT finger and thumb, aim the arc, let go', 'Left stick walks. Or hold the left trigger, aim the arc, let go'],
     ['To fly', 'Close BOTH fists and point your knuckles at the ground', 'Squeeze BOTH grips and point them at the ground'],
@@ -624,6 +635,7 @@ async function start() {
   };
   document.addEventListener('mousedown', (e) => {
     if (!desktopActive || e.button !== 0) return;
+    if (cinema.skip()) return;
     if (ui.open) { ui.click(); } else if (!boons.click()) casting.begin(desktopAim());
   });
   document.addEventListener('mouseup', (e) => { if (desktopActive && e.button === 0) casting.end(); });
@@ -747,12 +759,12 @@ async function start() {
       if (xr.fistOf('right') && casting.held) casting.end();
       hands = xr.handPositions();
       body.update(realDt, hands, stage.head, camera.getWorldDirection(facing), camera.position.y, player.scale.x, ui.open || wheel.isOpen || boons.open || casting.held || xr.handsBusy);
-      if (showMenuIn > 0) { showMenuIn -= realDt; if (showMenuIn <= 0) { pushMenu(); ui.show(); } }
+      if (showMenuIn > 0) { showMenuIn -= realDt; if (showMenuIn <= 0) opening(); }
       // until each has been done once, say how to move, fly and change power, in words for hands or for controllers
       ui.usingHands = xr.rightIsHand;
       if (locomotion.flying) tips.done[1] = true;
       if (wheel.isOpen) tips.done[2] = true;
-      if (!ui.open && showMenuIn <= 0 && !game.playing) {
+      if (!ui.open && showMenuIn <= 0 && !game.playing && !cinema.titles) {
         tips.t -= realDt;
         if (tips.t <= 0) {
           let k = -1;
@@ -837,6 +849,7 @@ async function start() {
     stage.brand = '';
     game.update(worldDt, realDt);
     music.play(game.tune, game.heat);
+    cinema.update(ui.open ? 0 : realDt);
     music.update(realDt, stage.frozen || worldDt < realDt * 0.6);
     horde.update(worldDt);
     titan.allowed = !roomMode;
@@ -898,7 +911,7 @@ async function start() {
     world.update(realDt);
     ui.update(realDt, game.pain, game.playing && game.hp < 30, elapsed);
     hud.stand(table.on ? player : null, (bar) => table.sign(bar, camera.position));
-    hud.setVitals(!game.playing || boons.open ? null : game.mode === 'table' ? { hp: game.townHp / TOWN_HP, hpText: String(game.townHp), status: `${game.status}   ·   ${game.level.name}`, shield: false, lift: null, giant: null, perks: [], town: null } : game.mode === 'trial' ? { clock: true, hp: game.trials.part, hpText: game.trials.clock, status: game.trials.status, shield: false, lift: null, giant: null, perks: [], town: null } : {
+    hud.setVitals(!game.playing || boons.open || game.staged ? null : game.mode === 'table' ? { hp: game.townHp / TOWN_HP, hpText: String(game.townHp), status: `${game.status}   ·   ${game.level.name}`, shield: false, lift: null, giant: null, perks: [], town: null } : game.mode === 'trial' ? { clock: true, hp: game.trials.part, hpText: game.trials.clock, status: game.trials.status, shield: false, lift: null, giant: null, perks: [], town: null } : {
       hp: game.hp / game.maxHp, hpText: String(Math.max(0, Math.ceil(game.hp))), status: `${game.status}   ·   ${game.level.name}`, shield: bending.guard > 0,
       lift: roomMode ? null : locomotion.lift, giant: roomMode ? null : { k: titan.meter, on: titan.active }, perks: boons.held, town: game.mode === 'defend' ? { hp: game.townHp, max: TOWN_HP } : null,
     });
@@ -956,7 +969,7 @@ async function start() {
         setRoomMode: (on: boolean) => { if (on) { roomMode = true; enterRoom(); } else leaveRoom(); },
         setLook: (y: number, p: number) => { yaw = y; pitch = p; },
         setQuality: (q: number) => { quality = q; applyQuality(); },
-        pushMenu, titan, weather, mount, table, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
+        cinema, pushMenu, titan, weather, mount, table, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
         setGrips: (f: (() => Aim | null) | null) => { testGrips = f; },
         meadow, water, nature, body, bodyMove, wilds, scenery, land, travel, setMap: (id: RealmId) => { map = id; },
       },

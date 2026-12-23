@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Horde, part, type PartDef, type Swing } from './enemies';
+import { ease, Horde, part, type PartDef, type Swing } from './enemies';
 import { Boss, onGround, type Move } from './boss';
 import { PLAY_RADIUS } from './terrain';
 import { TILE } from './atlas';
@@ -156,6 +156,45 @@ export class StormDragon extends Boss {
     this.stage.fx.sfx.at(this.at3).roar();
     this.stage.world.setMood('#2a2f52', 0.5, 0.5);
     this.begin('arrive');
+  }
+
+  readonly entrance = { long: 8.6, name: 5.5, again: 4.1 };
+  private readonly gate = new THREE.Vector3();
+  private readonly ahead = new THREE.Vector3();
+  /** Where it is on the way in: from behind the player, low over their head, out, up and round to face them. */
+  private way(t: number, out: THREE.Vector3) {
+    const g = this.gate, f = this.ahead, k = THREE.MathUtils.clamp((t - 1.6) / 2.5, 0, 1);
+    if (t < 4.1) {
+      const s = -62 + 110 * k, y = 8.5 + 26 * (1 - Math.min(1, k * 1.9)) ** 2 + 16 * Math.max(0, (k - 0.62) / 0.38) ** 2;
+      return out.set(g.x + f.x * s, g.y + y, g.z + f.z * s);
+    }
+    // round the far end of the turn and back to where it hangs in the air
+    const q = ease(t, 4.1, 5.7), a = q * Math.PI, r = 11;
+    return out.set(g.x + f.x * (48 + Math.sin(a) * 9 - 20 * q) + f.z * (1 - Math.cos(a)) * r * (1 - q * 0.9), g.y + 24.5 - 11 * q + Math.sin(t * 1.6) * 0.5 * q, g.z + f.z * (48 + Math.sin(a) * 9 - 20 * q) - f.x * (1 - Math.cos(a)) * r * (1 - q * 0.9));
+  }
+  protected enter(t: number, dt: number) {
+    const { stage } = this, { fx } = stage, was = this.v;
+    if (!this.ahead.lengthSq()) { this.gate.copy(stage.head); this.ahead.set(this.at3.x - stage.head.x, 0, this.at3.z - stage.head.z).normalize(); }
+    this.way(t - 0.03, was); this.way(t, this.at3);
+    this.vel.subVectors(this.at3, was).divideScalar(0.03);
+    const hang = ease(t, 5, 5.9), to = Math.atan2(this.gate.x - this.at3.x, this.gate.z - this.at3.z), go = Math.atan2(this.vel.x, this.vel.z);
+    if (t < 4.9) { if (dt === 0) this.yaw = go; else this.head(this.vel.x, this.vel.z, dt, 5); }
+    else { if (dt === 0) this.yaw = to; this.head(this.gate.x - this.at3.x, this.gate.z - this.at3.z, dt, 4); this.bank *= 1 - hang * 0.2; }
+    // it stands on its tail in the air, wings out, to be looked at
+    this.pitch += ((hang > 0.1 ? -0.55 * hang : THREE.MathUtils.clamp(-this.vel.y * 0.02, -0.6, 0.6)) - this.pitch) * Math.min(1, dt * 4);
+    this.flapping = t < 3.2 && t > 1.9 ? 0.15 : 1.1;
+    this.gape = ease(t, 5.9, 6.2) * (1 - ease(t, 7.7, 8.3));
+    if (dt === 0) for (const p of this.tail) p.copy(this.at3);
+    const bolt = (ahead: number, side: number, high = 70) => {
+      const f = this.ahead, p = onGround(stage, this.gate.x + f.x * ahead + f.z * side, this.gate.z + f.z * ahead - f.x * side);
+      fx.segs.bolt(p.clone().setY(p.y + high), p, VOLT, 0.45, 0.16); fx.sfx.at(p).thunder(); stage.world.flicker(0.7); fx.shock(p, VOLT, 5, 0.4, 0.4); stage.terrain.burn(p, 1.4, 0.7);
+    };
+    if (this.cue(0.35)) bolt(66, -22);
+    if (this.cue(1.05)) bolt(58, 24);
+    if (this.cue(1.5)) fx.sfx.at(this.at3).roar();
+    if (this.cue(2.9)) { fx.sfx.at(stage.head.clone().setY(stage.head.y + 6)).whoosh(); fx.sfx.at(stage.head).boom(1.6); stage.shake(stage.feet, 5); stage.nature.gust(this.vel, 14); for (let i = 0; i < 16; i++) fx.dust(onGround(stage, stage.feet.x + (Math.random() - 0.5) * 16, stage.feet.z + (Math.random() - 0.5) * 16), 2.4); }
+    if (this.cue(5.95)) { fx.sfx.at(this.at3).roar(); fx.shock(this.at3, VOLT, 15, 0.8, 0.45); stage.shake(stage.feet, 5); }
+    for (const [x, a, s] of [[6.1, 38, -15], [6.35, 42, 16], [6.7, 50, -4]]) if (this.cue(x)) bolt(a, s);
   }
 
   /** It is made of storms: lightning feeds it. Stone and ice bring it down. */

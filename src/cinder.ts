@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { golemParts, Horde, part, type PartDef, type Swing } from './enemies';
+import { golemParts, ease, Horde, part, type PartDef, type Swing } from './enemies';
 import { onGround, type Move } from './boss';
 import { Giant } from './giant';
 import { TILE } from './atlas';
@@ -56,7 +56,7 @@ export class CinderKing extends Giant {
     for (const s of ['L', 'R']) { this.armor('chest' + s, 380 * k); this.armor('shoulder' + s, 220 * k); this.armor('shin' + s, 200 * k); }
     this.armor('crown', 260 * k);
     this.limbs.armL = this.limbs.armR = 340 * k * horde.toughness;
-    this.burning = true;
+    this.burning = this.alight = true;
     this.hot.set('#ff9030');
     this.warn = '#ff6a10';
   }
@@ -64,7 +64,7 @@ export class CinderKing extends Giant {
   /** Out of the fire, for a while. */
   soak(seconds: number) {
     super.soak(seconds);
-    if (!this.alive) return;
+    if (!this.alive || this.entering >= 0) return;
     if (this.quenched <= 0) {
       this.say('The fire goes out', '#a8dcff');
       this.stage.fx.sfx.at(this.pos).whoosh();
@@ -88,6 +88,52 @@ export class CinderKing extends Giant {
   }
 
   protected resist(kind: string) { return this.quenched > 0 ? 1.7 : kind === 'fire' ? 0.2 : 0.75; }
+
+  readonly entrance = { long: 8, name: 5, again: 4.2 };
+  private litUp = true;
+  /** The ground opens and burns. Something black kneels up out of it, and then its own fire comes back to it. */
+  protected enter(t: number, dt: number) {
+    const A = this.angles, { stage } = this, { fx } = stage, at = this.root;
+    this.face(stage.feet, dt);
+    const up = ease(t, 1.7, 3.5), stand = ease(t, 4.3, 5.3), high = ease(t, 5.5, 6.3), fall = ease(t, 6.72, 6.92);
+    this.lift = -this.height * (1 - up) - 0.36 * this.scale * (1 - stand) * up;
+    // on one knee, leaning on the hammer, until it stands
+    const kneel = 1 - stand;
+    A.legL = -1.35 * kneel; A.legR = 0.5 * kneel;
+    this.stiff.kneeL = 1.45 * kneel + 0.1; this.stiff.kneeR = 1.3 * kneel + 0.1;
+    this.lean = 0.42 * kneel - 0.16 * high * (1 - fall) + 0.42 * fall * (1 - ease(t, 7.3, 7.9));
+    A.head = 0.6 * kneel - 0.2 * high * (1 - fall);
+    A.armL = -0.55 * kneel - 0.5 * high * (1 - fall);
+    A.armR = 0.5 * kneel - 2.75 * high * (1 - fall) - 0.15 * fall * (1 - ease(t, 7.3, 7.9));
+    this.stiff.elbowR = -0.1 - 0.4 * high * (1 - fall);
+    const burn = t >= 4.35;
+    if (burn !== this.litUp || t < 0.05 || dt === 0) { this.litUp = burn; this.glowing(burn); }
+    this.burning = burn;
+    // the pit it comes out of
+    const pit = ease(t, 0.1, 1.6) * (1 - ease(t, 5, 6));
+    for (let i = 0; i < 3; i++) if (Math.random() < pit * dt * 60) {
+      const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * 6.5, p = new THREE.Vector3(at.x + Math.cos(a) * r, 0, at.z + Math.sin(a) * r);
+      p.y = stage.ground(p.x, p.z);
+      fx.flame.emit(p, new THREE.Vector3(-Math.sin(a) * 2.4, 3 + 5 * pit, Math.cos(a) * 2.4), this.hot, 1.1, { size: 1.2 * pit, grow: 1.3 });
+      if (Math.random() < 0.3) fx.glow.emit(p, new THREE.Vector3((Math.random() - 0.5) * 3, 7 + Math.random() * 6, (Math.random() - 0.5) * 3), this.hot, 2.2, { size: 0.12, gravity: -1.5, drag: 0.4 });
+    }
+    if (pit > 0.05) fx.glowAt(at.clone().setY(at.y + 2.5), this.hot, 4.5 * pit);
+    this.quake(dt, t < 3.6 ? pit * 0.6 : 0);
+    if (this.cue(0.15)) { fx.sfx.at(at).rumble(4, 0.9); stage.terrain.burn(at, 6, 1); }
+    if (this.cue(1.75)) { this.thump(at, 1.6); fx.sfx.at(at).growl(1.6); }
+    if (this.cue(4.35)) {
+      fx.sfx.at(this.pos).whoosh(); fx.sfx.at(this.pos).charge(0.7);
+      for (let i = 0; i < 46; i++) { const a = i / 46 * 6.28 * 3, y = (i / 46) * this.height; fx.flame.emit(new THREE.Vector3(at.x + Math.cos(a) * 2.6, at.y + y, at.z + Math.sin(a) * 2.6), new THREE.Vector3(-Math.sin(a) * 3, 4, Math.cos(a) * 3), this.hot, 0.9, { size: 1.3, grow: 1.3 }); }
+      fx.shock(this.pos, this.hot, 12, 0.7, 0.4);
+    }
+    if (this.cue(5.35)) fx.sfx.at(this.pos).roar();
+    if (this.cue(6.86)) {
+      const p = this.before(-1, 8);
+      this.thump(p, 2.2); fx.shock(p, this.hot, 13, 0.7, 0.45); stage.terrain.burn(p, 3, 1);
+      for (let i = 0; i < 40; i++) { const a = i / 40 * 6.28; fx.flame.emit(p.clone(), new THREE.Vector3(Math.cos(a) * 11, 2 + Math.random() * 3, Math.sin(a) * 11), this.hot, 0.8, { size: 0.9, grow: 1.4, drag: 1.4 }); }
+    }
+  }
+  protected entered() { super.entered(); delete this.stiff.kneeL; delete this.stiff.kneeR; delete this.stiff.elbowR; this.glowing(true); }
 
   protected onPhase(n: number) {
     this.stage.fx.sfx.at(this.pos).roar();

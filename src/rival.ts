@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Enemy, Horde } from './enemies';
+import { ease, Enemy, Horde } from './enemies';
 import { mageParts } from './folk';
 import type { ShotOpts } from './shots';
 import { PLAY_RADIUS } from './terrain';
@@ -31,6 +31,26 @@ export class Rival extends Enemy {
     if (!copy) this.addBar(2.2);
     this.stiff.elbowR = -0.75; // that hand holds the staff upright
     this.blinkFx();
+  }
+
+  readonly entrance = { long: 5.4, name: 2.5, again: 1.8 };
+  private readonly berth = new THREE.Vector3();
+  /** There, and there, and then here: three steps through nothing, each one closer. */
+  protected enter(t: number, dt: number) {
+    const s = this.stage, A = this.angles, b = this.berth;
+    if (!b.lengthSq()) b.copy(this.root);
+    const dx = b.x - s.feet.x, dz = b.z - s.feet.z, n = t < 0.75 ? 0 : t < 1.5 ? 1 : 2;
+    const a = [0.5, -0.38, 0][n], far = [1.6, 1.25, 1][n];
+    this.root.set(s.feet.x + (dx * Math.cos(a) - dz * Math.sin(a)) * far, 0, s.feet.z + (dx * Math.sin(a) + dz * Math.cos(a)) * far);
+    this.root.y = s.ground(this.root.x, this.root.z);
+    if (this.cue(0.05) || this.cue(0.75) || this.cue(1.5)) { this.yaw = Math.atan2(s.feet.x - this.root.x, s.feet.z - this.root.z); this.blinkFx(); s.shake(this.root, 1.5); }
+    this.face(s.feet, dt, 9);
+    // the staff goes up, and comes down
+    const up = ease(t, 2.1, 2.7) * (1 - ease(t, 3.5, 3.62));
+    A.armR = -0.35 - 1.7 * up; A.armL = -0.2 - 0.5 * up; A.head = -0.2 * up; A.legL = -0.2; A.legR = 0.25; this.lean = -0.06 * up;
+    if (up > 0.6 && Math.random() < dt * 14) { const top = this.pos.clone().setY(this.pos.y + 3); s.fx.segs.bolt(top, top.clone().add(new THREE.Vector3((Math.random() - 0.5) * 5, 2 + Math.random() * 3, (Math.random() - 0.5) * 5)), VIOLET, 0.2, 0.03); s.fx.glowAt(top, VIOLET, 3); }
+    if (this.cue(2.7)) s.fx.sfx.at(this.pos).charge(0.8);
+    if (this.cue(3.6)) { s.fx.shock(this.root, VIOLET, 11, 0.7, 0.5); s.fx.sfx.at(this.root).boom(1.8); s.fx.sfx.at(this.root).thunder(); s.terrain.ripple(this.root, 1.4); s.shake(this.root, 5); s.fx.glow.burst(this.pos.clone(), 70, 9, VIOLET, 0.9, { size: 0.1 }); }
   }
 
   private bolt(spread: number) {

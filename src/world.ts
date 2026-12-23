@@ -797,6 +797,7 @@ export class World {
     }
   }
   private tmpC = new THREE.Color();
+  private tmpV = new THREE.Vector3();
   private col(k: keyof Climate) { return this.now.get(k) as THREE.Color; }
   private num(k: keyof Climate) { return this.now.get(k) as number; }
 
@@ -835,6 +836,15 @@ export class World {
       out.trees.push(new THREE.Vector3(t.x, t.y - d, t.z));
     }
     return out;
+  }
+
+  /** Takes away the trees and bushes along a line, before anyone looks. Returns the trees. */
+  clearLine(ax: number, az: number, bx: number, bz: number, wide: number): Tree[] {
+    const dx = bx - ax, dz = bz - az, len = dx * dx + dz * dz || 1;
+    const hit = this.trees.filter((t) => { const k = THREE.MathUtils.clamp(((t.x - ax) * dx + (t.z - az) * dz) / len, 0, 1); return t.alive && Math.hypot(t.x - ax - dx * k, t.z - az - dz * k) < wide; });
+    for (const t of hit) this.hideTree(t);
+    for (let k = 0, n = Math.sqrt(len) / 2; k <= n; k++) for (const s of this.scatters.slice(0, 2)) s.clear(this.tmpV.set(ax + dx * k / n, 0, az + dz * k / n), 2.6);
+    return hit;
   }
 
   /** An explosion: trees inside the radius are thrown down, bushes vanish. Returns the trees hit. */

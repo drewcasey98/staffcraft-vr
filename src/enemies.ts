@@ -107,6 +107,14 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   strikeIn = Infinity;
   /** How far away that blow can be countered from. */
   strikeReach = 4;
+  /**
+   * How it arrives when the fight is about it: how long that takes, when its name
+   * goes up, and where a second meeting cuts in. Null for those who just turn up.
+   */
+  readonly entrance: { long: number; name: number; again: number } | null = null;
+  /** Seconds into its entrance, or -1 when that is over. Nothing touches it until then. */
+  entering = -1;
+  private wasIn = 0;
   /** Seconds it will still hold a grudge against whoever hurt it. */
   angry = 0;
   /** Seconds left soaked, and alight. What each does depends on what hits it next. */
@@ -191,7 +199,7 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
 
   /** A Cleave went through these parts: plates crack, and an unprotected arm comes off. */
   cut(parts: Piece[], at: THREE.Vector3) {
-    if (!this.alive || this.cutProof > 0) return;
+    if (!this.alive || this.cutProof > 0 || this.entering >= 0) return;
     this.cutProof = 0.8;
     const hit = parts.map((p) => this.parts.find((q) => q.piece === p)).filter((p): p is Part => !!p);
     let guarded = false;
@@ -217,7 +225,7 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   }
 
   private take(part: Part | undefined, amount: number, kind: string, from?: THREE.Vector3) {
-    if (!this.alive || amount <= 0) return;
+    if (!this.alive || amount <= 0 || this.entering >= 0) return;
     if (kind === 'cut') { if (part) this.cut([part.piece], from ?? this.pos); return; }
     amount = this.react(amount, kind) * this.horde.might * this.resist(this.stage.brand || kind) * this.stage.favour(this.stage.brand || kind, this.pos) * this.prey;
     if (!this.alive) return;
@@ -302,7 +310,7 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   }
 
   /** Drenched: lightning will hurt, and cold will hold for longer. */
-  soak(seconds: number) { if (this.alive) { this.wet = Math.max(this.wet, seconds); this.lit = 0; } }
+  soak(seconds: number) { if (this.alive && this.entering < 0) { this.wet = Math.max(this.wet, seconds); this.lit = 0; } }
 
   /** How much a kind of damage counts against it. */
   protected resist(_kind: string) { return 1; }
@@ -435,6 +443,7 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   }
 
   freeze(seconds: number) {
+    if (this.entering >= 0) return;
     if (this.wet > 0 && this.frozen <= 0) { seconds *= 1.8; this.wet = 0; this.horde.shots.say('FROZEN SOLID', this.pos.clone().setY(this.root.y + this.height), '#bfeaff', 0.4, 1.2); }
     this.lit = 0;
     if (!this.alive) return;
@@ -489,6 +498,22 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   }
 
   protected has(swing: Swing) { return this.parts.some((p) => p.def.swing === swing); }
+
+  // --- arriving
+
+  /** Makes an entrance of it. `again`: they have met before, so only the end of it. */
+  arrive(again = false) {
+    if (!this.entrance) return;
+    this.entering = this.wasIn = again ? this.entrance.again : 0;
+    if (this.bar) this.bar.visible = false;
+    this.enter(this.entering, 0);
+  }
+  /** Where it is and what it does at this moment of its entrance: worked out from `t` alone, since it can start part of the way in. */
+  protected enter(_t: number, _dt: number) {}
+  /** The show is over. */
+  protected entered() { if (this.bar) this.bar.visible = true; }
+  /** True on the one frame in which the entrance passes this moment. */
+  protected cue(x: number) { return this.wasIn < x && this.entering >= x; }
 
   // --- every frame
 
@@ -559,6 +584,15 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
     this.spent -= dt;
     this.elements(dt);
     if (!this.alive) return;
+    if (this.entering >= 0) {
+      dt /= this.horde.pace; // everyone gets the same show
+      this.wasIn = this.entering;
+      this.entering += dt;
+      this.enter(this.entering, dt);
+      if (this.entering >= this.entrance!.long) { this.entering = -1; this.entered(); }
+      this.pose(dt);
+      return;
+    }
     if (this.jump) { this.bound(dt); this.pose(dt); return; }
     if (this.carried || this.thrown) {
       this.flail();
@@ -852,6 +886,9 @@ interface Mark { ring: THREE.Mesh; fill: THREE.Mesh; t: number; dur: number; rad
 export type { ShotOpts };
 
 /** All the enemies in play, their projectiles and the warning circles they paint on the ground. */
+/** 0 before `a`, 1 after `b`, and smoothly from one to the other in between. */
+export const ease = (t: number, a: number, b: number) => { const k = THREE.MathUtils.clamp((t - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
+
 export class Horde {
   readonly list: Enemy[] = [];
   readonly shots: Shots;

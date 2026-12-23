@@ -18,7 +18,7 @@ const VOLT = new THREE.Color('#b8a0ff'), WHITE = new THREE.Color('#f4eeff'), DEE
 const KEY = 'staffcraft.dragon';
 
 export class Mount {
-  state: 'away' | 'coming' | 'ridden' | 'leaving' = 'away';
+  state: 'away' | 'coming' | 'ridden' | 'leaving' | 'passing' = 'away';
   /** It answers to this player. */
   tamed = false;
   onMounted: () => void = () => {};
@@ -65,14 +65,31 @@ export class Mount {
     return true;
   }
 
-  /** Calls it, or sends it away. */
-  call() {
-    if (this.state === 'ridden') { this.dismiss(); return true; }
-    if (!this.tamed || this.state === 'coming' || !this.legs.rideable || this.legs.heavy) return false;
-    const s = this.stage, look = this.v.set(0, 0, -1).applyQuaternion(s.look).setY(0).normalize();
+  private course: ((t: number, out: THREE.Vector3) => boolean) | null = null;
+  /** Nobody's dragon, only going by: `course` says where it is after so many seconds, until it returns false. */
+  pass(course: (t: number, out: THREE.Vector3) => boolean) {
+    if (this.state !== 'away') return;
+    this.wake();
+    this.course = course;
+    course(0, this.at); course(0.1, this.v); this.dir.subVectors(this.v, this.at).normalize();
+    for (const b of this.rig.tail) b.copy(this.at);
+    this.state = 'passing';
+    this.t = 0;
+  }
+
+  private wake() {
+    const s = this.stage;
     if (!this.body) {
       this.body = s.physics.puppet(this.parts.map((p) => ({ size: new THREE.Vector3(...p.size).multiplyScalar(SCALE), tile: p.tile, tint: new THREE.Color(p.tint ?? '#ffffff').multiplyScalar(p.bright ?? 1), glow: p.glow, shape: p.shape })));
     }
+  }
+
+  /** Calls it, or sends it away. */
+  call() {
+    if (this.state === 'ridden') { this.dismiss(); return true; }
+    if (!this.tamed || this.state === 'coming' || this.state === 'passing' || !this.legs.rideable || this.legs.heavy) return false;
+    const s = this.stage, look = this.v.set(0, 0, -1).applyQuaternion(s.look).setY(0).normalize();
+    this.wake();
     // it comes from ahead and to one side, so that you see it come
     this.from.copy(s.feet).addScaledVector(look, 42).add(this.w.set(-look.z, 0, look.x).multiplyScalar(26)).setY(s.feet.y + 24);
     this.at.copy(this.from);
@@ -120,6 +137,13 @@ export class Mount {
         s.fx.dust(f, 3); s.fx.sfx.whoosh(); s.onHaptic(0.9, 200);
         this.onMounted();
       }
+      return;
+    }
+    if (this.state === 'passing') {
+      const was = this.v.copy(this.at).clone(), on = this.course!(this.t, this.at);
+      this.vel.subVectors(this.at, was).divideScalar(realDt);
+      if (this.vel.lengthSq() > 1) this.dir.lerp(this.v.copy(this.vel).normalize(), Math.min(1, realDt * 6)).normalize();
+      if (!on) this.reset();
       return;
     }
     if (this.state === 'leaving') {

@@ -125,6 +125,11 @@ export class Stage {
     return Math.max(-6, this.terrain.height(x, z));
   }
 
+  /** Where someone will make an entrance: no tree stands between them and whoever is watching. */
+  clearSight(from: readonly number[], to: readonly number[]) {
+    for (const t of this.world.clearLine(from[0], from[1], to[0], to[1], 5)) this.physics.removeTree(t);
+  }
+
   /** Rumble the controller, weaker the further away the event is. */
   shake(at: THREE.Vector3, power: number) {
     const d = at.distanceTo(this.head);

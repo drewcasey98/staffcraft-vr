@@ -218,6 +218,10 @@ export class Music {
   private ctx: BaseAudioContext | null = null;
   private master!: GainNode;
   private tone!: BiquadFilterNode;
+  /** The way out for what is played over the band. */
+  private front!: GainNode;
+  /** Seconds the band still holds back for it. */
+  private hush = 0;
   private gains = {} as Record<Layer, GainNode>;
   private step = 0;
   private when = 0;
@@ -249,8 +253,42 @@ export class Music {
     // headset speakers have little bass and need the detail higher up
     const air = filter(ctx, 'highshelf', 1700, 0.7, 7), floor = filter(ctx, 'lowshelf', 90, 0.7, -4);
     this.tone.connect(air).connect(floor).connect(this.master).connect(out);
+    this.front = ctx.createGain(); this.front.gain.value = 0;
+    this.front.connect(filter(ctx, 'highshelf', 1700, 0.7, 6)).connect(out);
     for (const l of Object.keys(LAYERS) as Layer[]) { const g = ctx.createGain(); g.gain.value = 0; g.connect(this.tone); this.gains[l] = g; }
     this.when = ctx.currentTime + 0.1;
+  }
+
+  /** A few bars of their own over everything else: a name going up, the title, a battle won or lost. */
+  sting(what: 'name' | 'title' | 'won' | 'lost') {
+    const ctx = this.ctx;
+    if (!ctx || this.volume === 0) return;
+    const t = ctx.currentTime + 0.03, r = what === 'title' ? 50 : what === 'won' ? 53 : SONGS[this.next].root;
+    const play = (v: Voice, midi: number, at: number, dur: number, gain: number) => { if (this.bank[v]) this.sing(ctx, v, midi, t + at, dur, gain, this.front); };
+    const all = (v: Voice, notes: number[], at: number, dur: number, gain: number) => { for (const n of notes) play(v, r + n, at, dur, gain); };
+    const strike = (at: number, k = 1) => { play('drum', 33, at, 2.4, 0.95 * k); play('drum', 38, at + 0.012, 2, 0.8 * k); play('tom', 41, at + 0.02, 1, 0.5 * k); };
+    this.hush = 3.2;
+    if (what === 'name') {
+      strike(0); strike(0.62, 0.7); strike(0.8, 1);
+      all('horn', [-12, -5, 0], 0, 1.1, 0.5); all('horn', [-12, -4, 1, 8], 0.8, 2.6, 0.5); all('choir', [0, 8, 13], 0.8, 2.8, 0.34); all('strings', [-12, 1, 8], 0.8, 2.8, 0.3);
+    } else if (what === 'title') {
+      this.hush = 8;
+      all('strings', [-12, 0, 7], 0, 3, 0.26); all('choir', [0, 7], 0.6, 2.4, 0.2);
+      [0, 3, 7, 10, 12, 14, 15, 19].forEach((n, i) => play('harp', r + n, 0.3 + i * 0.28, 1.6, 0.35 + i * 0.03));
+      play('swell', 60, 1.3, 1.6, 0.5);
+      strike(2.75); all('horn', [-12, 0, 7], 2.75, 1.9, 0.5); all('choir', [0, 7, 15], 2.75, 3, 0.34); all('strings', [-12, 3, 7, 12], 2.75, 3, 0.3);
+      // the first line of the valley's own tune, on the horns
+      ([[7, 0, 0.9], [8, 0.9, 0.45], [7, 1.35, 0.45], [3, 1.8, 1.4], [2, 3.2, 0.45], [0, 3.65, 2.2]] as const).forEach(([n, at, d]) => { play('horn', r + 12 + n, 3.3 + at, d, 0.5); play('violin', r + 24 + n, 3.3 + at, d, 0.2); });
+      strike(5.1, 0.6); all('strings', [-4, 3, 8], 5.1, 1.8, 0.28); all('strings', [-12, 0, 3, 7], 6.95, 2.6, 0.28); strike(6.95, 0.8);
+    } else if (what === 'won') {
+      strike(0); all('horn', [0, 4, 7], 0, 0.5, 0.5); all('horn', [0, 5, 9], 0.45, 0.4, 0.5); strike(0.9); all('horn', [2, 7, 11], 0.9, 0.5, 0.5);
+      strike(1.35); all('horn', [0, 7, 12, 16], 1.35, 3, 0.55); all('choir', [12, 16, 19], 1.35, 3.2, 0.36); all('strings', [-12, 0, 4, 7], 1.35, 3.2, 0.32);
+      [12, 16, 19, 24, 28, 31].forEach((n, i) => play('harp', r + n, 1.4 + i * 0.09, 1.6, 0.4));
+    } else {
+      strike(0, 0.8); all('strings', [-12, 0, 3, 7], 0, 1.6, 0.34); all('strings', [-14, -2, 2, 7], 1.5, 1.6, 0.3); strike(3, 0.6); all('strings', [-16, -4, 0, 3], 3, 3, 0.32); all('horn', [-16, -9], 3, 2.6, 0.34);
+      play('violin', r + 19, 0.1, 1.4, 0.24); play('violin', r + 14, 1.5, 1.4, 0.24); play('violin', r + 12, 3, 2.8, 0.24);
+      this.hush = 5;
+    }
   }
 
   /** Every frame. `slow` muffles the band while time is slowed. */
@@ -272,7 +310,9 @@ export class Music {
       if (this.fade <= 0) { this.song = this.next; this.step = 0; this.pass = 0; this.when = now + 0.12; this.mixes.clear(); }
     } else this.fade = Math.min(1, this.fade + dt / 0.5);
     const calm = SONGS[this.song].calm;
-    this.master.gain.setTargetAtTime([0, 0.2, 0.42][this.volume] * Math.max(0, this.fade) * (calm ? 0.8 : 1), now, 0.08);
+    this.hush = Math.max(0, this.hush - dt);
+    this.master.gain.setTargetAtTime([0, 0.2, 0.42][this.volume] * Math.max(0, this.fade) * (calm ? 0.8 : 1) * (this.hush > 0 ? 0.25 : 1), now, this.hush > 0 ? 0.08 : 0.4);
+    this.front.gain.setTargetAtTime([0, 0.2, 0.42][this.volume], now, 0.05);
     this.tone.frequency.setTargetAtTime(slow ? 700 : 16000, now, slow ? 0.06 : 0.25);
     for (const l of Object.keys(LAYERS) as Layer[]) {
       const [lo, hi] = LAYERS[l], k = calm ? 1 : Math.max(0, Math.min(1, (this.heat - lo) / (hi - lo)));

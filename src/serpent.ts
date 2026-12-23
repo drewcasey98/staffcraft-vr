@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Horde, part, type PartDef } from './enemies';
+import { ease, Horde, part, type PartDef } from './enemies';
 import { Boss, onGround, type Move } from './boss';
 import { PLAY_RADIUS } from './terrain';
 import { TILE } from './atlas';
@@ -74,6 +74,50 @@ export class LakeSerpent extends Boss {
     this.stage.nature.flood(0.7, 12);
     this.begin('rise');
   }
+
+  readonly entrance = { long: 7.8, name: 4.9, again: 3.3 };
+  private readonly berth = new THREE.Vector3();
+  /** A wake that crosses in front of you, a long back rolling through it, and then nothing, and then all of it. */
+  protected enter(t: number, dt: number) {
+    const { stage } = this, { fx } = stage, V = this.v, eye = stage.head;
+    if (!this.berth.lengthSq()) this.berth.set(this.head.x, 0, this.head.z);
+    const b = this.berth, toEye = Math.atan2(eye.x - b.x, eye.z - b.z), sx = Math.cos(toEye), sz = -Math.sin(toEye);
+    const surface = this.floor(b.x, b.z);
+    if (t < 2.9) {
+      // across, from one side to the other, then round underneath
+      const k = t / 2.9, side = (1 - ease(k, 0, 1)) * 19 * this.round, near = Math.sin(k * Math.PI) * 6;
+      const x = b.x + sx * side + (eye.x - b.x) / 40 * near, z = b.z + sz * side + (eye.z - b.z) / 40 * near;
+      const deep = -0.4 + 10.5 * ease(t, 2, 2.9);
+      V.set(x - this.head.x, 0, z - this.head.z);
+      if (V.lengthSq() > 1e-4) this.dir.lerp(V.normalize().setY(-0.25 * ease(t, 1.8, 2.6)), Math.min(1, dt * 8)).normalize();
+      this.head.set(x, surface - deep, z);
+      this.gape = 0;
+      if (Math.random() < dt * 22 && t < 2.3) this.splash(new THREE.Vector3(x, surface, z), 1);
+      if (Math.random() < dt * 6) stage.shake(this.head, 1);
+    } else {
+      // straight up, higher than it ever holds itself again, then down over you
+      const up = 1 - (1 - THREE.MathUtils.clamp((t - 3.3) / 1.1, 0, 1)) ** 3, settle = ease(t, 4.7, 6);
+      const y = surface - 9 + up * (9 + 15.5) - settle * 6.5, out = settle * 6;
+      this.head.set(b.x + Math.sin(toEye) * out + Math.sin(t * 1.4) * 1.2 * sx, y, b.z + Math.cos(toEye) * out + Math.sin(t * 1.4) * 1.2 * sz);
+      V.set(eye.x - this.head.x, 0, eye.z - this.head.z).normalize().multiplyScalar(0.25 + settle);
+      V.y = 1.4 * (1 - ease(t, 4.3, 5.1)) - 0.45 * settle;
+      this.dir.lerp(V.normalize(), dt === 0 ? 1 : Math.min(1, dt * 9)).normalize();
+      this.gape = ease(t, 4.9, 5.3) * (1 - ease(t, 6.9, 7.5));
+      this.rear = y - surface; this.sunk = 0;
+      if (t < 5 && Math.random() < dt * 30) this.splash(new THREE.Vector3(b.x + (Math.random() - 0.5) * 6, surface, b.z + (Math.random() - 0.5) * 6), 0.7);
+      // water runs off it
+      if (Math.random() < dt * 60) { const p = this.spine[Math.floor(Math.random() * 6)]; fx.glow.emit(p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, -0.6, (Math.random() - 0.5) * 2)), new THREE.Vector3(0, -1, 0), FOAM, 1.2, { size: 0.12, gravity: -9 }); }
+    }
+    if (dt === 0) for (let i = 0; i < SEG; i++) this.spine[i].copy(this.head).addScaledVector(this.dir, -(i + 1) * GAP);
+    if (this.cue(0.1)) { fx.sfx.at(b).rumble(3.4, 0.7); fx.sfx.at(b).growl(2); }
+    if (this.cue(3.42)) {
+      const p = new THREE.Vector3(b.x, surface, b.z);
+      this.splash(p, 4); fx.shock(p, AQUA, 13, 0.8, 0.45); fx.sfx.at(p).boom(3); stage.shake(p, 7); stage.nature.flood(0.7, 12);
+      for (let i = 0; i < 60; i++) { const a = Math.random() * 6.28; fx.glow.emit(p, new THREE.Vector3(Math.cos(a) * 5, 12 + Math.random() * 9, Math.sin(a) * 5), i % 3 ? AQUA : FOAM, 2, { size: 0.18, gravity: -11 }); }
+    }
+    if (this.cue(5.1)) { fx.sfx.at(this.head).roar(); fx.shock(this.head, AQUA, 12, 0.7, 0.4); stage.shake(this.head, 5); }
+  }
+  protected entered() { super.entered(); this.rear = Math.max(5, this.rear); this.sunk = 0; }
 
   /** Lightning loves it, cold holds it, fire hardly bothers it. */
   protected resist(kind: string) { return kind === 'fire' || kind === 'burn' ? 0.45 : kind === 'ice' ? 1.3 : 1; }
