@@ -392,6 +392,9 @@ export class Game {
     if (mode === 'colossus') { const f = this.foe; this.hooks.place(...f.you); this.stage.clearSight(f.you, f.at); this.hooks.banner('', f.intro, f.color, 2.6); }
   }
 
+  /** Mends the player by this much. */
+  heal(n: number) { if (this.state !== 'over') this.hp = Math.min(this.maxHp, this.hp + n); }
+
   /** An upgrade was taken: some of them do something at once. */
   picked(b: Boon) {
     if (this.state !== 'choose') return;

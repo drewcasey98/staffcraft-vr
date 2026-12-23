@@ -33,6 +33,7 @@ export const CONTROLS: [string, string, string][] = [
   ['Steer', 'The fire pushes you the other way: aim it behind you to go forward, at the sky to come down.', 'The same: you always move away from your own flames.'],
   ['Cast', 'Pinch your RIGHT finger and thumb. Hold to charge, or hold and draw a line for cutting powers.', 'Right trigger. Hold to charge, or hold and draw.'],
   ['Powers', 'Close your LEFT fist alone. A wheel opens: move your fist to a power, open your hand.', 'Hold X: the wheel opens. Move to a power, let go. B steps to the next power.'],
+  ['Draw', 'Point your RIGHT finger, fold the others, and draw a shape. See Spells you draw.', 'Hold B and draw a shape with the staff. See Spells you draw.'],
   ['Fire', 'Close your RIGHT fist. LEFT fist: punch it forward, or close it with your arm straight.', 'Squeeze a grip: that hand pours fire.'],
   ['Defend', 'Cut, hit, turn or catch what they throw. Do it as the closing ring turns gold and they reel.', 'The same. A perfect counter slows time and adds half again to your damage.'],
   ['Menu', 'Bottom slot of the power wheel.', 'Y, or the bottom slot of the wheel.'],

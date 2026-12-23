@@ -9,6 +9,8 @@ import { Wedge } from './slice';
 import type { Caught } from './shots';
 import { TILE } from './atlas';
 
+import type { RuneId } from './glyphs';
+
 export type SpellId = 'blaze' | 'repulse' | 'grasp' | 'cleave' | 'storm' | 'starbeam' | 'singularity' | 'meteor' | 'glacier' | 'stasis';
 
 export const SPELLS: { id: SpellId; name: string; color: string; hint: string }[] = [
@@ -163,6 +165,34 @@ export class Spellbook {
     if (this.held || this.caught) this.hurl();
     if (this.draw) this.slash();
     if (this.storm) { this.storm = null; this.stage.world.setMood('#000', 0); }
+  }
+
+  /** A spell that was drawn in the air. It asks more of the caster, so it does more. */
+  rune(id: RuneId, aim: Aim) {
+    this.lastAim = aim;
+    const cd = this.cooldown, aside = (yaw: number, pitch = 0): Aim => {
+      const right = new THREE.Vector3().crossVectors(aim.dir, UP).normalize();
+      return { origin: aim.origin.clone(), dir: aim.dir.clone().applyAxisAngle(UP, yaw).applyAxisAngle(right, pitch).normalize(), right: aim.right?.clone() };
+    }, soon = (at: number, f: () => void) => this.stage.after(at, f);
+    switch (id) {
+      case 'triangle': this.blaze(aim, 1.6); soon(0.12, () => this.blaze(aside(0.17, 0.02), 1.1)); soon(0.24, () => this.blaze(aside(-0.17, 0.02), 1.1)); return;
+      case 'bolt': {
+        const to = this.aimPoint(aim).point.clone(), foes = this.stage.targets.filter((t) => t.alive && t.pos.distanceTo(to) < 22).slice(0, 6);
+        for (let i = 0; i < 8; i++) soon(i * 0.17, () => {
+          const foe = i ? foes[(i - 1) % Math.max(1, foes.length)] : null, a = i * 2.4, r = i ? 3 + i * 0.8 : 0, p = foe?.alive ? foe.pos.clone() : to.clone().add(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
+          if (!foe && i) p.y = this.stage.ground(p.x, p.z);
+          this.strike(p, i === 0);
+          if (i === 7) this.stage.world.setMood('#000', 0);
+        });
+        return;
+      }
+      case 'star': [[0, 0], [0.24, 0.02], [-0.24, 0.02]].forEach(([y, p], i) => soon(i * 0.45, () => { cd.meteor = 0; this.meteor(aside(y, p), 3); })); return;
+      case 'spiral': cd.singularity = 0; this.singularity(aim); return;
+      case 'fang': for (const s of [-1, 1]) soon(s < 0 ? 0 : 0.14, () => { cd.cleave = 0; this.draw = { origin: aim.origin.clone(), dirs: [aside(-0.5 * s, 0.42).dir, aside(0.04 * s, -0.2).dir], right: aim.right?.clone() ?? new THREE.Vector3(1, 0, 0) }; this.slash(); }); return;
+      case 'peaks': [0, 0.5, -0.5].forEach((y, i) => soon(i * 0.12, () => { cd.glacier = 0; this.glacier(aside(y)); })); return;
+      case 'circle': for (let i = 0; i < 3; i++) soon(i * 0.9, () => { cd.repulse = 0; this.dome(); }); return;
+      case 'eight': cd.stasis = 0; this.stasis(); return;
+    }
   }
 
   /** An open-palm shove (hand tracking) always casts the force wave. */
@@ -719,8 +749,8 @@ export class Spellbook {
 
   // ------------------------------------------------------------------ Meteor
 
-  private meteor(aim: Aim) {
-    if (this.meteors.length >= 2 || !this.ready('meteor', 2.5)) return;
+  private meteor(aim: Aim, most = 2) {
+    if (this.meteors.length >= most || !this.ready('meteor', 2.5)) return;
     const stage = this.stage;
     const to = this.aimPoint(aim).point.clone();
     to.y = stage.ground(to.x, to.z);

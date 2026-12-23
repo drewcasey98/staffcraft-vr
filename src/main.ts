@@ -38,6 +38,7 @@ import './masters';
 import './imps';
 import { Warden } from './warden';
 import { Rift } from './rift';
+import { Runes, type Rune } from './runes';
 import { Boons } from './boons';
 import { Villagers } from './villagers';
 import { BOSSES, Game, RIVALS, TOWN_HP, type Mode } from './game';
@@ -410,10 +411,38 @@ async function start() {
     else equip(gi, ii + step, 'power', step);
   };
 
+  /** A move of the elements called up by a rune: it is held for as long as it takes to fill, and then the old power comes back. */
+  let conjured: { t: number; g: number; i: number } | null = null;
+  const conjure = (id: string, hold: number, aim: Aim) => {
+    const g = ELEMENTS.groups.findIndex((q) => q.items.some((a) => a.move?.id === id)), i = ELEMENTS.groups[g].items.findIndex((a) => a.move?.id === id);
+    const was = conjured ?? { g: gi, i: ii };
+    equip(g, i, 'quiet');
+    conjured = { t: hold, g: was.g, i: was.i };
+    mine(() => bending.begin(aim), false);
+  };
+  const endConjured = () => { if (!conjured) return; const c = conjured; conjured = null; mine(() => bending.end(), false); equip(c.g, c.i, 'quiet'); };
+  let mended = -99;
+  const invoke = (r: Rune, aim: Aim) => {
+    if (r.id === 'heart') {
+      if (elapsed - mended < 15) { ui.say('Not so soon', 'It mends you once in fifteen seconds', r.color, 1.6); return; }
+      mended = elapsed; game.heal(40); fx.sfx.restore();
+      for (let k = 0; k < 40; k++) { const a = k * 0.6, p = stage.feet.clone().add(facing.set(Math.cos(a) * 0.7, 0.1 + (k % 8) * 0.14, Math.sin(a) * 0.7)); fx.glow.emit(p, facing.set(0, 0.9 + Math.random(), 0), dustColor.set(r.color), 1.3, { size: 0.05, drag: 0.4 }); }
+      return;
+    }
+    if (loadout === ELEMENTS && r.id !== 'eight') {
+      const el = ELEMENTS.groups[conjured?.g ?? gi].glyph;
+      const [id, hold] = ({ triangle: ['comet', 1.5], bolt: ['lance', 0.05], star: [el === 'earth' ? 'rockfall' : el === 'water' ? 'hail' : 'firestorm', 0.05], spiral: ['hurricane', 0.05], fang: ['fault', 0.05], peaks: [el === 'earth' ? 'espikes' : 'spikes', 0.05],
+        circle: [{ fire: 'ring', water: 'bubble', earth: 'guard', air: 'windwall' }[el as 'fire'], 0.05] } as Record<string, [string, number]>)[r.id];
+      conjure(id, hold, aim);
+      return;
+    }
+    mine(() => spells.rune(r.id, aim), true);
+  };
+
   const casting = {
     held: false,
-    begin(aim: Aim) { if (table.on && (table.steering || table.grab(xr.pinchPoints()[1]))) return; this.held = true; if (power().move) mine(() => bending.begin(aim), false); else mine(() => spells.begin(aim), true); },
-    end() { table.letGo(); this.held = false; mine(() => spells.end(), true); mine(() => bending.end(), false); },
+    begin(aim: Aim) { if (table.on && (table.steering || table.grab(xr.pinchPoints()[1]))) return; const drawn = runes.release(aim); if (drawn) { invoke(drawn, aim); return; } if (conjured) return; this.held = true; if (power().move) mine(() => bending.begin(aim), false); else mine(() => spells.begin(aim), true); },
+    end() { table.letGo(); this.held = false; mine(() => spells.end(), true); if (!conjured) mine(() => bending.end(), false); },
   };
 
   const ear = new THREE.Vector3(), earFwd = new THREE.Vector3(), earUp = new THREE.Vector3(), earTurn = new THREE.Quaternion();
@@ -605,6 +634,13 @@ async function start() {
     tick: () => fx.sfx.tick(),
   });
   scene.add(ring.group);
+  // spells drawn in the air
+  const runes = new Runes(player, fx);
+  let drawnBefore = 0;
+  runes.onBuzz = (k, ms) => xr.haptic(k, ms);
+  runes.onLoad = (r) => { xr.drew(); ui.say(r.name, drawnBefore++ < 3 ? (xr.rightIsHand ? 'Pinch to let it go where you point' : 'Pull the trigger to let it go where you point') : '', r.color, 1.8); };
+  runes.onNow = (r) => { xr.drew(); if (r.id !== 'heart') ui.say(r.name, '', r.color, 1.4); stage.after(0.25, () => { const a = (renderer.xr.isPresenting ? xr.aim() : desktopAim()) ?? { origin: stage.head.clone(), dir: camera.getWorldDirection(new THREE.Vector3()) }; invoke(r, a); }); };
+  runes.onMiss = () => xr.drew();
   // gloves and gauntlets, on both hands
   const gear = new Gear(scene, atlas);
   const robes = new Robes(scene, atlas, gear.hands, gear.double);
@@ -897,6 +933,7 @@ async function start() {
   const dustColor = new THREE.Color('#d8c8a8');
   const rubbleColor = new THREE.Color();
 
+  let testPen: (() => THREE.Vector3 | null) | null = null; // where a finger draws
   let testTips: (() => (THREE.Vector3 | null)[]) | null = null; // fingertips at the tower's table
   let testWorn: (() => (Worn | null)[]) | null = null; // hands with gloves on, for looking at
   let testHands: (() => (THREE.Vector3 | null)[]) | null = null; // and move them
@@ -1029,6 +1066,14 @@ async function start() {
       // the laser hides while a beam or tether is already showing the line
       const holding = bend ? bending.holding : spells.holding;
       guide.update(realDt, holding || tower.busy ? null : aim, powerColor, camera, bend ? bending.area : spells.area, bend || !spells.beaming);
+    }
+    if (conjured && !ui.open && (conjured.t -= dt) <= 0) endConjured();
+    {
+      const free = !ui.open && !boons.open && !tower.on && !wheel.isOpen && !casting.held && !cinema.titles && !(table.on && !table.small);
+      const tip = !free ? null : testPen ? testPen() : inVR ? xr.pen() : keys.has('KeyH') ? camera.getWorldPosition(new THREE.Vector3()).add(camera.getWorldDirection(new THREE.Vector3())) : null;
+      runes.update(ui.open ? 0 : realDt, tip, stage.head, aim);
+      if (runes.drawing) xr.drew();
+      if (ui.open && runes.drawing) runes.clear();
     }
     room.update(stage.head, hands);
     if (table.on && !ui.open) { const [palms, points, l, r] = testTable ? testTable() : [hands, inVR ? xr.pinchPoints() : [null, null], xr.leftPinch, xr.rightPinch] as const; table.update(realDt, dt, [...palms], [...points], l, r, gear.poses(), testFlat ? testFlat() : inVR ? xr.flatHands() : undefined, camera.position); xr.cupping[0] = table.cup.open(0); xr.cupping[1] = table.cup.open(1); }
@@ -1174,7 +1219,7 @@ async function start() {
         setRoomMode: (on: boolean) => { if (on) { roomMode = true; enterRoom(); } else leaveRoom(); },
         setLook: (y: number, p: number) => { yaw = y; pitch = p; },
         setQuality: (q: number) => { quality = q; applyQuality(); },
-        gear, wardrobe, robes, wearing, dye: { setDye, recolor }, curled, JOINTS, setWorn: (f: typeof testWorn) => { testWorn = f; }, cinema, snap, tower, goHome, setTips: (f: typeof testTips) => { testTips = f; }, pushMenu, titan, weather, mount, table, rift, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
+        gear, wardrobe, robes, wearing, dye: { setDye, recolor }, curled, JOINTS, setWorn: (f: typeof testWorn) => { testWorn = f; }, cinema, snap, tower, goHome, setTips: (f: typeof testTips) => { testTips = f; }, pushMenu, titan, weather, mount, table, rift, runes, setPen: (f: typeof testPen) => { testPen = f; }, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
         setGrips: (f: (() => Aim | null) | null) => { testGrips = f; },
         meadow, water, nature, voices, body, bodyMove, wilds, scenery, land, travel, setMap: (id: RealmId) => { map = id; },
       },

@@ -198,6 +198,24 @@ The elements are drawn as flowing bodies rather than puffs of particles: fire po
 
 The three shields (Bubble Shield, Stone Guard, Wind Wall) turn away part of every hit while they are up. Skyrider carries you through the air where you point, Wave Rider surfs you over land and lake (point up and the wave freezes into a ramp you slide on), and Stone Rider is a slab of ground you fly standing on, through houses if they are in the way (`src/ride.ts`).
 
+### Spells you draw
+
+Point one finger (or hold **B**) and it leaves a line of light. Draw a shape, and it snaps into a rune. Six of the runes fly to your hand and wait there up to twenty seconds for your next cast; the last three go off at once. Any size will do, begun from any corner and drawn either way round. The Guide page of the menu shows them all.
+
+| Shape | Spell | What it does |
+| --- | --- | --- |
+| Triangle | Three Suns | Three great fireballs |
+| Jagged bolt, or a Z | Thunderhead | Eight strikes of lightning, on whoever is near where you point |
+| Star, in one line | Falling Stars | Three meteors |
+| Spiral | Deep Well | A singularity, with no wait between them |
+| V | Twin Cut | Two crossed cuts to the horizon |
+| M or W | Frost Crown | Three walls of ice |
+| Circle | Ward | Three rings of force around you |
+| Figure of eight | Held Breath | Stops time |
+| Heart | Mend | Heals you by 40, once in fifteen seconds |
+
+With the elements chosen, the same shapes call up great moves of the elements instead.
+
 ### Body moves
 
 With an element equipped, your arms are enough (`src/moves.ts`):
@@ -217,6 +235,7 @@ With an element equipped, your arms are enough (`src/moves.ts`):
 | Flamethrowers and flight | Squeeze a grip: that hand pours fire, whatever power is chosen. Both grips pointed at the ground lift you. **A** to drop | Close the right fist, or both, and point the knuckles. The left alone: punch forward, or hold the arm straight | Hold F (aim at the ground to fly). Space to drop |
 | How long you can fly | As long as you like in Free Play and The Elements. In a battle about 8 seconds (14 against the Storm Dragon), shown by the blue line under your health; landing for 3 seconds brings it all back | The same | The same |
 | Steer in the air | You are pushed away from your own flames: aim them behind you to go forward, at the sky to come down | The same | The same |
+| Draw a spell | Hold **B** and draw with the end of the staff | Point the right finger, fold the others, and draw | Hold H and look along the shape |
 | Raise, shove, stomp, giant | Both hands up from the waist, both palms forward, both hands down (or jump), both arms held to the sky | The same | Z, X, V, B |
 | The dragon | Right arm held straight up calls it and sends it off. Close a fist for its breath, pinch left to hang still | The same. Left stick back (or left trigger) to slow, forward for speed, grip for its breath | N, F, S, Shift |
 | Menu and game modes | **Y**, or the wheel's bottom slot | The wheel's bottom slot, or the ring's silver stud | M or Tab |
@@ -344,6 +363,8 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/mount.ts` | The dragon you ride |
 | `src/xrInput.ts` | Controllers, hand tracking, staff, teleport arc, palm-push and fist gestures, ring twisting |
 | `src/boundary.ts` | The play-area outline on the floor |
+| `src/runes.ts` | Spells drawn in the air: the line of light, the rune, and what waits in the hand |
+| `src/glyphs.ts` | Reads a drawn shape |
 | `src/room.ts` | Mixed reality: the real room as breakable blocks |
 | `src/rift.ts` | The tear in a real wall, and the place behind it |
 | `src/warden.ts` | The giant that reaches through the tear |

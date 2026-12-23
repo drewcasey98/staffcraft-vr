@@ -247,6 +247,40 @@ export class XRInput {
     });
   }
 
+  private pointing = false;
+  private pointT = 0;
+  private bHeld = 0;
+  private bDown = false;
+  private bDrew = false;
+  /** Something was drawn while B was held, so letting go of it is not a press. */
+  drew() { this.bDrew = true; }
+  /**
+   * Where the right hand is drawing: the tip of a finger held out while the
+   * others are folded, or the end of the staff while B is held. Null when it isn't.
+   */
+  pen(): THREE.Vector3 | null {
+    const r = this.right;
+    if (!r || !r.source) return null;
+    if (!r.isHand) return this.bHeld > 0.16 ? this.crystal.getWorldPosition(new THREE.Vector3()) : null;
+    return this.pointing && !r.selecting ? r.hand.joints['index-finger-tip']!.getWorldPosition(new THREE.Vector3()) : null;
+  }
+  private readPoint(dt: number) {
+    const r = this.right;
+    let on = false;
+    if (r?.source && r.isHand && !r.selecting && !r.fist) {
+      const j = r.hand.joints, wrist = j['wrist'], knuckle = j['middle-finger-phalanx-proximal'];
+      if (wrist?.visible && knuckle && j['index-finger-tip']?.visible) {
+        const w = wrist.getWorldPosition(new THREE.Vector3()), p = new THREE.Vector3(), size = knuckle.getWorldPosition(p).distanceTo(w);
+        const far = (name: XRHandJoint) => (j[name] ? j[name]!.getWorldPosition(p).distanceTo(w) / size : 9);
+        const index = far('index-finger-tip'), others = [far('middle-finger-tip'), far('ring-finger-tip'), far('pinky-finger-tip')].sort((a, b) => a - b), ease = this.pointing ? 0.12 : 0;
+        const open = j['thumb-tip'] ? j['thumb-tip']!.getWorldPosition(p).distanceTo(j['index-finger-tip']!.getWorldPosition(new THREE.Vector3())) / size : 9;
+        on = size > 0.03 * this.big && index > 1.62 - ease && others[1] < 1.3 + ease && index - others[2] > 0.3 - ease && open > 0.4 && (this.pointing || !this.nearRing(0.2));
+      }
+    }
+    this.pointT = on ? this.pointT + dt : 0;
+    this.pointing = on && (this.pointing || this.pointT > 0.1);
+  }
+
   /** World position of the fingertip (or the nose of the right controller) used to press gems. */
   pokeTip(): THREE.Vector3 | null {
     const r = this.right;
@@ -535,6 +569,8 @@ export class XRInput {
   update(dt: number) {
     this.gamepads();
     this.readWheel(dt);
+    this.readPoint(dt);
+    this.bHeld = this.bDown ? this.bHeld + dt : 0;
     this.readTwist();
     this.updateTeleportArc();
     for (const side of ['left', 'right'] as Side[]) this.palmGesture(this.bySide[side], dt);
@@ -576,9 +612,13 @@ export class XRInput {
       m.turn = curve(r.axes[2] ?? 0);
       this.reach = -curve(r.axes[3] ?? 0);
       m.jump = this.edge('A', !!r.buttons[4]?.pressed);
-      if (this.edge('B', !!r.buttons[5]?.pressed)) this.cb.cycleSpell(1);
+      // B pressed and let go is the next power; held, the staff draws
+      const b = !!r.buttons[5]?.pressed;
+      if (b && !this.bDown) this.bDrew = false;
+      if (!b && this.bDown && !this.bDrew) this.cb.cycleSpell(1);
+      this.bDown = b;
       this.right!.squeeze = !!r.buttons[1]?.pressed;
-    } else if (this.right) this.right.squeeze = false;
+    } else { this.bDown = false; if (this.right) this.right.squeeze = false; }
   }
 
   private edge(key: string, pressed: boolean) {
