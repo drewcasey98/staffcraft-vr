@@ -1,5 +1,6 @@
 import { land, type Realm } from './realm';
 import * as THREE from 'three';
+import { clockOf, gradeOf, type Report } from './tally';
 import type { Stage } from './stage';
 import type { Boon } from './boons';
 import { HEART, type Villagers } from './villagers';
@@ -54,7 +55,9 @@ export interface GameHooks {
   /** Put the player at a spot, facing a direction (radians, 0 = north). */
   place(x: number, z: number, yaw: number): void;
   /** The round is over and the player is back in free play: show the menu. */
-  finished(): void;
+  finished(report: Report | null): void;
+  /** A few bars of music over everything. */
+  sting(what: 'won' | 'lost'): void;
   /** The village is wanted on the table. */
   table(): void;
   /** The dragon is wanted here and now. */
@@ -109,6 +112,11 @@ function squad(wave: number): { list: ('golem' | SquadKind)[]; word: string } {
     default: add('golem', 3 + few); add('archer', 2); add('harrier', 1); return { list, word: 'The ground is shaking' };
   }
 }
+
+/** The last blow against each of them, as the results put it. */
+const NAMED: Record<string, string> = {
+  colossus: 'The hill lies down', serpent: 'The lake takes it back', dragon: 'The storm breaks', cinder: 'The crown goes cold', rival: 'The better mage', ashka: 'Ashka yields', maren: 'Maren yields', orrin: 'Orrin yields', sael: 'Sael yields', ogre: 'The big one goes down',
+};
 
 /** Rules: health, score, waves, rounds, winning and losing. */
 export class Game {
@@ -175,6 +183,7 @@ export class Game {
     try { const n = Number(localStorage.getItem('staffcraft.rival') ?? 0); if (RIVALS[n]) this.rivalPick = n; } catch { /* the first one, then */ }
     horde.onKill = (e) => this.killed(e);
     horde.onPerfect = (at) => {
+      stage.tally.countered(at);
       if (this.playing && !this.raid) this.score += Math.round(100 * this.level.score);
       const sky = stage.boons.n('sky');
       const near = !sky ? null : horde.list.reduce<Enemy | null>((b, e) => !b || e.pos.distanceToSquared(at) < b.pos.distanceToSquared(at) ? e : b, null);
@@ -231,16 +240,16 @@ export class Game {
 
   /** A mission was won: stars for the health that is left, and on to the next one. */
   private missionWon() {
-    const m = this.story.mission, i = this.story.index, part = this.hp / this.maxHp, stars = part > 0.7 ? 3 : part > 0.35 ? 2 : 1;
+    const m = this.story.mission, i = this.story.index, last = i % 3 === 2, part = this.hp / this.maxHp, stars = part > 0.7 ? 3 : part > 0.35 ? 2 : 1;
     this.saga.stars[i] = Math.max(this.saga.stars[i] ?? 0, stars);
     for (let k = 0; k < i; k++) this.saga.stars[k] ??= 0;
     this.saga.open = Math.max(this.saga.open, Math.min(MISSIONS.length - 1, i + 1));
     try { localStorage.setItem('staffcraft.story', JSON.stringify(this.saga)); } catch { /* private browsing */ }
-    this.stage.fx.sfx.fanfare(true);
+    if (last) this.hooks.sting('won'); else this.stage.fx.sfx.fanfare(true);
     this.stage.slowMo(0.5, 0.8);
     this.boss = null;
-    const last = i % 3 === 2;
     this.hooks.banner(last ? `${AREAS[this.story.area]} is safe  ${'★'.repeat(stars)}` : `Done  ${'★'.repeat(stars)}`, m.done, '#9fe39a', last ? 6 : 4.4);
+    if (last) this.sum(true, `${AREAS[this.story.area]} is safe`, m.done, this.duelled(260), { stars, name: `Chapter ${this.story.area + 1}`, again: i + 1 < MISSIONS.length ? 'Next chapter' : 'Again' });
     if (last) { this.story.index = Math.min(MISSIONS.length - 1, i + 1); this.state = 'over'; this.timer = 6.5; } else { this.state = 'pause'; this.timer = 4.6; this.onward = true; }
   }
 
@@ -324,6 +333,9 @@ export class Game {
     this.pain = 0;
     this.toSpawn.length = 0;
     this.boss = null;
+    this.report = null;
+    this.paid = 0;
+    this.stage.tally.end();
     this.state = mode === 'free' ? 'idle' : 'pause';
     this.timer = 2.4;
     const fx = this.stage.fx;
@@ -357,6 +369,47 @@ export class Game {
     if (this.mode === 'defend' && this.works.affordable) this.hooks.build();
   }
 
+  /** What the results screen will say, once the battle is over. */
+  private report: Report | null = null;
+  /** What the town has been given for it so far. */
+  private paid = 0;
+  /** The best score before this battle. */
+  private former = 0;
+
+  /** Adds the battle up. `points` out of 100 make the grade; null for a defeat. */
+  private sum(won: boolean, title: string, sub: string, points: number | null, more: Partial<Report> = {}) {
+    const t = this.stage.tally, key = this.scoreKey(), who = this.mode === 'colossus' ? this.foe : this.mode === 'duel' ? this.rival : null, mode = MODES.find((m) => m.id === this.mode);
+    // every battle is worth something to the town, and a better one more
+    if (this.mode !== 'defend' && this.mode !== 'trial') { const pay = Math.round((this.score / 45) * (won ? 1 : 0.5) / 5) * 5; if (pay > 0) { this.works.earn(pay); this.paid += pay; } }
+    const n = (x: number) => Math.round(x).toLocaleString('en-US'), stats: [string, string][] = [['Time', clockOf(t.time)]];
+    if (this.waves && this.wave) stats.push(['Waves beaten', String(won ? this.wave : Math.max(0, this.wave - 1))]);
+    if (t.kills) stats.push(['Enemies beaten', n(t.kills)]);
+    if (t.dealt >= 1) stats.push(['Damage dealt', n(t.dealt)]);
+    if (this.mode === 'trial') stats.splice(0, 9, ...this.trials.marks);
+    else if (this.mode !== 'table') stats.push(['Damage taken', n(t.taken)], ['Blows turned at the last instant', String(t.counters)]);
+    if (t.streak > 1) stats.push(['Most in a row, unhurt', String(t.streak)]);
+    if (t.plates) stats.push(['Armor broken', String(t.plates)]);
+    if (t.limbs) stats.push(['Limbs taken', String(t.limbs)]);
+    if (t.combos) stats.push(['Elements combined', String(t.combos)]);
+    if (t.most > 1) stats.push(['Most at once', String(t.most)]);
+    if (this.raid) stats.push(['People safe', `${this.folk.left} of ${this.folk.count}`]);
+    const earned: Report['earned'] = [];
+    if (this.paid) earned.push({ text: `${n(this.paid)} points for the town`, color: '#ffcf7a' });
+    this.report = {
+      won, title, sub, mode: this.mode, name: who?.name ?? mode?.name ?? (this.mode === 'haunt' ? 'Golems in the House' : this.mode === 'table' ? 'Tabletop' : ''), color: who?.color ?? '', grade: points === null ? null : gradeOf(points), medal: null, stars: null,
+      score: this.mode === 'trial' ? 0 : this.score, best: this.best[key] ?? 0, record: this.score > this.former && this.mode !== 'story' && this.mode !== 'trial', close: '', level: this.level.name, levelColor: this.level.color,
+      stats, moments: won ? t.moments : t.moments.filter((m) => !m.text.startsWith('Down to')), earned, again: won ? 'Again' : 'Try again', ...more,
+    };
+    if (more.earned) this.report.earned = [...earned, ...more.earned];
+    t.end();
+  }
+
+  /** How well a fight against one enemy went, out of 100: health kept, time taken, hits taken and blows turned aside. */
+  private duelled(par: number) {
+    const t = this.stage.tally, on = (x: number) => Math.max(0, Math.min(1, x));
+    return 36 * on(this.hp / this.maxHp) + 24 * on(1.6 - t.time / (par * (0.6 + 0.4 * this.level.hp))) + 20 * on(1 - t.hits / 14) + 20 * on(t.counters / 5) + 6 * (this.difficulty[this.mode] - 1);
+  }
+
   /** Back to free play, keeping whatever is left of the village. */
   private finish() {
     this.horde.clear();
@@ -371,7 +424,9 @@ export class Game {
     this.state = 'idle';
     this.hp = MAX_HP;
     this.pain = 0;
-    this.hooks.finished();
+    // the last blow was photographed after the counting was done
+    this.report?.moments.sort((a, b) => b.worth - a.worth);
+    this.hooks.finished(this.report);
   }
 
   private record() {
@@ -391,11 +446,11 @@ export class Game {
     amount *= 0.85 ** this.stage.boons.n('hide');
     amount *= this.level.damage * (1 - Math.min(0.95, this.hooks.guard()));
     this.hp -= amount;
+    this.stage.tally.struck(amount, this.hp, from);
     this.sinceHurt = 0;
     this.pain = Math.min(1, this.pain + 0.35 + amount / 60);
     this.stage.fx.sfx.hurt();
     this.stage.onHaptic(Math.min(1, 0.5 + amount / 40), 180);
-    void from;
     if (this.hp <= 0 && this.stage.boons.n('wind')) {
       this.stage.boons.use('wind');
       this.hp = 50;
@@ -414,10 +469,14 @@ export class Game {
     this.state = 'over';
     this.timer = 4.5;
     this.stage.slowMo(0.3, 1.5);
-    this.stage.fx.sfx.fanfare(false);
+    this.hooks.sting('lost');
     const best = this.record();
     const sub = this.mode === 'siege' || this.mode === 'haunt' ? `You reached wave ${this.wave} with ${this.score} points${best ? '. A new best' : ''}` : this.raid ? `${why || 'You fell'} in wave ${this.wave}. ${this.score} points${best ? ', a new best' : ''}` : this.mode === 'story' ? `${why || 'You fell'}. Choose Story to try again` : this.mode === 'duel' ? (this.master ? `${this.rival.name.split(',')[0]} is still standing` : `The Rival wins round ${this.round}`) : `The ${this.foe.name} still stands`;
     this.hooks.banner('Defeated', sub, '#ff5a4a', 4.2);
+    const b = this.boss, left = b ? Math.ceil((b.hp / b.maxHp) * 100) : 0, long = this.mode === 'siege' || this.mode === 'haunt';
+    // a siege has no end but this one, so how far you got is graded
+    this.sum(false, long ? `Wave ${this.wave}` : 'Defeated', why || (long ? 'They came to the end of you' : b ? `${this.mode === 'story' ? 'It' : b.kind === 'rival' ? 'The Rival' : (this.mode === 'duel' ? this.rival : this.foe).name} had ${left}% left` : 'Your strength ran out'), long ? Math.min(100, this.wave * (this.mode === 'haunt' ? 8 : 7) * (0.8 + 0.2 * this.level.score)) : null,
+      { close: b && left <= 25 ? 'So close' : '' });
   }
 
   private killed(e: Enemy) {
@@ -428,6 +487,8 @@ export class Game {
     const boons = this.stage.boons, burst = boons.n('burst');
     if (boons.n('thirst')) this.hp = Math.min(this.maxHp, this.hp + 6 * boons.n('thirst'));
     if (burst) { const at = e.pos.clone(); this.stage.after(0.14, () => this.stage.blast(at, { radius: this.mode === 'haunt' ? 1.5 : 5.5, strength: this.mode === 'haunt' ? 3 : 9, damage: 35 * burst, breakRadius: this.mode === 'haunt' ? 0.4 : 1, maxBreak: 5, fx: this.mode === 'haunt' ? 0.5 : 1.4, color: new THREE.Color('#ff8a4a') })); }
+    const known = e === this.boss ? (NAMED[e.kind] ?? '') : '';
+    this.stage.tally.felled(e.pos, known || null, e.height);
     if (e === this.boss) this.boss = null;
     this.hooks.fell(e.kind);
   }
@@ -590,6 +651,7 @@ export class Game {
     }
 
     if (this.state === 'choose') return; // until a card is taken
+    if (!this.staged) { if (!this.stage.tally.on) { this.stage.tally.begin(); this.former = this.best[this.scoreKey()] ?? 0; } this.stage.tally.update(dt); }
 
     if (this.staged) return;
     this.clock += dt;
@@ -604,7 +666,8 @@ export class Game {
       this.trials.stop();
       this.state = 'over';
       this.timer = 5;
-      this.stage.fx.sfx.fanfare(r.medal < 3);
+      this.hooks.sting(r.medal < 3 ? 'won' : 'lost');
+      this.sum(r.medal < 3, r.medal < 3 ? `${MEDALS[r.medal].name} medal` : r.value ? 'So close' : 'Out of time', r.value ? r.text : 'Take the rings in order. The arrow points to the next', null, { name: this.trials.trial.name, medal: r.medal < 3 ? MEDALS[r.medal] : null });
       this.hooks.banner(r.medal < 3 ? `${MEDALS[r.medal].name} medal` : r.value ? 'So close' : 'Out of time', r.value ? r.text : 'Take the rings in order. The arrow points to the next', MEDALS[r.medal]?.color ?? '#bfe8ff', 4.8);
       return;
     }
@@ -640,7 +703,7 @@ export class Game {
         // what is left of the town is what the wave was worth
         const earned = this.townHp;
         this.score += earned;
-        if (this.mode === 'defend') { this.works.earn(earned * this.level.score); this.works.muster(); } else this.chosen = true;
+        if (this.mode === 'defend') { this.works.earn(earned * this.level.score); this.paid += Math.round(earned * this.level.score); this.works.muster(); } else this.chosen = true;
         this.folk.calm();
         const kept = `${this.folk.left} of ${this.folk.count} people safe`;
         if (this.wave >= this.nights) { this.win('The village stands', kept, 0); return; }
@@ -687,7 +750,10 @@ export class Game {
     this.state = 'over';
     this.timer = 5.5;
     this.stage.slowMo(0.5, 1);
-    this.stage.fx.sfx.fanfare(true);
+    this.hooks.sting('won');
     this.hooks.banner(title, `${sub}. ${this.score} points${best ? ', a new best' : ''}`, '#ffe07a', 5);
+    const points = this.mode === 'colossus' ? this.duelled(150) : this.mode === 'duel' ? this.duelled(this.master ? 130 : 200)
+      : 55 * (this.townHp / TOWN_HP) + 45 * (this.folk.left / Math.max(1, this.folk.count)) + 5 * (this.difficulty[this.mode] - 1);
+    this.sum(true, title, sub, points);
   }
 }

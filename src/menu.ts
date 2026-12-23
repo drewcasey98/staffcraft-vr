@@ -7,7 +7,8 @@ import { MEDALS, TRIALS } from './trials';
 import { SKIES } from './weather';
 import { REALMS } from './realms';
 import { Wheel, icon } from './wheel';
-import { Glass, TITLE, lines, rule, star, word, type Ink, type Pane } from './glass';
+import { DOTS, Glass, TITLE, lines, rule, star, word, type Ink, type Pane } from './glass';
+import { GRADES, clockOf, type Report } from './tally';
 import { MOVES, FIGHT, CONTROLS } from './help';
 
 /**
@@ -17,7 +18,7 @@ import { MOVES, FIGHT, CONTROLS } from './help';
  * page and what each button does; how it looks and moves is in glass.ts.
  */
 export type MenuChoice = Mode | 'elements';
-export type Page = 'play' | 'world' | 'powers' | 'town' | 'progress' | 'guide' | 'settings';
+export type Page = 'play' | 'world' | 'powers' | 'town' | 'progress' | 'guide' | 'settings' | 'results';
 export interface MenuActions {
   start(choice: MenuChoice): void;
   /** Which boss, which rival, which mission, which trial. */
@@ -39,7 +40,7 @@ export interface MenuActions {
   buzz(on: boolean): void;
   close(): void;
   /** What the menu sounds and feels like. */
-  feel(what: 'over' | 'press' | 'page' | 'open' | 'close' | 'start' | 'no'): void;
+  feel(what: 'grade' | 'over' | 'press' | 'page' | 'open' | 'close' | 'start' | 'no'): void;
 }
 export interface Foe { id: string; name: string; blurb: string; color: string }
 /** What the menu shows that the game decides. */
@@ -92,6 +93,8 @@ const RANKS: [number, string][] = [[0, 'Newcomer'], [4, 'Apprentice'], [10, 'Ade
 // where things stand, in metres
 const TOP = 0.58, BOT = -0.58;
 const LX = -1.19, LW = 0.34, CX = -0.22, CW = 1.52, RX = 0.97, RW = 0.78;
+/** Seconds before the grade comes down. */
+const STAMP = 1.1;
 const IN = 0.7, CL = CX - 0.72, RL = RX - IN / 2;
 const GLASS: [string, number] = ['#0b1226', 0.9], TILE: [string, number] = ['#1a2544', 0.94], GOLD: [string, number] = ['#e8a93c', 1], CHIP: [string, number] = ['#1b2747', 0.95];
 const PALE = '#aab4cf', AMBER = '#ffcf7a';
@@ -144,7 +147,23 @@ export class Menu {
   }
   hide() { if (this.open) this.actions.feel('close'); this.glass.lower(); }
   point(aim: Aim | null, beam: boolean) { if (this.open) this.glass.point(aim, beam); }
-  update(dt: number) { this.glass.update(dt); }
+  update(dt: number) {
+    this.glass.update(dt);
+    // the grade comes last, on its own
+    if (this.open && this.page === 'results' && this.age < STAMP && (this.age += dt) >= STAMP) { this.lay(true); this.actions.feel('grade'); }
+  }
+
+  private report: Report | null = null;
+  private age = 0;
+  /** The battle is over: how it went, with pictures. */
+  results(r: Report, big: number, album: ReadonlyMap<string, { texture: THREE.Texture }>) {
+    this.report = r;
+    this.age = 0;
+    this.page = 'results';
+    for (const [name, t] of album) this.glass.give(name, t.texture);
+    this.lay(true);
+    this.glass.raise(big);
+  }
   /** The pictures of the front page are sent for while the player is still looking around. */
   warm() { this.glass.fetch(this.state.room ? ['haunt', 'table'] : TILES.map((t) => this.artOf(t))); }
 
@@ -197,8 +216,8 @@ export class Menu {
 
   private lay(fresh: boolean) {
     this.list = [];
-    this.frame();
-    this[this.page]();
+    if (this.page !== 'results') this.frame();
+    if (this.page === 'results') this.resultsPage(); else this[this.page]();
     this.glass.lay(this.list, fresh);
   }
   private add(p: Pane) { this.list.push(p); }
@@ -266,6 +285,79 @@ export class Menu {
       }
       rule(g, 0, 93, w, AMBER, false);
     });
+  }
+
+  // ------------------------------------------------------------------ results
+
+  private resultsPage() {
+    const r = this.report!, color = r.color || COLORS[r.mode] || AMBER, side = 0.76, mid = 1.14, top = 0.37, bot = -0.4, tall = top - bot, LEFT = -(mid + side) / 2 - 0.022, RIGHT = -LEFT;
+    const tone = r.won ? '#ffe2a0' : r.grade ? '#ffe2a0' : '#ff9a86';
+    this.add({ id: 'r-band', u: 0, v: 0.49, w: 2.7, h: 0.19, key: r.title + r.sub, lift: 0.02, paint: (g, w) => {
+      const wide = word(g, r.title, w / 2, 76, { size: 80, font: TITLE, weight: 400, space: 9, color: tone, align: 'center', caps: true, max: w - 500 }) / 2;
+      rule(g, w / 2 - wide - 260, 48, 230, tone); rule(g, w / 2 + wide + 30, 48, 230, tone);
+      word(g, `${r.name}${r.mode === 'trial' ? '' : `   ·   ${r.level}`}`, w / 2, 120, { size: 27, weight: 600, space: 2, color: '#e6ebfa', align: 'center' });
+    } });
+    this.add({ id: 'r-left', u: LEFT, v: (top + bot) / 2, w: side, h: tall, fill: GLASS, radius: 0.026 });
+    this.add({ id: 'r-mid', u: 0, v: (top + bot) / 2, w: mid, h: tall, fill: GLASS, radius: 0.026 });
+    this.add({ id: 'r-right', u: RIGHT, v: (top + bot) / 2, w: side, h: tall, fill: GLASS, radius: 0.026 });
+
+    // --- what you will remember
+    const shots = r.moments, x = -mid / 2 + 0.03, wide = mid - 0.06;
+    const frameOf = (i: number, u: number, v: number, w: number, h: number) => {
+      const m = shots[i];
+      this.add({ id: `r-shot:${i}`, u, v, w, h, art: m.pic, shade: 0.42, fill: TILE, accent: color, on: i === 0, lift: 0.03, radius: 0.016, key: m.text + m.at, paint: (g, pw, ph) => {
+        word(g, m.text, 20, ph - 20, { size: i ? 25 : 34, font: TITLE, weight: 400, color: '#ffffff', max: pw - (i ? 90 : 120) });
+        word(g, clockOf(m.at), pw - 18, ph - 20, { size: i ? 20 : 24, weight: 600, color: AMBER, align: 'right' });
+      } });
+    };
+    if (shots.length) {
+      this.text('r-h', x, top - 0.022, wide, 0.036, 'm', (g) => { word(g, shots.length > 1 ? 'Your best moments' : 'Your best moment', 0, 19, { size: 18, weight: 600, space: 2.5, color: '#8f9bbd', caps: true }); });
+      const t0 = top - 0.062, free = t0 - bot - 0.03, h1 = shots.length === 1 ? free : free * 0.6;
+      frameOf(0, 0, t0 - h1 / 2, wide, h1);
+      const h2 = free - h1 - 0.016;
+      if (shots.length === 2) frameOf(1, 0, bot + 0.03 + h2 / 2, wide, h2);
+      if (shots.length > 2) for (const i of [1, 2]) frameOf(i, (i === 1 ? -1 : 1) * (wide / 4 + 0.004), bot + 0.03 + h2 / 2, wide / 2 - 0.008, h2);
+    } else this.add({ id: 'r-art', u: 0, v: (top + bot) / 2, w: wide, h: tall - 0.06, art: this.artOf(r.mode as MenuChoice), shade: 0.6, fill: TILE, accent: color, lift: 0.03, radius: 0.016, key: r.name });
+
+    // --- the numbers
+    const row = Math.min(0.074, (r.earned.length ? 0.47 : 0.64) / Math.max(1, r.stats.length)), nx = RIGHT - side / 2 + 0.04, nw = side - 0.08;
+    this.text('r-h2', nx, top - 0.022, nw, 0.036, 's', (g) => { word(g, 'The numbers', 0, 19, { size: 18, weight: 600, space: 2.5, color: '#8f9bbd', caps: true }); });
+    const stats = r.stats.slice(0, r.earned.length ? 9 : 12);
+    this.text('r-stats', nx, top - 0.066, nw, row * stats.length + 0.01, stats.join('|'), (g, w) => stats.forEach(([name, value], i) => {
+      const y = (i + 0.72) * row * DOTS;
+      word(g, name, 0, y, { size: 25, color: '#d0d8ec', max: w - 120 });
+      word(g, value, w, y, { size: 29, weight: 600, color: '#ffffff', align: 'right' });
+      g.fillStyle = 'rgba(160,178,224,0.13)'; g.fillRect(0, y + 13, w, 1.5);
+    }));
+    if (r.earned.length) {
+      const h = 0.05 + r.earned.length * 0.05;
+      this.text('r-earned', nx, bot + 0.02 + h, nw, h, r.earned.map((e) => e.text).join('|'), (g, w) => {
+        word(g, 'What you earned', 0, 20, { size: 18, weight: 600, space: 2.5, color: '#8f9bbd', caps: true });
+        r.earned.forEach((e, i) => { const y = 58 + i * 34; g.strokeStyle = e.color; g.lineWidth = 3; g.beginPath(); g.arc(11, y - 8, 9, 0, 7); g.stroke(); g.fillStyle = e.color; g.beginPath(); g.arc(11, y - 8, 4, 0, 7); g.fill(); word(g, e.text, 32, y, { size: 24, weight: 600, color: e.color, max: w - 32 }); });
+      });
+    }
+
+    // --- the grade, stamped on when the rest has been read
+    const inked = this.age >= STAMP, gc = r.medal?.color ?? GRADES[r.grade ?? ''] ?? '#ff8a76';
+    this.text('r-h3', LEFT - side / 2 + 0.04, top - 0.022, side - 0.08, 0.036, 'g', (g) => { word(g, r.medal ? 'Your medal' : r.grade ? 'Your grade' : 'How it went', 0, 19, { size: 18, weight: 600, space: 2.5, color: '#8f9bbd', caps: true }); });
+    if (inked) this.add({ id: 'r-grade', u: LEFT, v: 0.12, w: 0.46, h: 0.42, lift: 0.06, key: `${r.grade}${r.medal?.name}${r.close}`, paint: (g, w, h) => seal(g, w / 2, h / 2, r.medal ? r.medal.name : r.grade ?? '', gc, !!r.medal, r.won) });
+    this.text('r-sub', LEFT - side / 2 + 0.03, -0.115, side - 0.06, 0.09, r.sub + r.close, (g, w) => {
+      if (r.stars !== null) for (let i = 0; i < 3; i++) star(g, w / 2 - 44 + i * 44, 24, 18, i < r.stars ? AMBER : 'rgba(255,255,255,0.2)');
+      else if (r.close) word(g, r.close, w / 2, 32, { size: 28, font: TITLE, weight: 400, color: '#ffd0a0', align: 'center' });
+      if (r.stars === null) { if (r.close) word(g, r.sub, w / 2, 60, { size: 20, color: PALE, align: 'center', max: w }); else lines2(g, r.sub, w / 2, 26, w, 32, { size: r.grade ? 23 : 27, color: '#dfe5f4', align: 'center' }); }
+    });
+    if (r.score) this.text('r-score', LEFT - side / 2 + 0.03, -0.205, side - 0.06, 0.175, `${r.score}${r.best}${r.record}`, (g, w) => {
+      rule(g, 0, 6, w, AMBER);
+      word(g, num(r.score), w / 2, 66, { size: 56, font: TITLE, weight: 400, color: '#fff4dc', align: 'center' });
+      if (r.record) { word(g, 'A new best', w / 2, 102, { size: 25, weight: 600, color: AMBER, align: 'center' }); }
+      else word(g, r.best ? `Best  ${num(r.best)}` : 'points', w / 2, 102, { size: 22, color: PALE, align: 'center' });
+    });
+
+    // --- and on
+    const go = 0.66, low = -0.5;
+    this.add({ id: `go:${r.mode}`, u: 0, v: low, w: go, h: 0.12, tap: true, fill: GOLD, accent: '#fff0c0', lift: 0.045, radius: 0.018, key: r.again, paint: (g, w, h) => { word(g, r.again, w / 2, h / 2 + 13, { size: 36, font: TITLE, weight: 400, space: 4, color: '#241503', align: 'center', caps: true, max: w - 40 }); } });
+    this.plain('tab:play', 'Choose another battle', -go / 2 - 0.022 - 0.5, low - 0.045, 0.5, 0.09);
+    this.plain('close', this.state.room ? 'Back to the room' : 'Back to the village', go / 2 + 0.022, low - 0.045, 0.5, 0.09);
   }
 
   // ------------------------------------------------------------------ play
@@ -551,4 +643,40 @@ function sign(g: CanvasRenderingContext2D, page: Page, r: number) {
     case 'guide': path(0, -0.6, 0, 0.8); g.stroke(); path(0, -0.6, -0.95, -0.8, -0.95, 0.6, 0, 0.8, 0.95, 0.6, 0.95, -0.8, 0, -0.6); g.stroke(); break;
     case 'settings': ring(0, 0, 0.38); for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283; path(Math.cos(a) * 0.68, Math.sin(a) * 0.68, Math.cos(a) * 0.98, Math.sin(a) * 0.98); g.stroke(); } ring(0, 0, 0.68); break;
   }
+}
+
+/** Words in the middle, on two lines if they need them. */
+function lines2(g: CanvasRenderingContext2D, s: string, x: number, y: number, w: number, step: number, k: Ink) {
+  const all = s.split(' ');
+  if (s.length < 38) { word(g, s, x, y, { ...k, max: w }); return; }
+  let cut = 1;
+  for (let i = 1; i < all.length; i++) if (Math.abs(all.slice(0, i).join(' ').length - s.length / 2) < Math.abs(all.slice(0, cut).join(' ').length - s.length / 2)) cut = i;
+  word(g, all.slice(0, cut).join(' '), x, y, { ...k, max: w }); word(g, all.slice(cut).join(' '), x, y + step, { ...k, max: w });
+}
+
+/** The grade: a struck seal with a letter in it, a medal, or a cracked one. */
+function seal(g: CanvasRenderingContext2D, x: number, y: number, what: string, color: string, medal: boolean, won: boolean) {
+  const R = 128;
+  g.save(); g.translate(x, y);
+  const halo = g.createRadialGradient(0, 0, R * 0.6, 0, 0, R * 1.14); halo.addColorStop(0, `${color}66`); halo.addColorStop(1, `${color}00`);
+  g.fillStyle = halo; g.beginPath(); g.arc(0, 0, R * 1.14, 0, 7); g.fill();
+  // a toothed edge
+  g.fillStyle = color; g.beginPath();
+  for (let i = 0; i < 72; i++) { const a = (i / 72) * Math.PI * 2, q = R * (i % 2 ? 0.93 : 0.99); g.lineTo(Math.cos(a) * q, Math.sin(a) * q); }
+  g.closePath(); g.fill();
+  const face = g.createRadialGradient(-R * 0.35, -R * 0.4, R * 0.1, 0, 0, R * 0.95); face.addColorStop(0, '#33416e'); face.addColorStop(1, '#0b1226');
+  g.fillStyle = face; g.beginPath(); g.arc(0, 0, R * 0.87, 0, 7); g.fill();
+  g.strokeStyle = color; g.lineWidth = 3; g.beginPath(); g.arc(0, 0, R * 0.78, 0, 7); g.stroke();
+  for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2; g.fillStyle = color; g.beginPath(); g.arc(Math.cos(a) * R * 0.825, Math.sin(a) * R * 0.825, 2.2, 0, 7); g.fill(); }
+  if (medal) { star(g, 0, -16, 58, color); word(g, what, 0, 66, { size: 34, font: TITLE, weight: 400, space: 3, color, align: 'center', caps: true }); }
+  else if (what) {
+    const ink = g.createLinearGradient(0, -80, 0, 70); ink.addColorStop(0, '#ffffff'); ink.addColorStop(0.5, color); ink.addColorStop(1, '#fff6e0');
+    g.font = `400 168px ${TITLE}`; g.textAlign = 'center'; g.letterSpacing = '0px'; g.shadowColor = color; g.shadowBlur = 24; g.fillStyle = ink; g.fillText(what, 0, 58); g.shadowBlur = 0;
+  } else {
+    // beaten: the seal is cracked across
+    g.strokeStyle = won ? color : '#ff8a76'; g.lineWidth = 9; g.lineJoin = 'miter'; g.beginPath();
+    for (const [px, py] of [[-30, -104], [8, -58], [-22, -22], [18, 14], [-14, 52], [22, 104]]) g.lineTo(px, py);
+    g.stroke();
+  }
+  g.restore();
 }

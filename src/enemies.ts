@@ -397,6 +397,7 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   protected severed(_swing: Swing) {}
 
   private bleed(amount: number, kind: string, from?: THREE.Vector3) {
+    this.stage.tally.dealt += Math.min(amount, this.hp);
     this.hp -= amount;
     this.flash = 0.12;
     if (from && kind !== 'burn') this.flinch(from, Math.min(amount, 70));

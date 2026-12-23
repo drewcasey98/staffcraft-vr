@@ -126,6 +126,7 @@ export class Cinema {
     scene.add(this.dome);
   }
 
+  get board() { return this.words.mesh; }
   /** Someone is making an entrance: the fight has not begun. */
   get staging() { return !!this.show && this.show.e.entering >= 0; }
   /** The title is on: nothing else should be shown or said. */

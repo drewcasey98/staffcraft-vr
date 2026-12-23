@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Aim } from './spells';
 import { Menu, type MenuActions, type MenuState, type Page } from './menu';
+import type { Report } from './tally';
 import { TEXT, TITLE } from './glass';
 
 /**
@@ -45,9 +46,14 @@ export class UI {
   /** Which column of the controls page to light up. */
   set usingHands(on: boolean) { this.menu.usingHands = on; }
 
+  get board(): THREE.Object3D { return this.banner; }
   setState(state: MenuState) { this.menu.setState(state); }
   /** Opens the menu in front of the player. */
   show(page: Page = 'play') { this.menu.show(page, this.big); }
+  /** The battle is over: how it went. */
+  results(r: Report) { this.menu.results(r, this.big, this.album); this.banner.visible = false; }
+  /** Where the pictures of the battle are. */
+  album: ReadonlyMap<string, THREE.WebGLRenderTarget> = new Map();
   hide() { this.menu.hide(); }
   /** Moves the pointer to where the hand is pointing. `beam`: draw the line to it. */
   point(aim: Aim | null, beam = false) { this.menu.point(aim, beam); }

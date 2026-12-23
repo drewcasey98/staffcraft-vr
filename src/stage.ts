@@ -3,6 +3,7 @@ import type { Physics } from './pieces';
 import type { Fx } from './effects';
 import type { Terrain } from './terrain';
 import type { World } from './world';
+import { Tally } from './tally';
 import type { Wedge } from './slice';
 import type { Boons } from './boons';
 import type { Shots } from './shots';
@@ -73,6 +74,8 @@ export class Stage {
   brand: Brand = '';
   /** How much more or less a power does under the present sky, against something at this place. */
   favour: (what: string, at: THREE.Vector3) => number = () => 1;
+  /** Keeps count of the battle, for the results. */
+  readonly tally = new Tally(this);
   /** What the player has picked up between waves. */
   boons: Boons = NO_BOONS;
   /** Which way the player is looking. */

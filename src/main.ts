@@ -411,7 +411,7 @@ async function start() {
     close: () => ui.hide(),
     feel: (what) => {
       const s = fx.sfx;
-      ({ over: () => s.menuOver(), press: () => s.menuPress(), page: () => s.menuPage(), open: () => s.menuOpen(), close: () => s.menuClose(), start: () => s.menuStart(), no: () => s.menuNo() })[what]();
+      ({ grade: () => s.gradeStamp(), over: () => s.menuOver(), press: () => s.menuPress(), page: () => s.menuPage(), open: () => s.menuOpen(), close: () => s.menuClose(), start: () => s.menuStart(), no: () => s.menuNo() })[what]();
       if (what === 'over') xr.haptic(0.15, 8); else if (what !== 'open' && what !== 'close') xr.haptic(what === 'start' ? 0.8 : 0.45, what === 'start' ? 90 : 25);
     },
   });
@@ -423,7 +423,8 @@ async function start() {
     land: (mode) => { const to = mapFor(mode); if (to === land.now.id) return false; travel(to); return true; },
     rebuild: (keep) => { rebuild(); if (keep) clearOfHouses(); },
     place: (x, z, yaw) => { titan.stop(true); mount.reset(); if (!roomMode) locomotion.place(x, z, yaw); },
-    finished: () => { casting.end(); pushMenu(); ui.show(); },
+    finished: (report) => { casting.end(); pushMenu(); if (report) ui.results(report); else ui.show(); },
+    sting: (what) => { if (music.volume) music.sting(what); else fx.sfx.fanfare(what === 'won'); },
     sky: (kind) => { if (kind) weather.set(kind, true); else weather.choose(true); },
     dragon: () => { mount.reset(); mount.call(); },
     table: () => { if (!table.on) { room.clear(); horde.den = null; table.begin(camera.position, camera.rotation.reorder('YXZ').y); } },
@@ -432,6 +433,8 @@ async function start() {
     build: () => { casting.end(); pushMenu(); ui.show('town'); },
     guard: () => Math.max(bending.guard, titan.active ? 0.65 : 0),
   }, folk, village.buildings);
+  ui.album = stage.tally.album;
+  scene.add(stage.tally.words);
   const cinema = new Cinema(scene, stage, music, mount, renderer);
   locomotion.onHopOff = () => { bending.ride.drop(); mount.dismiss(); };
   mount.onMounted = () => { bending.ride.drop(); ui.say('Look where you want to fly', renderer.xr.isPresenting ? 'Close your right fist: it breathes lightning. Pinch left to hang still. Right arm up to get off' : 'F breathes lightning. S to hang still. Space to get off', '#c8b8ff', 5); };
@@ -946,11 +949,14 @@ async function start() {
     xr.handOrb.scale.setScalar(1 + Math.sin(elapsed * 6) * 0.2);
   };
 
+  /** The pictures for the results are of the battle, and not of what the player reads. */
+  const snap = (dt: number) => stage.tally.expose(dt, renderer, scene, [player, ui.board, ring.group, cinema.board, hud.board]);
   let last = performance.now();
   renderer.setAnimationLoop((now: number) => {
     const dt = Math.min(Math.max((now - last) / 1000, 0), 0.05);
     last = now;
     frame(dt);
+    snap(dt);
     renderer.render(scene, camera);
   });
 
@@ -969,7 +975,7 @@ async function start() {
         setRoomMode: (on: boolean) => { if (on) { roomMode = true; enterRoom(); } else leaveRoom(); },
         setLook: (y: number, p: number) => { yaw = y; pitch = p; },
         setQuality: (q: number) => { quality = q; applyQuality(); },
-        cinema, pushMenu, titan, weather, mount, table, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
+        cinema, snap, pushMenu, titan, weather, mount, table, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
         setGrips: (f: (() => Aim | null) | null) => { testGrips = f; },
         meadow, water, nature, body, bodyMove, wilds, scenery, land, travel, setMap: (id: RealmId) => { map = id; },
       },

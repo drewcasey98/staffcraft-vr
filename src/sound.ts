@@ -246,6 +246,8 @@ export class Sfx {
   menuNo() { this.tone(0.14, 233, 220, 0.12, 'triangle'); this.tone(0.2, 185, 175, 0.12, 'triangle', 0.1); }
   /** A drum in a big hall, and a chord over it. */
   menuStart() { this.tone(1.3, 78, 40, 0.6, 'sine'); this.noiseHit(0.5, 420, 60, 0.4); for (const f of [146.8, 220, 293.7, 440]) this.tone(1.6, f, f, 0.045, 'sawtooth', 0.02); for (const f of [587.3, 880]) this.tone(1.5, f, f, 0.05, 'sine', 0.06); this.noiseHit(1.2, 500, 5000, 0.07, 'bandpass'); }
+  /** A grade comes down like a seal. */
+  gradeStamp() { this.boom(1.1); this.noiseHit(0.12, 900, 140, 0.7); for (const [f, g, d] of [[587.3, 0.12, 1.6], [880, 0.1, 1.8], [1174.7, 0.08, 2.2], [1760, 0.05, 1.6]]) this.tone(d, f, f, g, 'sine', 0.05); }
   grab() { this.noiseHit(0.25, 1500, 3000, 0.12, 'bandpass'); this.tone(0.3, 300, 600, 0.08, 'sine'); }
   click() { this.noiseHit(0.05, 4000, 2000, 0.15, 'highpass'); this.tone(0.12, 880, 1320, 0.07, 'sine'); }
   restore() { this.noiseHit(1.2, 200, 4000, 0.3, 'bandpass'); this.tone(1.0, 220, 880, 0.1, 'sine'); }

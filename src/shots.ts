@@ -109,6 +109,7 @@ export class Shots {
 
   /** A word that rises from where something happened, so the player knows it was their doing. */
   say(word: string, at: THREE.Vector3, color: string, size: number, big = 1) {
+    this.stage.tally.shout(word, at);
     let mat = this.wordMats.get(word);
     if (!mat) {
       const c = document.createElement('canvas');
@@ -128,7 +129,7 @@ export class Shots {
     sprite.scale.set(d * 0.2 * big, d * 0.05 * big, 1);
     sprite.position.copy(at).y += size + d * 0.1;
     sprite.renderOrder = 20;
-    this.stage.scene.add(sprite);
+    this.stage.tally.words.add(sprite);
     this.words.push({ sprite, t: 0 });
   }
 
@@ -408,7 +409,7 @@ export class Shots {
     this.rollers.length = 0;
     for (const s of this.list) { this.uncue(s); this.stage.scene.remove(s.mesh); (s.mesh.material as THREE.Material).dispose(); }
     for (const h of this.halves) { this.stage.scene.remove(h.mesh); (h.mesh.material as THREE.Material).dispose(); }
-    for (const w of this.words) { this.stage.scene.remove(w.sprite); w.sprite.material.dispose(); }
+    for (const w of this.words) { this.stage.tally.words.remove(w.sprite); w.sprite.material.dispose(); }
     this.list.length = this.halves.length = this.words.length = 0;
   }
 
@@ -419,7 +420,7 @@ export class Shots {
       w.t += realDt;
       w.sprite.position.y += realDt * 0.9;
       w.sprite.material.opacity = Math.min(1, (1.1 - w.t) * 3);
-      if (w.t > 1.1) { stage.scene.remove(w.sprite); w.sprite.material.dispose(); this.words.splice(i, 1); }
+      if (w.t > 1.1) { stage.tally.words.remove(w.sprite); w.sprite.material.dispose(); this.words.splice(i, 1); }
     }
     if (dt <= 0) return;
     for (let i = this.halves.length - 1; i >= 0; i--) {

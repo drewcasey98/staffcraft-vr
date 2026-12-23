@@ -123,6 +123,8 @@ export class Trials {
 
   private medal(v: number, t = this.trial) { const i = t.marks.findIndex((m) => (t.rings ? v <= m : v >= m)); return i < 0 ? 3 : i; }
   /** The best medal won in each trial: 0 gold, 1 silver, 2 bronze, 3 none. */
+  /** What there was to beat. */
+  get marks(): [string, string][] { const t = this.trial, b = this.best[t.id]; return [...MEDALS.map((m, i): [string, string] => [m.name, this.show(t.marks[i])]), ['Your best', b ? this.show(b) : 'None yet']]; }
   get medals() { return TRIALS.map((t) => (this.best[t.id] ? this.medal(this.best[t.id], t) : 3)); }
   private show(v: number) { return this.race ? clock(v) : `${v} points`; }
 

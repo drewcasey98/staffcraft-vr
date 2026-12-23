@@ -204,6 +204,8 @@ export class Glass {
     scene.add(this.ray);
   }
 
+  /** Puts up a picture that was made here. */
+  give(name: string, t: THREE.Texture) { this.pics.set(name, t); }
   /** Sends for pictures before they are needed. */
   fetch(names: string[]) { for (const n of names) this.pic(n); }
   private pic(name: string) {

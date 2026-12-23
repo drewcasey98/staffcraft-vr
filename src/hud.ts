@@ -40,6 +40,8 @@ export class Hud {
   private townShown = 1;
   private townHit = 0;
 
+  get board(): THREE.Object3D { return this.bar; }
+
   /** Stands the bar somewhere in the play space instead of in the view. Null puts it back. */
   stand(where: THREE.Object3D | null, place?: (bar: THREE.Object3D) => void) {
     const to = where ?? this.camera;
