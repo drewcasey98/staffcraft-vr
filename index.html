@@ -37,6 +37,9 @@
       body.room .vr-only { display: none; }
       .room-only { display: none; }
       body.room .room-only { display: block; }
+      #edge { display: inline-block; margin-top: 16px; padding: 10px 16px; border: 1px solid rgba(190,205,240,.35); border-radius: 8px; background: rgba(27,39,71,.6); color: #dfe6f6; font-size: 15px; pointer-events: auto; cursor: pointer; }
+      #edge input { width: 20px; height: 20px; margin: 0 10px 0 0; vertical-align: -4px; accent-color: #ffc966; }
+      #edge small { display: block; margin-top: 4px; color: #97a2c0; font-size: 13px; }
       #spellhud { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); color: #fff; font-size: 15px; text-shadow: 0 1px 4px #000; display: none; }
     </style>
   </head>
@@ -47,7 +50,7 @@
       <p id="status">Raising the village…</p>
       <p class="keys vr-only">On a Quest, press <b>Enter VR</b>. The <b>Guide</b> page of the menu shows every control, for bare hands and for controllers.</p>
       <p class="keys small vr-only">On a computer, click to play. WASD move · Shift sprint · Space jump · click or hold to cast · 1 to 0 powers · C power wheel · F flamethrowers · G next element · Z raise a wall · X shove it · V stomp · B giant · R rebuild · M menu</p>
-      <p class="keys room-only">Your own room, breakable. Press <b>Enter Mixed Reality</b>.<br />The headset uses the room you set up in Settings (Environment setup). If it has none, it will ask to scan the room.</p>
+      <p class="keys room-only">Your own room, breakable. Press <b>Enter Mixed Reality</b>.<br />The headset uses the room you set up in Settings (Environment setup). If it has none, it will ask to scan the room.<br /><label id="edge"><input type="checkbox" id="no-edge" />Hide the headset's blue boundary lines<small>You can see your real room here, but nothing will warn you when you reach its edge.</small></label></p>
     </div>
     <div id="links"><a href="./?room">Break your own room (mixed reality)</a></div>
     <div id="back"><a href="./">Back to the village</a></div>

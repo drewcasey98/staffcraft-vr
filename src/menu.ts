@@ -76,7 +76,7 @@ const COLORS: Record<string, string> = { story: '#ffd98a', free: '#9fe39a', sieg
 const EXTRA: Record<string, { name: string; blurb: string }> = {
   elements: { name: 'The Elements', blurb: 'Bend fire, water, earth and air. The village is yours, and nothing fights back.' },
   haunt: { name: 'Golems in the House', blurb: 'They dig up through your floor and hide behind your furniture.' },
-  table: { name: 'Tabletop', blurb: 'A whole map, alive and tiny, on your real table. Lift towers into place, and use your hands.' },
+  table: { name: 'Tabletop', blurb: 'A whole map, alive and tiny, on your real table. Lift towers into place, take off roofs, scoop up water.' },
 };
 const LONG: Partial<Record<string, string>> = {
   free: 'The village is yours, with every spell. Nothing fights back, and everything can be broken.',

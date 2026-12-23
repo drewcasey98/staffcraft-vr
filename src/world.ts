@@ -741,6 +741,23 @@ export class World {
     return this.m.compose(new THREE.Vector3(t.x, t.y, t.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.rot), new THREE.Vector3(t.scale, t.scale, t.scale)).clone();
   }
 
+  /** Pulls a tree out of the ground. What it returns is all there is of it. */
+  pluck(t: Tree) {
+    this.hideTree(t);
+    const mesh = new THREE.Mesh(this.treeGeos[t.species], this.treeMat);
+    this.treeMatrix(t).decompose(mesh.position, mesh.quaternion, mesh.scale);
+    mesh.castShadow = true;
+    this.scene.add(mesh);
+    return mesh;
+  }
+  /** A tree stands somewhere it did not before. */
+  replant() { this.treesDirty = true; }
+  /** One that is standing in nobody's hand any more topples over, about `axis`. */
+  fall(mesh: THREE.Mesh, axis: THREE.Vector3) {
+    if (axis.lengthSq() < 0.5) axis.set(1, 0, 0);
+    this.falling.push({ mesh, axis: axis.clone(), t: 0, base: mesh.quaternion.clone() });
+  }
+
   private hideTree(t: Tree) {
     t.alive = false;
     this.treesDirty = true;

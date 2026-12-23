@@ -84,12 +84,32 @@ export class Villagers {
       if (Math.hypot(b.x - this.heart.x, b.z - this.heart.z) > REACH || b.height < (land.now.id === 'emberfall' ? 4 : 2.6) || b.name === 'gate') continue;
       const box = this.stage.physics.footprint(b.structure);
       if (!box) continue;
-      const cx = (box.min.x + box.max.x) / 2, cz = (box.min.y + box.max.y) / 2, toward = Math.atan2(this.heart.z - cz, this.heart.x - cx);
       // people go in on the side that faces the square
-      const door = new THREE.Vector3(cx + Math.cos(toward) * ((box.max.x - box.min.x) / 2 + 0.7), 0, cz + Math.sin(toward) * ((box.max.y - box.min.y) / 2 + 0.7));
+      const door = this.doorOf(box);
       this.every.push({ b, label: `the ${b.name}`, min: box.min, max: box.max, whole: 1, fallen: false, door });
     }
     this.wards = this.every;
+  }
+
+  /** The roof is off: whoever hid under it runs out into the open. */
+  unroofed(structure: number) {
+    if (!this.active) return;
+    for (const p of this.people) if (p.state === 'inside' && p.shelter?.b.structure === structure) { p.pos.copy(p.shelter.door); p.pos.y = this.stage.ground(p.pos.x, p.pos.z); p.state = 'stroll'; p.shelter = null; p.t = 1; p.shout = 5; this.stage.fx.sfx.at(p.pos).cry(p.size); }
+  }
+
+  /** A house stands somewhere else now, with its door still toward the square. */
+  resettle(structure?: number) {
+    for (const w of this.every) {
+      if (structure !== undefined && w.b.structure !== structure) continue;
+      const box = this.stage.physics.footprint(w.b.structure);
+      if (!box) continue;
+      w.min.copy(box.min); w.max.copy(box.max);
+      w.door.copy(this.doorOf(box));
+    }
+  }
+  private doorOf(box: { min: THREE.Vector2; max: THREE.Vector2 }) {
+    const cx = (box.min.x + box.max.x) / 2, cz = (box.min.y + box.max.y) / 2, toward = Math.atan2(this.heart.z - cz, this.heart.x - cx);
+    return new THREE.Vector3(cx + Math.cos(toward) * ((box.max.x - box.min.x) / 2 + 0.7), 0, cz + Math.sin(toward) * ((box.max.y - box.min.y) / 2 + 0.7));
   }
 
   constructor(private stage: Stage, buildings: Building[], count = NAMES.length) {

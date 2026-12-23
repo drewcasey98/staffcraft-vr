@@ -204,6 +204,17 @@ export class Hand {
 /** One hand, as the headset (or a controller) has it. `joints`: tracked. `wrist`: held round a controller, how the forearm lies, and how closed each finger is. */
 export interface Worn { joints?: Partial<Record<string, THREE.Object3D & { visible: boolean }>>; wrist?: THREE.Matrix4; arm?: THREE.Matrix4; close?: number[] }
 
+/** How a hand lies, for whatever it might be holding. */
+export interface HandPose {
+  /** The middle of the palm, the way the palm faces, and the way the fingers point. */
+  palm: THREE.Vector3; up: THREE.Vector3; along: THREE.Vector3;
+  turn: THREE.Quaternion;
+  /** How far the fingertips are from the wrist, in hand-lengths: 0.7 is a fist, 2 is an open hand. */
+  open: number;
+  /** A bare hand, not one round a controller. */
+  bare: boolean;
+}
+
 export class Gear {
   readonly hands: [Hand, Hand];
   /** Another pair just like it, for whoever stands in the tower and does as you do. */
@@ -230,6 +241,23 @@ export class Gear {
     this.double = [new Hand(scene, true, this.leather, metal), new Hand(scene, false, this.leather, metal)];
     this.dress();
   }
+  private bare = [false, false];
+  /** Where the hands are and how they lie, left and right (null: out of sight). */
+  poses(): (HandPose | null)[] {
+    return this.hands.map((h, i) => {
+      if (!h.glove.visible) return null;
+      const w = h.at[0], along = h.at[11].clone().sub(w), size = along.length() || 1, across = h.at[6].clone().sub(h.at[21]);
+      const up = along.clone().cross(across).normalize();
+      if (!h.left) up.negate();
+      // (the backs of the fingers settle any doubt about which side is which)
+      if (up.dot(h.back[11]) > 0) up.negate();
+      return {
+        palm: w.clone().add(h.at[11]).multiplyScalar(0.5).addScaledVector(up, size * 0.2), up, along: along.normalize(), turn: new THREE.Quaternion().setFromRotationMatrix(h.wrist),
+        open: [9, 14, 19, 24].reduce((n, j) => n + h.at[j].distanceTo(w), 0) / 4 / size, bare: this.bare[i],
+      };
+    });
+  }
+
   /** The power in hand. */
   choose(glyph: Glyph, color: THREE.Color) {
     this.accent.copy(color);
@@ -258,6 +286,7 @@ export class Gear {
     this.hands.forEach((h, i) => {
       const w = worn[i];
       let on = !!w;
+      this.bare[i] = !!w?.joints;
       if (w?.joints) {
         for (let j = 0; j < N && on; j++) {
           const o = w.joints[JOINTS[j]];

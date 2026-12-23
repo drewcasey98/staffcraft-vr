@@ -8,6 +8,9 @@ import { land } from './realm';
 import { ISLES, isleEdge } from './realms';
 import { rockGeometry } from './scenery';
 import type { Bench, Outposts } from './outposts';
+import { Fingers } from './fingers';
+import { Cup } from './cup';
+import type { HandPose } from './gear';
 
 /**
  * Tabletop: the middle of a map, alive and as small as a model railway, on the
@@ -16,9 +19,10 @@ import type { Bench, Outposts } from './outposts';
  * lies under the cut-out piece of it. (The isle is not cut out. It floats.)
  *
  * Your hands reach right into it. Pinch a golem to pick it up and throw it,
- * sweep a hand through a crowd, or bring a palm down on the table. Pinch with
- * the left hand to move the whole village; with both, to turn and size it. The
- * towers along the edge (see outposts.ts) are for either hand.
+ * sweep a hand through a crowd, or bring a palm down on the table. Either hand
+ * takes hold of roofs, houses and trees (fingers.ts), scoops up water (cup.ts)
+ * and moves the towers along the edge (outposts.ts). A left pinch on nothing
+ * moves the whole village; with both hands, turns and sizes it.
  */
 export const TABLE = { x: 2, z: -4, r: 33 }; // the piece on show: it depends on the map
 const DEEP = 3.6; // metres of earth under the lowest ground
@@ -63,11 +67,23 @@ export class Tabletop {
   private leftWas = false;
   private hover: THREE.Mesh;
   private v = new THREE.Vector3();
+  readonly fingers: Fingers;
+  readonly cup: Cup;
+  private poses: (HandPose | null)[] = [null, null];
+  private readonly within = (x: number, z: number, pad = 0) => this.inside(x, z, pad);
   onNote: (title: string, sub: string) => void = () => {};
   /** Everything round about the land goes out of sight, or comes back. */
   onAlone: (on: boolean) => void = () => {};
+  /** Keeps it inside the space that was marked out in the headset, if that is known: moves the point, returns the size. */
+  shelter: (at: THREE.Vector3, real: number, least: number) => number = (_at, real) => real;
+  /** The outline arrived late: until it has a place, it can still move. */
+  sheltered() { if (this.on && !this.placed) { this.real = this.shelter(this.at, this.real, 0.34); this.apply(); } }
 
   constructor(private stage: Stage, private player: THREE.Group, private horde: Horde, private posts: Outposts) {
+    this.fingers = new Fingers(stage, horde);
+    this.cup = new Cup(stage, horde);
+    this.fingers.onNote = (title, sub) => this.onNote(title, sub);
+    this.cup.onNote = (title, sub) => this.onNote(title, sub);
     this.hover = new THREE.Mesh(new THREE.TorusGeometry(1, 0.06, 6, 36).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffe07a', transparent: true, opacity: 0.9, fog: false, toneMapped: false }));
     this.hover.visible = false;
     stage.scene.add(this.hover);
@@ -102,6 +118,7 @@ export class Tabletop {
       this.real = 0.5;
       this.at.set(head.x - Math.sin(yaw) * 0.85, THREE.MathUtils.clamp(head.y - 0.6, 0.45, 0.9), head.z - Math.cos(yaw) * 0.85);
       this.turn = -yaw;
+      this.real = this.shelter(this.at, this.real, 0.34);
     }
     this.again = false;
     KEEP.value.set(TABLE.x, TABLE.z, TABLE.r, 1);
@@ -120,6 +137,8 @@ export class Tabletop {
     this.on = false;
     this.again = again;
     this.posts.clear();
+    this.fingers.clear();
+    this.cup.clear();
     this.held = null;
     this.hover.visible = this.halo.visible = false;
     KEEP.value.w = 0;
@@ -303,7 +322,7 @@ export class Tabletop {
     for (let i = 0; i < 2; i++) {
       const p = flat[i], was = this.flatWas[i];
       this.flatWas[i] = p?.clone() ?? null;
-      const wanted = !!p && !this.moved && (!this.found || (this.waited < 40 && Math.abs(p.y - this.at.y) > 0.06));
+      const wanted = !!p && !this.moved && this.waited < 40 && (!this.found || Math.abs(p.y - this.at.y) > 0.06);
       if (!p || !was || !wanted || p.distanceTo(was) / dt > 0.07 || p.y < 0.2 || p.y > head.y - 0.2) { this.still[i] = 0; continue; }
       this.still[i] += dt;
       if (this.still[i] > 0.25 && this.still[i] > k) { k = this.still[i]; this.halo.position.copy(p); }
@@ -331,9 +350,11 @@ export class Tabletop {
    * Hands in the world. `palms` are the wrists or controllers, `pinch` the pinching
    * points and whether each is closed (left, right).
    */
-  update(realDt: number, dt: number, palms: (THREE.Vector3 | null)[], points: (THREE.Vector3 | null)[], leftPinch: boolean, rightPinch: boolean, flat: (THREE.Vector3 | null)[] = [null, null], head = new THREE.Vector3(0, 1.5, 0)) {
+  update(realDt: number, dt: number, palms: (THREE.Vector3 | null)[], points: (THREE.Vector3 | null)[], leftPinch: boolean, rightPinch: boolean, poses: (HandPose | null)[] = [null, null], flat: (THREE.Vector3 | null)[] = [null, null], head = new THREE.Vector3(0, 1.5, 0)) {
     if (!this.on || realDt <= 0) return;
-    this.feel(realDt, flat, head);
+    this.poses = poses;
+    // (a palm that faces up is holding something, not feeling for a table)
+    this.feel(realDt, flat.map((p, i) => ((poses[i]?.up.y ?? -1) > 0 ? null : p)), head);
     if (this.way) {
       const w = this.way, k = Math.min(1, (w.t += realDt) / 0.55), e = 1 - Math.pow(1 - k, 3);
       this.at.lerpVectors(w.at0, w.at, e);
@@ -341,11 +362,11 @@ export class Tabletop {
       this.apply();
       if (k >= 1) { this.way = null; this.stage.fx.sfx.restore(); this.stage.fx.sfx.click(); this.stage.onHaptic(0.5, 50); }
     }
-    // the left hand takes hold of a tower, if there is one there, or else of the whole village
-    if (leftPinch && !this.leftWas) this.posts.grab(0, points[0]);
-    if (!leftPinch && this.leftWas) this.posts.drop(0);
+    // the left hand takes hold of a tower or a piece of the village, if there is one there, or else of all of it
+    if (leftPinch && !this.leftWas && !this.posts.grab(0, points[0]) && !this.cup.holds(0)) this.fingers.grab(0, points[0], poses[0], this.reach);
+    if (!leftPinch && this.leftWas) { this.posts.drop(0); this.fingers.drop(0, this.reach, this.within); }
     this.leftWas = leftPinch;
-    const [busyL, busyR] = [this.posts.holds(0), !!this.held || this.posts.holds(1)];
+    const [busyL, busyR] = [this.posts.holds(0) || this.fingers.holds(0) || this.cup.holds(0), !!this.held || this.posts.holds(1) || this.fingers.holds(1)];
     this.move(points, leftPinch && !busyL, rightPinch && !busyR);
     const s = this.stage, fx = s.fx, K = this.scale, big = this.reach;
     this.posts.update(realDt, dt, this.bench, points, head);
@@ -361,6 +382,8 @@ export class Tabletop {
     const near = busyR || !tip || (leftPinch && !busyL) ? null : this.nearest(tip), post = near || busyR || !tip ? null : this.posts.hint(tip);
     this.hover.visible = !!near || !!post;
     if (post) { this.hover.position.copy(post.at).setY(post.at.y + 0.3); this.hover.scale.setScalar(post.r); }
+    this.cup.update(realDt, poses, [leftPinch, rightPinch], K, this.low, this.within);
+    this.fingers.update(realDt, points, poses, [leftPinch || this.cup.open(0) || !!this.posts.hintFor(points[0]), busyR || !!near || !!post || this.cup.open(1) || rightPinch || (leftPinch && !busyL)], big, this.low, this.within);
     if (near) { this.hover.position.copy(near.root).setY(near.root.y + 0.3); this.hover.scale.setScalar(near.radius * 1.7); }
 
     // --- a hand swept through them, or brought down flat
@@ -368,7 +391,7 @@ export class Tabletop {
       this.rest[i] -= realDt;
       const p = palms[i], was = this.palmWas[i];
       this.palmWas[i] = p ? p.clone() : null;
-      if (!p || !was || dt <= 0 || (i === 0 && leftPinch) || (i === 1 && busyR)) continue;
+      if (!p || !was || dt <= 0 || (i === 0 && leftPinch) || (i === 1 && busyR) || this.cup.open(i)) continue;
       const v = p.clone().sub(was).divideScalar(realDt * K), fast = v.length(), ground = s.ground(p.x, p.z);
       if (fast > 6 || fast < 1 || this.rest[i] > 0 || !this.inside(p.x, p.z, -4)) continue;
       if (v.y < -1 && p.y < ground + 9 * big) {
@@ -389,9 +412,6 @@ export class Tabletop {
         }
       }
     }
-
-    // --- what goes over the edge is gone
-    for (const p of [...s.physics.loose]) if (!p.owner && !this.inside(p.pos.x, p.pos.z, -0.5)) s.physics.remove(p);
   }
 
   private nearest(p: THREE.Vector3) {
@@ -403,8 +423,9 @@ export class Tabletop {
   /** The right hand pinched. True if it caught someone. */
   grab(at: THREE.Vector3 | null) {
     if (!this.on || !at) return false;
+    if (this.cup.holds(1)) return true; // a hand full of water casts nothing
     const e = this.nearest(at);
-    if (!e) return this.posts.grab(1, at);
+    if (!e) return this.posts.grab(1, at) || this.fingers.grab(1, at, this.poses[1], this.reach);
     this.held = e;
     e.carried = true;
     this.last.copy(at);
@@ -415,10 +436,11 @@ export class Tabletop {
   }
 
   /** Is the left hand busy with the whole village? */
-  get steering() { return this.leftWas && !this.posts.holds(0); }
+  get steering() { return this.leftWas && !this.posts.holds(0) && !this.fingers.holds(0) && !this.cup.holds(0); }
 
   letGo() {
     this.posts.drop(1);
+    this.fingers.drop(1, this.reach, this.within);
     const e = this.held;
     if (!e) return;
     this.held = null;

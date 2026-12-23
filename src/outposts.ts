@@ -200,6 +200,9 @@ export class Outposts {
     }
     return best;
   }
+  /** Would a pinch here take a tower? */
+  hintFor(tip: THREE.Vector3 | null) { return !!tip && !!this.bench && !!this.find(tip); }
+
   /** Where the ring under a hand should be: what a pinch would take, and how wide. */
   hint(tip: THREE.Vector3): { at: THREE.Vector3; r: number } | null {
     const f = this.find(tip);

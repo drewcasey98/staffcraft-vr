@@ -30,3 +30,16 @@ export function plainEyes(renderer: THREE.WebGLRenderer) {
     for (const c of [all, camera]) { c.projectionMatrix.copy(eyes[0].projectionMatrix); c.projectionMatrixInverse.copy(eyes[0].projectionMatrixInverse); }
   };
 }
+
+/**
+ * Light is not a thing. Where the real room shows through, a picture's alpha
+ * says how much of the room it hides, and three.js counts light that is added
+ * as if it hid the room completely: a faint shell of force round the player
+ * turned everything behind it black. Whatever is only added now leaves alpha
+ * as it was, so it brightens the room as light would.
+ */
+export function clearLight(renderer: THREE.WebGLRenderer) {
+  const gl = renderer.getContext(), each = gl.blendFuncSeparate.bind(gl), both = gl.blendFunc.bind(gl);
+  gl.blendFuncSeparate = (src, dst, srcA, dstA) => (dst === gl.ONE ? each(src, dst, gl.ZERO, gl.ONE) : each(src, dst, srcA, dstA));
+  gl.blendFunc = (src, dst) => (dst === gl.ONE ? each(src, dst, gl.ZERO, gl.ONE) : both(src, dst));
+}

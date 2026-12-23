@@ -24,6 +24,9 @@ interface Burn { x: number; z: number; y: number; age: number; life: number; nex
 interface Torch { tree: Tree; t: number; own: boolean }
 export interface Source { pos: THREE.Vector3; kind: 'open' | 'fountain' | 'well' | 'carried' }
 
+/** Where a handful of water comes from. */
+export type Vessel = Source['kind'];
+
 export const FOUNTAIN = { x: 0, z: 0, full: 120 };
 export const WELL = { x: 6.2, z: -3.6, full: 50 };
 
@@ -108,6 +111,15 @@ export class Nature {
     else if (s.kind === 'well') this.well = Math.max(0, this.well - amount);
     else this.drawn = Math.min(2.6, this.drawn + amount * 0.0011);
     this.showVessels();
+  }
+
+  /** How high the water stands in the fountain or the well. */
+  surface(kind: 'fountain' | 'well') { const m = kind === 'well' ? this.wellMesh : this.fountainMesh; return m.position.y + m.scale.y; }
+  /** A handful taken out by hand, or (less than nothing) poured back in. */
+  scoop(kind: Vessel, amount: number) {
+    if (kind === 'fountain') this.fountain = Math.min(FOUNTAIN.full, this.fountain - amount); else if (kind === 'well') this.well = Math.min(WELL.full, this.well - amount);
+    this.fountain = Math.max(0, this.fountain); this.well = Math.max(0, this.well);
+    if (kind === 'open') this.drain({ pos: this.stage.feet, kind }, amount); else this.showVessels();
   }
 
   /**

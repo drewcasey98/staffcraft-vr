@@ -73,7 +73,15 @@ export interface Piece {
   emberK: number;
   /** How fine its texture is, in eighths (sculpted pieces only). */
   grain: number;
+  /** Which roof it is part of (0: none). */
+  roof: number;
 }
+
+/** A roof, as it was built: whatever lifts it off knows what is underneath. */
+export interface Roof { structure: number; /** The middle of the house, on the boards of its top floor. */ at: THREE.Vector3; q: THREE.Quaternion; /** The room under it. */ w: number; d: number }
+
+/** Pieces taken out of where they stood, moving together in somebody's hand. */
+export interface Load { list: Piece[]; off: THREE.Vector3[]; turn: THREE.Quaternion[] }
 
 export interface PieceSpec {
   p: THREE.Vector3;
@@ -99,6 +107,7 @@ export interface PieceSpec {
   emberK?: number;
   /** How fine the texture is on a sculpted piece (1: as on a wall). */
   grain?: number;
+  roof?: number;
 }
 
 export interface Impact { point: THREE.Vector3; strength: number }
@@ -419,6 +428,7 @@ export class Physics {
   /** Height of the ground that what is being built stands on. */
   lift = 0;
   private raised = new Map<number, number>();
+  readonly roofs = new Map<number, Roof>();
 
   /** From here on permanent pieces belong to the village... */
   startVillage() { this.waiting = []; this.lift = 0; }
@@ -428,7 +438,7 @@ export class Physics {
     this.restore();
     for (const p of this.pieces) { this.dropBody(p); if (p.shape) { p.pool?.hide(p); p.pool?.release(p); } p.gone = true; this.live.delete(p); this.loose.delete(p); }
     this.pieces.length = 0;
-    this.byStructure.clear(); this.raised.clear(); this.buckets.clear(); this.sturdy.clear();
+    this.byStructure.clear(); this.raised.clear(); this.buckets.clear(); this.roofs.clear(); this.sturdy.clear();
     this.queue.length = 0; this.seen.clear();
     this.guarded = -1;
     for (const pool of this.pools) if (pool.sphere) pool.dispose();
@@ -559,6 +569,9 @@ export class Physics {
     return best;
   }
 
+  /** Every piece a structure was built from. */
+  members(structure: number): readonly Piece[] { return this.byStructure.get(structure) ?? []; }
+
   /** The box on the map a structure stands in, or null if there is nothing of it. */
   footprint(structure: number) {
     const list = this.byStructure.get(structure);
@@ -640,7 +653,7 @@ export class Physics {
       home: { p: s.p.clone(), q: q.clone() }, kind, frag: s.frag ?? (Math.max(size.x, size.y, size.z) < 0.5 || (!!s.shape && (s.tile === TILE.cloth || s.tile === TILE.steel))), temp, gone: false,
       supports: [], dependents: [], nSupports: 0, grounded: false, structure: s.structure ?? -1, owner: s.owner ?? null,
       born: this.time, thrown: -99, pending: false, lower: false, window: !!s.window, windowHome: !!s.window && !temp, locked: !!s.locked,
-      shape: s.shape ?? null, ember: s.ember ? s.ember.getHex(THREE.LinearSRGBColorSpace) : 0, emberK: s.emberK ?? 0, grain: Math.round((s.grain ?? 1) * 8),
+      shape: s.shape ?? null, ember: s.ember ? s.ember.getHex(THREE.LinearSRGBColorSpace) : 0, emberK: s.emberK ?? 0, grain: Math.round((s.grain ?? 1) * 8), roof: s.roof ?? 0,
     };
     if (kind !== 'fixed') this.makeBody(piece, kind === 'kinematic');
     this.live.add(piece);
@@ -889,6 +902,88 @@ export class Physics {
     this.write(p);
   }
 
+  // ---------------------------------------------------------------- picked up by hand
+
+  /** What is in somebody's hand: out of the simulation, and still part of the village. */
+  readonly carried = new Set<Piece>();
+  /** What rested on what, for things that were put down somewhere else than where they were built. */
+  private moved = new Map<Piece, { supports: Piece[]; n: number; grounded: boolean }>();
+
+  /** What a piece was built on, wherever it is now. */
+  footing(p: Piece) { return this.moved.get(p)?.supports ?? p.supports; }
+
+  /** Whatever stands on these pieces and on nothing else comes along with them. */
+  withLoad(list: Piece[]) {
+    const all = new Set(list);
+    for (const p of all) for (const d of p.dependents) if (!all.has(d) && !d.gone && !d.owner && d.kind === p.kind && !d.grounded && d.supports.includes(p) && d.supports.every((s) => s.gone || all.has(s))) all.add(d);
+    return [...all];
+  }
+
+  /** Takes pieces out of where they are, to be carried about as one thing held at `at`. */
+  pickUp(list: Piece[], at: THREE.Vector3): Load {
+    for (const p of list) {
+      this.setWindow(p, false);
+      this.dropBody(p);
+      if (p.temp && p.kind === 'dynamic') this.tempCount--;
+      p.kind = 'kinematic';
+      p.pending = false;
+      this.loose.delete(p);
+      this.carried.add(p);
+      if (!p.temp) this.disturbed.add(p);
+    }
+    for (const p of list) this.lostSupport(p);
+    return { list, off: list.map((p) => p.pos.clone().sub(at)), turn: list.map((p) => p.quat.clone()) };
+  }
+
+  carry(l: Load, at: THREE.Vector3, turn: THREE.Quaternion) {
+    l.list.forEach((p, i) => { if (p.gone) return; p.pos.copy(l.off[i]).applyQuaternion(turn).add(at); p.quat.copy(turn).multiply(l.turn[i]); this.write(p); });
+  }
+
+  /** Lets go of them: they fall, each for itself. */
+  scatter(l: Load, vel: THREE.Vector3, spin = 0) {
+    for (const p of l.list) {
+      if (p.gone || !this.carried.delete(p)) continue;
+      this.makeBody(p);
+      p.kind = 'dynamic';
+      p.born = this.time;
+      if (vel.length() > 12) p.thrown = this.time;
+      this.loose.add(p);
+      if (p.temp && !p.owner) this.enqueue(p);
+      p.body.setLinvel({ x: vel.x + (Math.random() - 0.5) * spin, y: vel.y + (Math.random() - 0.5) * spin, z: vel.z + (Math.random() - 0.5) * spin }, true);
+      p.body.setAngvel({ x: (Math.random() - 0.5) * spin, y: (Math.random() - 0.5) * spin, z: (Math.random() - 0.5) * spin }, true);
+    }
+  }
+
+  /**
+   * Stands them where they are now. `home`: back on what they were built on.
+   * Otherwise on `below`, or on the ground.
+   */
+  stand(l: Load, home: boolean, below: Piece | null = null) {
+    const all = new Set(l.list);
+    for (const p of l.list) {
+      if (p.gone || !this.carried.delete(p)) continue;
+      p.kind = 'fixed';
+      const was = this.moved.get(p);
+      if (home) { if (was) { p.supports = was.supports; p.nSupports = was.n; p.grounded = was.grounded; } }
+      else {
+        if (!was) this.moved.set(p, { supports: p.supports, n: p.nSupports, grounded: p.grounded });
+        p.supports = (was?.supports ?? p.supports).filter((s) => all.has(s));
+        p.grounded = false;
+        if (!p.supports.length) { if (below && !below.gone) this.stack(p, below); else p.grounded = true; }
+        p.nSupports = p.supports.length;
+      }
+      const back = home && p.pos.distanceToSquared(p.home.p) < 0.01;
+      if (back) { p.pos.copy(p.home.p); p.quat.copy(p.home.q); }
+      this.unbucket(p);
+      this.shelve(p);
+      if (back) { this.moved.delete(p); if (p.windowHome) this.setWindow(p, true); } else if (!this.moved.has(p)) this.moved.set(p, { supports: p.supports, n: p.nSupports, grounded: p.grounded });
+      this.write(p);
+    }
+  }
+
+  /** It has gone over the edge of what there is: nothing holds it any more, or gets in its way. */
+  drop(p: Piece, pull: number) { p.collider?.setSensor(true); p.body?.setGravityScale(pull, true); }
+
   /** `top` rests on `below`, and falls when it goes. */
   stack(top: Piece, below: Piece) { top.supports.push(below); top.nSupports++; below.dependents.push(top); }
 
@@ -1005,16 +1100,20 @@ export class Physics {
       if (p.gone) { p.gone = false; this.live.add(p); }
       p.pending = false;
       if (p.windowHome) this.setWindow(p, true);
-      if (p.kind === 'kinematic') continue; // owned and animated by something else
+      if (p.kind === 'kinematic' && !this.carried.has(p)) continue; // owned and animated by something else
       this.dropBody(p);
       p.kind = 'fixed';
       this.loose.delete(p);
       p.pos.copy(p.home.p);
       p.quat.copy(p.home.q);
-      if (p.bucket?.solid) this.makeCollider(p);
+      const was = this.moved.get(p);
+      if (was) { p.supports = was.supports; p.nSupports = was.n; p.grounded = was.grounded; this.unbucket(p); this.shelve(p); }
+      else if (p.bucket?.solid) this.makeCollider(p);
       this.write(p);
     }
     this.disturbed.clear();
+    this.moved.clear();
+    this.carried.clear();
     this.ghosts.length = 0;
     for (const pool of this.pools) if (pool.sphere) pool.sphere.radius = pool.homeRadius;
     this.flush();

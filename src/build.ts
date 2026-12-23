@@ -15,7 +15,7 @@ interface BoxOpts { tint?: THREE.Color; density?: number; fit?: boolean; glow?: 
 export interface Opening { at: number; w: number; r0: number; r1: number; fill?: 'door' | 'window' | 'none' }
 interface WallOpts { thick?: number; panel?: number; rowH?: number; tint?: THREE.Color; density?: number; openings?: Opening[]; shade?: number; dress?: { shutter: THREE.Color; box?: boolean } }
 
-let seed = 0;
+let seed = 0, roofs = 0;
 /** The builders' dice. Reset before a map is built, so it is the same map every time. */
 export const reseed = (n = 20261221) => { seed = n >>> 0; };
 reseed();
@@ -29,6 +29,10 @@ export class Builder {
   readonly structure: number;
   readonly q: THREE.Quaternion;
   private m: THREE.Matrix4;
+  /** The roof being built, if it is one. */
+  private roofId = 0;
+  /** How high the boards of the top floor are. */
+  loft = 0;
 
   constructor(readonly ph: Physics, readonly x: number, readonly z: number, readonly yaw: number, private keepouts: Keepout[]) {
     this.structure = ph.newStructure();
@@ -48,7 +52,7 @@ export class Builder {
   box(cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, tile: number, o: BoxOpts = {}): Piece {
     return this.ph.add({
       p: this.world(cx, cy, cz), q: o.rot ? this.q.clone().multiply(o.rot) : this.q, size: new THREE.Vector3(sx, sy, sz), tile,
-      fit: o.fit, glow: o.glow, tint: o.tint, density: o.density, structure: this.structure, kind: o.kind, owner: o.owner,
+      fit: o.fit, glow: o.glow, tint: o.tint, density: o.density, structure: this.structure, kind: o.kind, owner: o.owner, roof: this.roofId,
       uvOff: o.uv ?? new THREE.Vector3(cx / TILE_M, cy / TILE_M, cz / TILE_M),
     });
   }
@@ -145,6 +149,7 @@ export class Builder {
     const cols = Math.ceil(len / 1.7);
     const cw = len / cols;
     const ridgeY = y0 + half * Math.tan(pitch);
+    this.newRoof(len, span);
     const rotA = new THREE.Quaternion().setFromAxisAngle(X_AXIS, pitch).multiply(new THREE.Quaternion().setFromAxisAngle(Y_AXIS, Math.PI));
     const rotB = new THREE.Quaternion().setFromAxisAngle(X_AXIS, -pitch);
     for (const s of [1, -1]) for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
@@ -157,17 +162,26 @@ export class Builder {
     // ridge beam
     const n = Math.ceil(len / 2.2);
     for (let i = 0; i < n; i++) this.box(-len / 2 + (len / n) * (i + 0.5), ridgeY + thick / Math.cos(pitch) + 0.06, 0, len / n - 0.01, 0.16, 0.24, TILE.beam, { density: 0.6 });
+    this.roofId = 0;
     return ridgeY;
+  }
+
+  /** From here on what is built is a roof: it lifts off in one piece. */
+  private newRoof(len = 0, span = 0) {
+    this.roofId = ++roofs;
+    if (len) this.ph.roofs.set(roofs, { structure: this.structure, at: this.world(0, this.loft, 0), q: this.q, w: len - 0.9 - THICK * 2, d: span - THICK * 2 });
   }
 
   /** A stepped pyramid roof for towers. */
   spire(cx: number, cz: number, y0: number, base: number, height: number, tint: THREE.Color, tile: number = TILE.roof) {
     const steps = Math.max(3, Math.round(height / 0.5));
     const sh = height / steps;
+    this.newRoof();
     for (let i = 0; i < steps; i++) {
       const w = base * (1 - i / steps) + 0.25 * (i / steps);
       this.box(cx, y0 + (i + 0.5) * sh, cz, w, sh, w, tile, { tint: vary(tint, 0.06), density: 0.55 });
     }
+    this.roofId = 0;
     return y0 + height;
   }
 
@@ -229,6 +243,7 @@ export function house(ph: Physics, keepouts: Keepout[], x: number, z: number, ya
     const pw = (o.w + 0.4) / n;
     for (let i = 0; i < n; i++) b.box(-hw - 0.2 + pw * (i + 0.5), top + 0.075, 0, pw - 0.01, 0.15, o.d + 0.5, TILE.planks, { density: 0.6 });
     top += 0.15;
+    b.loft = top;
     storey(top, f.rows, f.wall, f.tint, false);
     top += f.rows * ROW;
   }

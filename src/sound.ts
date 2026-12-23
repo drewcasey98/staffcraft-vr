@@ -253,6 +253,8 @@ export class Sfx {
   /** A grade comes down like a seal. */
   gradeStamp() { this.boom(1.1); this.noiseHit(0.12, 900, 140, 0.7); for (const [f, g, d] of [[587.3, 0.12, 1.6], [880, 0.1, 1.8], [1174.7, 0.08, 2.2], [1760, 0.05, 1.6]]) this.tone(d, f, f, g, 'sine', 0.05); }
   grab() { this.noiseHit(0.25, 1500, 3000, 0.12, 'bandpass'); this.tone(0.3, 300, 600, 0.08, 'sine'); }
+  /** Water, a little of it or a lot. */
+  splash(k = 1) { this.noiseHit(0.22 + 0.2 * k, 2600, 500, 0.16 + 0.12 * k, 'bandpass'); this.tone(0.12, 520, 900, 0.03, 'sine'); this.tone(0.1, 700, 1250, 0.025, 'sine', 0.07); }
   click() { this.noiseHit(0.05, 4000, 2000, 0.15, 'highpass'); this.tone(0.12, 880, 1320, 0.07, 'sine'); }
   restore() { this.noiseHit(1.2, 200, 4000, 0.3, 'bandpass'); this.tone(1.0, 220, 880, 0.1, 'sine'); }
   slash() { this.noiseHit(0.22, 7000, 1200, 0.5, 'bandpass'); this.noiseHit(0.5, 2500, 300, 0.2, 'bandpass', 0.05); }

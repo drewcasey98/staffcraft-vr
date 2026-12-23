@@ -233,6 +233,7 @@ export class XRInput {
   private arms = { left: new THREE.Matrix4(), right: new THREE.Matrix4() };
   /** Both hands, left then right, for the gloves to be put on. */
   worn(): (Worn | null)[] {
+    this.staff.visible = !this.cupping[1]; // nobody scoops water with a staff in the way
     return (['left', 'right'] as const).map((side) => {
       const h = this.bySide[side];
       if (!h || !h.source) return null;
@@ -241,7 +242,7 @@ export class XRInput {
       const b = h.source.gamepad?.buttons, trigger = b?.[0]?.value ?? 0, squeeze = b?.[1]?.value ?? 0, thumb = b?.slice(3).some((k) => k.touched || k.pressed);
       return {
         wrist: this.wrists[side].multiplyMatrices(h.grip.matrixWorld, FIST[side]), arm: this.arms[side].multiplyMatrices(h.grip.matrixWorld, ARM[side]),
-        close: [thumb ? 0.75 : 0.5, 0.48 + trigger * 0.3, 0.72 + squeeze * 0.1, 0.76 + squeeze * 0.1, 0.8 + squeeze * 0.1],
+        close: this.cupping[side === 'left' ? 0 : 1] ? [0.1, 0.22, 0.24, 0.26, 0.3] : [thumb ? 0.75 : 0.5, 0.48 + trigger * 0.3, 0.72 + squeeze * 0.1, 0.76 + squeeze * 0.1, 0.8 + squeeze * 0.1],
       };
     });
   }
@@ -343,6 +344,9 @@ export class XRInput {
   get leftPinch() { return !!this.bySide.left?.selecting; }
 
   get rightPinch() { return !!this.bySide.right?.selecting; }
+
+  /** A hand round a controller opens up to hold water. */
+  readonly cupping = [false, false];
 
   /** Where the thumb and finger meet, or the nose of the controller: left, right. */
   pinchPoints(): (THREE.Vector3 | null)[] {

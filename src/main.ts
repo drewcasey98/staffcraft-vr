@@ -56,7 +56,7 @@ import { Boundary } from './boundary';
 import { Room } from './room';
 import { BodyMoves, type BodyMove } from './moves';
 import { Titan } from './titan';
-import { plainEyes } from './eyes';
+import { clearLight, plainEyes } from './eyes';
 import { Locomotion, type MoveInput } from './locomotion';
 import { AimGuide } from './aim';
 
@@ -113,6 +113,7 @@ async function start() {
   renderer.xr.setReferenceSpaceType('local-floor');
   renderer.xr.setFoveation(1);
   plainEyes(renderer);
+  if (ROOM_PAGE) clearLight(renderer);
   document.body.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
@@ -173,6 +174,7 @@ async function start() {
   const room = new Room(stage, player, atlas);
   const posts = new Outposts(stage, horde, atlas, player);
   const table = new Tabletop(stage, player, horde, posts);
+  table.shelter = (at, real, least) => boundary.shelter(at, real, least);
   table.onAlone = (on) => { scenery.hidden = on; };
   posts.onNote = (title, sub) => ui.say(title, sub, '#ffd98a', 2.6);
   const tower = new Tower(stage, horde, atlas);
@@ -215,6 +217,7 @@ async function start() {
   const rebuild = () => {
     spells.reset();
     bending.reset();
+    const touched = table.fingers.clear();
     physics.restore();
     room.restore();
     village.restore();
@@ -223,6 +226,7 @@ async function start() {
     world.restore();
     for (const t of world.trees) physics.addTree(t);
     wilds.reset();
+    if (touched) folk.resettle();
     if (table.on) table.trim(); else if (roomMode) clearSite();
     fx.clearMarks();
     fx.sfx.restore();
@@ -486,6 +490,8 @@ async function start() {
   });
   horde.onFirestorm = (at) => bending.firestorm(at);
   const folk = new Villagers(stage, village.buildings);
+  table.fingers.onRoof = (id) => folk.unroofed(id);
+  table.fingers.onMoved = (id) => folk.resettle(id);
   const game = new Game(stage, horde, {
     banner: (title, sub, color, seconds) => ui.say(title, sub, color, seconds),
     ready: () => !table.on || table.placed || table.patience > 30 || !renderer.xr.isPresenting,
@@ -591,6 +597,9 @@ async function start() {
   if (xrSystem) xrSystem.isSessionSupported(ROOM_PAGE ? 'immersive-ar' : 'immersive-vr').then(plainButton).catch(() => plainButton(false)); else plainButton(false);
   if (ROOM_PAGE) {
     document.body.classList.add('room');
+    const edge = document.getElementById('no-edge') as HTMLInputElement;
+    try { edge.checked = localStorage.getItem('staffcraft.noedge') === '1'; } catch { /* private browsing */ }
+    edge.addEventListener('change', () => { try { localStorage.setItem('staffcraft.noedge', edge.checked ? '1' : '0'); } catch { /* private browsing */ } });
     // --- Mixed reality: the camera view of the real room, with the game drawn into it
     const button = document.createElement('button');
     button.id = 'ARButton';
@@ -609,7 +618,9 @@ async function start() {
       fx.sfx.unlock();
       if (renderer.xr.isPresenting) { renderer.xr.getSession()?.end(); return; }
       try {
-        const session = await xrSystem!.requestSession('immersive-ar', { requiredFeatures: ['local-floor'], optionalFeatures: ['plane-detection', 'mesh-detection', 'hand-tracking', 'bounded-floor'] });
+        const session = await xrSystem!.requestSession('immersive-ar', { requiredFeatures: ['local-floor'], optionalFeatures: ['plane-detection', 'mesh-detection', 'hand-tracking', 'bounded-floor', ...(edge.checked ? ['unbounded'] : [])] });
+        // asking for a space without edges is what tells a Quest not to draw one
+        if (edge.checked) session.requestReferenceSpace('unbounded').catch(() => {});
         roomMode = true;
         await renderer.xr.setSession(session);
       } catch (err) {
@@ -678,7 +689,7 @@ async function start() {
     camera.position.set(0, 0, 0);
     document.exitPointerLock?.();
     const session = renderer.xr.getSession();
-    if (roomMode) enterRoom();
+    if (roomMode) { enterRoom(); if (session) boundary.start(session, false); }
     else {
       showMenuIn = 0.6; // once the headset pose has arrived, greet the player with the title menu
       if (session) boundary.start(session);
@@ -881,6 +892,7 @@ async function start() {
       // the real room: its edge on the floor in VR, the whole of it in mixed reality
       const xrFrame = renderer.xr.getFrame() as XRFrame | null;
       const base = renderer.xr.getReferenceSpace();
+      if (roomMode && !boundary.ready) { boundary.update(realDt, xrFrame, base, camera.position, [], elapsed); if (boundary.ready) table.sheltered(); }
       if (table.on) table.scan(realDt, xrFrame, base, renderer.xr.getSession(), camera.position, facing.set(0, 0, -1).applyQuaternion(camera.quaternion));
       else if (roomMode) {
         const wasBuilt = room.built;
@@ -942,7 +954,8 @@ async function start() {
       guide.update(realDt, holding || tower.busy ? null : aim, powerColor, camera, bend ? bending.area : spells.area, bend || !spells.beaming);
     }
     room.update(stage.head, hands);
-    if (table.on && !ui.open) { const [palms, points, l, r] = testTable ? testTable() : [hands, inVR ? xr.pinchPoints() : [null, null], xr.leftPinch, xr.rightPinch] as const; table.update(realDt, dt, [...palms], [...points], l, r, testFlat ? testFlat() : inVR ? xr.flatHands() : undefined, camera.position); }
+    if (table.on && !ui.open) { const [palms, points, l, r] = testTable ? testTable() : [hands, inVR ? xr.pinchPoints() : [null, null], xr.leftPinch, xr.rightPinch] as const; table.update(realDt, dt, [...palms], [...points], l, r, gear.poses(), testFlat ? testFlat() : inVR ? xr.flatHands() : undefined, camera.position); xr.cupping[0] = table.cup.open(0); xr.cupping[1] = table.cup.open(1); }
+    else { xr.cupping[0] = xr.cupping[1] = false; if (table.on) table.fingers.hush(); }
 
     // a table full of village is heard from close by, however far off your giant ears are
     if (table.on) ear.copy(stage.head).sub(table.centre).multiplyScalar(0.2).add(table.centre); else ear.copy(stage.head);

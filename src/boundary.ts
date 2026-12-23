@@ -45,8 +45,9 @@ export class Boundary {
   }
 
   /** Call when a session starts: asks the headset for its boundary. */
-  start(session: XRSession) {
+  start(session: XRSession, draw = true) {
     this.clear();
+    this.group.visible = draw;
     this.waited = 0;
     session.requestReferenceSpace('bounded-floor').then((s) => { this.space = s as XRBoundedReferenceSpace; }).catch(() => { this.space = null; });
   }
@@ -90,6 +91,20 @@ export class Boundary {
     for (const m of [this.line, this.wall]) { m.frustumCulled = false; m.renderOrder = 30; this.group.add(m); }
     this.ready = true;
   }
+
+  /** Moves something round, `r` metres from its middle to its edge, to where all of it is inside. Returns how big it can be there. */
+  shelter(at: THREE.Vector3, r: number, least: number) {
+    if (!this.ready) return r;
+    const n = this.points.length, mid = this.points.reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(n).setY(at.y), from = at.clone();
+    let best = this.distance(at) - 0.06, k0 = 0;
+    for (let k = 1; k <= 24 && best < r; k++) {
+      const d = this.distance(this.probe.lerpVectors(from, mid, k / 24)) - 0.06;
+      if (d > best + 1e-3) { best = d; k0 = k; }
+    }
+    at.lerpVectors(from, mid, k0 / 24);
+    return THREE.MathUtils.clamp(best, least, r);
+  }
+  private probe = new THREE.Vector3();
 
   /** Distance from a point (rig coordinates) to the nearest edge; negative when outside. */
   distance(p: THREE.Vector3) {
