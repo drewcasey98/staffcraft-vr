@@ -42,6 +42,7 @@ import { Rift } from './rift';
 import { Runes, type Rune } from './runes';
 import { Boons } from './boons';
 import { Villagers } from './villagers';
+import { Heavens } from './heavens';
 import { Wildlife } from './wildlife';
 import { BOSSES, Game, RIVALS, TOWN_HP, type Mode } from './game';
 import { Music } from './music';
@@ -150,10 +151,11 @@ async function start() {
   terrain.onChange = (tile, heights, cells, size, x, z) => { physics.setGround(tile, heights, cells, size, x, z); shade?.ground(x, z, size / 2 + 1); };
   terrain.pushToPhysics();
   const world = new World(scene, village.keepouts, terrain);
+  world.fillSky(new Heavens(renderer));
   const meadow = new Meadow(scene, terrain, standalone ? 11000 : 34000);
   const water = new Water(scene, terrain, world.sunDir);
   for (const t of world.trees) physics.addTree(t);
-  const scenery = new Scenery(scene, terrain);
+  const scenery = new Scenery(scene, terrain, world);
   shade = new Shade(physics, terrain, world);
   const beams = new Beams(scene, shade, terrain, standalone ? 26 : 44);
   const dress = () => { scenery.lay(); meadow.lay(); water.lay(); shade!.lay(); };
@@ -1203,6 +1205,7 @@ async function start() {
     meadow.update(here(), realDt);
     water.setLight(world.daylight, world.skyColor);
     scenery.update(realDt, world.daylight, world.skyColor);
+    world.eye.copy(stage.head);
     world.update(realDt);
     ui.update(realDt, game.pain, game.playing && game.hp < 30, elapsed);
     hud.stand(table.on && !table.small ? player : null, (bar) => table.sign(bar, camera.position));

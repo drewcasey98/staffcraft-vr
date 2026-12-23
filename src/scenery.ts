@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { land } from './realm';
 import { KEEP, LEFT_OUT } from './terrain';
+import type { World } from './world';
 import { ISLES, isleEdge, PEAK, STREAMS, VENTS } from './realms';
 import { GRID, SIZE, type Terrain } from './terrain';
 import { painterly } from './world';
@@ -56,7 +57,7 @@ export class Scenery {
   private uSky = { value: new THREE.Color() };
   private uLight = { value: 1 };
 
-  constructor(private scene: THREE.Scene, private terrain: Terrain) { scene.add(this.group); }
+  constructor(private scene: THREE.Scene, private terrain: Terrain, private air: World) { scene.add(this.group); }
 
   /** Clears away the last map's and puts up this one's. */
   lay() {
@@ -146,26 +147,47 @@ export class Scenery {
 
   /** A sea of cloud under everything, in two sheets that slide over each other. */
   private clouds() {
-    for (const [y, k] of [[-46, 0], [-36, 1]]) {
-      this.mesh(new THREE.PlaneGeometry(2300, 2300).rotateX(-Math.PI / 2).translate(0, y, 0), new THREE.ShaderMaterial({
-        transparent: k > 0, depthWrite: !k, side: THREE.DoubleSide,
-        uniforms: { uDetail: { value: this.terrain.detailTex }, uTime: this.uTime, uSky: this.uSky, uLight: this.uLight },
-        vertexShader: 'varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
-        fragmentShader: /* glsl */ `
-          uniform sampler2D uDetail; uniform float uTime; uniform vec3 uSky; uniform float uLight; varying vec3 vP;
-          float heap(vec2 p) { return texture2D(uDetail, p * 0.0021 + uTime * 0.0006).g * 0.55 + texture2D(uDetail, p * 0.0067 - uTime * 0.0009).g * 0.3 + texture2D(uDetail, p * 0.021 + uTime * 0.0012).g * 0.15; }
-          void main() {
-            vec2 p = vP.xz + ${k ? '190.0' : '0.0'};
-            float h = heap(p), lit = h - heap(p + vec2(-9.0, 9.0));
-            vec3 col = mix(vec3(0.24, 0.36, 0.7), vec3(0.95, 0.9, 0.92), smoothstep(0.34, 0.62, h + lit * 4.0));
-            float d = length(vP.xz - cameraPosition.xz);
-            col = mix(col * uLight, uSky, smoothstep(200.0, 1000.0, d));
-            gl_FragColor = vec4(col, ${k ? 'smoothstep(0.42, 0.62, h) * 0.85 * (1.0 - smoothstep(500.0, 1000.0, d))' : '1.0'});
-            #include <tonemapping_fragment>
-            #include <colorspace_fragment>
-          }`,
-      }), k ? 1 : 0);
-    }
+    // (a flat sheet, but what is seen through it is a landscape of cloud with height: the eye's ray is walked down until it meets it)
+    const HIGH = -36;
+    this.mesh(new THREE.CircleGeometry(1500, 48).rotateX(-Math.PI / 2).translate(0, HIGH, 0), new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      uniforms: { uStuff: { value: this.air.heavens!.stuff }, uTime: this.uTime, uSky: this.uSky, uSun: { value: this.air.sunDir }, uLit: { value: this.air.sunlit }, uShade: { value: this.air.skylit } },
+      vertexShader: 'varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
+      fragmentShader: /* glsl */ `
+        precision highp sampler3D;
+        uniform sampler3D uStuff; uniform float uTime; uniform vec3 uSky, uSun, uLit, uShade; varying vec3 vP;
+        // how far down the cloud lies at a place: 0 at the tops, 1 in the deepest gaps
+        float down(vec2 p) {
+          vec2 q = p + uTime * vec2(1.3, 0.5);
+          vec4 a = texture(uStuff, vec3(q * 0.0019, 0.21 + uTime * 0.0004)), b = texture(uStuff, vec3(q * 0.0062, 0.63 + uTime * 0.0011));
+          return 1.0 - clamp(a.r * 0.62 + a.a * 0.3 + b.r * 0.34 - 0.16, 0.0, 1.0);
+        }
+        void main() {
+          vec3 d = normalize(vP - cameraPosition);
+          float off = distance(vP.xz, cameraPosition.xz), far = smoothstep(250.0, 1150.0, off);
+          vec2 at = vP.xz; float h;
+          if (d.y < 0.0) {
+            // (a glancing ray would run on for miles before it had gone down at all)
+            vec2 run = d.xz / max(0.14, -d.y) * 30.0; float t = 0.0, was = 0.0, gap = 0.0;
+            for (int i = 0; i < 9; i++) {
+              h = down(at + run * t); float g = h - t;
+              if (g < 0.0) { t = mix(was, t, gap / (gap - g)); break; }
+              gap = g; was = t; t += 0.11;
+            }
+            at += run * t;
+          }
+          h = down(at);
+          float e = 5.0 + off * 0.02, hx = down(at + vec2(e, 0.0)), hz = down(at + vec2(0.0, e));
+          vec3 n = normalize(vec3((hx - h) * 30.0, e, (hz - h) * 30.0));
+          float fine = texture(uStuff, vec3(at + uTime * 1.1, h * 40.0) * 0.021).g;
+          float light = clamp(dot(n, uSun) * 0.75 + 0.3, 0.0, 1.0) * smoothstep(0.95, 0.2, h) + (fine - 0.5) * 0.22;
+          vec3 col = uShade * mix(0.95, 0.55, h) + uLit * 0.95 * light * light;
+          col += uLit * 0.35 * pow(max(0.0, dot(d, uSun)), 5.0) * (1.0 - h);
+          gl_FragColor = vec4(mix(col, uSky, far), 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }));
   }
 
   /** Rising air, just visible: pale streaks winding up the inside of a tall column. */

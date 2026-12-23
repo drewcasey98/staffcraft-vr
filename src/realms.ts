@@ -170,7 +170,7 @@ const CINDER: Realm = {
     bushes: 70, bush: ['#3a1c12', '#a85a2a'], bushTint: [0.04, 0.2, 0.6], rocks: 220, rock: ['#2c2629', '#5e5456'], reeds: false, far: 420, farLeaf: 0, farLow: '#1a1615', farHigh: '#3a3230',
   },
   peaks: { forest: '#3a322f', meadow: '#4a3e38', rock: '#564a4c', dark: '#30292d', snow: '#5a4a4a', haze: '#6a4248', snowLine: 1.5, treeLine: 0.1, tall: 0.62 },
-  air: { top: '#3c2f3c', mid: '#8c5448', bottom: '#eda066', fog: '#b0705a', near: 34, far: 760, sun: '#ffb27a', sunK: 4.2, fill: '#e0b8b4', ground: '#b0603c', fillK: 2.5, cloud: '#6a5254', glow: '#ff7a3a', rise: 0.4 },
+  air: { top: '#3c2f3c', mid: '#8c5448', bottom: '#eda066', fog: '#b0705a', near: 34, far: 760, sun: '#ffb27a', sunK: 4.2, fill: '#e0b8b4', ground: '#b0603c', fillK: 2.5, cloud: '#6a5254', glow: '#ff7a3a', rise: 0.4, cover: 0.62, heavy: 0.35 },
   fall: 'ash', fountain: false, table: { x: 0, z: 16, r: 40, heart: [0, 34] },
   fights: {
     colossus: { at: [-64, 14], you: [-56, 48, 0.1] }, cinder: { at: [-64, 14], you: [-56, 48, 0.1] }, dragon: { at: [0, -44], you: [0, 52, 0] },
@@ -284,8 +284,8 @@ const FROST: Realm = {
     kinds: ['snowpine', 'snowpine', 'bare', 'snowpine'], inner: [0.4, 0.4, 0.2, 0], outer: [0.5, 0.5, 0.05, 0], count: 420, mid: 0.4,
     bushes: 150, bush: ['#7f9ab0', '#ffffff'], bushTint: [0.56, 0.1, 0.8], rocks: 200, rock: ['#59616e', '#e4ecf5'], reeds: false, far: 2400, farLeaf: 0, farLow: '#3f6670', farHigh: '#f0f8ff',
   },
-  peaks: { forest: '#8aa4b8', meadow: '#c4d4e4', rock: '#6f7a90', dark: '#4c566c', snow: '#ffffff', haze: '#c0d4ec', snowLine: 0.26, treeLine: 0.14, tall: 1.25 },
-  air: { top: '#4a86cc', mid: '#9cc4e8', bottom: '#e6eef8', fog: '#d8e4f2', near: 34, far: 640, sun: '#ffe9cc', sunK: 2.7, fill: '#c4dcff', ground: '#b4c4dc', fillK: 1.05, cloud: '#ffffff', glow: '#ffd8a8', rise: 0.42 },
+  peaks: { forest: '#8aa4b8', meadow: '#c4d4e4', rock: '#6f7a90', dark: '#4c566c', snow: '#cfdcf0', haze: '#b4cae8', snowLine: 0.26, treeLine: 0.14, tall: 1.25 },
+  air: { top: '#4a86cc', mid: '#9cc4e8', bottom: '#e6eef8', fog: '#d8e4f2', near: 34, far: 640, sun: '#ffe9cc', sunK: 2.7, fill: '#c4dcff', ground: '#b4c4dc', fillK: 1.05, cloud: '#ffffff', glow: '#ffd8a8', rise: 0.42, cover: 0.4 },
   fall: 'snow', fountain: false, table: { x: 2, z: 8, r: 42, heart: [0, 34] },
   fights: {
     colossus: { at: [-8, -44], you: [0, -2, 0] }, cinder: { at: [-8, -44], you: [0, -2, 0] }, dragon: { at: [-8, -56], you: [0, 30, 0] }, duel: { at: [0, 28], you: [0, 46, 0] },
@@ -411,7 +411,7 @@ const SKYWARD: Realm = {
     bushes: 170, bush: ['#1f6a44', '#b4e070'], bushTint: [0.3, 0.2, 0.75], rocks: 60, rock: ['#7d706e', '#c8bcb4'], reeds: false, far: 0, farLeaf: 0, farLow: '#0d3626', farHigh: '#3f8a4c',
   },
   peaks: null,
-  air: { top: '#2a62c8', mid: '#7ab8f4', bottom: '#d6e2fa', fog: '#cddcf6', near: 70, far: 900, sun: '#ffe2b8', sunK: 3.2, fill: '#cdd8ff', ground: '#b8a8c4', fillK: 1.25, cloud: '#ffffff', glow: '#ffd0a0', rise: 0.5 },
+  air: { top: '#2a62c8', mid: '#7ab8f4', bottom: '#d6e2fa', fog: '#cddcf6', near: 70, far: 900, sun: '#ffe2b8', sunK: 3.2, fill: '#cdd8ff', ground: '#b8a8c4', fillK: 1.25, cloud: '#ffffff', glow: '#ffd0a0', rise: 0.5, cover: 0.42 },
   fall: null, fountain: true, table: { x: 0, z: 4, r: 44, heart: [0, 6] },
   fights: {
     colossus: { at: [0, -20], you: [0, 34, 0] }, cinder: { at: [0, -20], you: [0, 34, 0] }, dragon: { at: [0, -50], you: [0, 34, 0] }, duel: { at: [0, -6], you: [0, 16, 0] },

@@ -51,7 +51,7 @@ export interface Growth {
 export interface Peaks { forest: string; meadow: string; rock: string; dark: string; snow: string; haze: string; snowLine: number; treeLine: number; tall: number }
 
 /** Parts of the sky that differ from the usual, on a clear day; other weathers lean toward it. */
-export type Air = Partial<{ top: string; mid: string; bottom: string; fog: string; near: number; far: number; sun: string; sunK: number; fill: string; ground: string; fillK: number; cloud: string; glow: string; stars: number; rise: number }>;
+export type Air = Partial<{ top: string; mid: string; bottom: string; fog: string; near: number; far: number; sun: string; sunK: number; fill: string; ground: string; fillK: number; cloud: string; glow: string; stars: number; rise: number; cover: number; heavy: number }>;
 
 export interface Realm {
   id: RealmId;

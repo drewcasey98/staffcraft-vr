@@ -29,6 +29,15 @@ The menu is three panes of curved glass: pages on the left (Play, World, Powers,
 
 Each battle mode has its own difficulty, chosen above its Start button on the menu (Easy, Normal, Hard, Brutal, Nightmare). It changes enemy health, how hard they hit and how fast they move, and it scales the score. Nightmare adds attacks nobody else sees: strings of blows that each want their own answer, a third phase, and no healing. Finishing a long string leaves a boss winded, which is the time to hit it.
 
+### Skies and clouds
+
+`src/heavens.ts` makes the great clouds, `src/world.ts` hangs them in the sky.
+
+- **The clouds are real volumes.** Light is walked through them from the sun, so they have bright crowns, dark feet and burning edges when the sun is behind them. That is painted a few rows a frame into a picture of the whole sky, and a new one is always being made, so they keep changing shape while they cross with the wind.
+- **Every weather and every map has its own**: scattered heaps on a clear day, coals at dusk, dark shapes in front of the stars, a lid of cloud in a storm that lightning lights from inside, smoke over the ash fields. Above them are thin streaks of ice.
+- **Cleave cuts the sky.** Draw the cut upward and the whole of it parts along your line, stands open for a while and drifts shut.
+- The Skyward Isles float over a sea of cloud with hills and hollows in it, and high up there are small clouds to fly through.
+
 ### Wild animals
 
 `src/wildlife.ts` keeps them, `src/herd.ts` draws them, `tools/animals.ts` sculpts them.
@@ -316,7 +325,8 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/scenery.ts` | Lava streams, the undersides of islands, the sea of cloud, waterfalls, rising air |
 | `src/wilds.ts` | What the land does to you: lava, eruptions, avalanches, updrafts, falling off |
 | `src/terrain.ts` | Height-field ground, roads, grass, craters and scorch marks |
-| `src/world.ts` | Sky, lighting, mountains, clouds, trees |
+| `src/world.ts` | Sky, lighting, mountains, near clouds, trees |
+| `src/heavens.ts` | The great clouds: how they are made and lit |
 | `src/slice.ts` | Cutting scenery with clipping planes, and the Cleave wedge |
 | `src/stage.ts` | Shared services: time (hit-stop, slow motion), blasts, cleaves, targets |
 | `src/spells.ts` | The ten spells |

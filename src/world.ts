@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { SHINE, TILE, skins } from './atlas';
 import { airy, setAir } from './light';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { heap, Puffs, type Puff } from './clouds';
+import { SKY_CLOUDS, type Heavens } from './heavens';
 import { Sliceable, Wedge } from './slice';
 import type { Sky } from './weather';
 import { hillHeight, PLAY_RADIUS, shoreDistance, SIZE, type Keepout, type Terrain } from './terrain';
@@ -249,25 +251,6 @@ function mountainGeometry(seed: number, baseR: number, height: number, pal: Peak
   return g;
 }
 
-/** A heap of cumulus: rounded on top, flat underneath. */
-function cloudGeometry(seed: number) {
-  const r = rand(seed);
-  const parts: THREE.BufferGeometry[] = [];
-  const n = 9 + Math.floor(r() * 6), len = 46 + r() * 60;
-  for (let j = 0; j < n; j++) {
-    const t = n === 1 ? 0.5 : j / (n - 1), mid = 1 - Math.abs(t - 0.5) * 1.5;
-    const s = (15 + r() * 14) * (0.55 + mid * 0.75);
-    // towers in the middle, low shoulders at the ends, all standing on one flat base
-    const g = puff(s, 2, seed + j * 1.9, 0.16, 0.95).translate((t - 0.5) * len * 2, s * (0.25 + mid * 0.45) + r() * 4, (r() - 0.5) * 30);
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) if (p.getY(i) < 0) p.setY(i, p.getY(i) * 0.08);
-    parts.push(g);
-    // a smaller head riding on each big one, so the top boils
-    if (mid > 0.35) parts.push(puff(s * 0.55, 1, seed + j * 3.7, 0.18, 0.95).translate((t - 0.5) * len * 2 + (r() - 0.5) * s, s * (0.9 + mid * 0.5), (r() - 0.5) * 16));
-  }
-  return mergeGeometries(parts)!;
-}
-
 /**
  * The painted look shared by everything that grows or stands in the valley:
  * mottled brushwork taken from a noise texture (so no surface is one flat
@@ -376,20 +359,20 @@ class Scatter {
 }
 
 /** What the sky, the light and the haze are under each kind of weather. */
-interface Climate { top: string; mid: string; bottom: string; fog: string; near: number; far: number; sun: string; sunK: number; fill: string; ground: string; fillK: number; stars: number; cloud: string; glow: string; moon: number; rise: number }
+interface Climate { top: string; mid: string; bottom: string; fog: string; near: number; far: number; sun: string; sunK: number; fill: string; ground: string; fillK: number; stars: number; cloud: string; glow: string; moon: number; rise: number; /** How much of the sky clouds cover, and how heavy they hang. */ cover: number; heavy: number }
 const CLIMATES: Record<Sky, Climate> = {
-  day: { top: '#2f72d6', mid: '#6eaef0', bottom: '#d3e2f4', fog: '#d3e2f4', near: 55, far: 900, sun: '#ffdcaa', sunK: 3.3, fill: '#c6daff', ground: '#9a9460', fillK: 1.2, stars: 0, cloud: '#ffffff', glow: '#ffc780', moon: 0, rise: 0.52 },
-  dusk: { top: '#33407e', mid: '#b4708c', bottom: '#ffb884', fog: '#d99a88', near: 45, far: 800, sun: '#ff9148', sunK: 3.0, fill: '#b0a0d8', ground: '#7a5c50', fillK: 0.85, stars: 0.18, cloud: '#ffa88c', glow: '#ff8a40', moon: 0, rise: 0.24 },
-  night: { top: '#050a1c', mid: '#0d1838', bottom: '#22325c', fog: '#141e3c', near: 30, far: 700, sun: '#90acff', sunK: 1.5, fill: '#6880c8', ground: '#2c3850', fillK: 0.95, stars: 1, cloud: '#28345a', glow: '#304878', moon: 1, rise: 0.6 },
-  rain: { top: '#66788c', mid: '#8190a0', bottom: '#a0adb8', fog: '#93a1ae', near: 18, far: 640, sun: '#e4ecf4', sunK: 0.9, fill: '#b4c4d6', ground: '#70745c', fillK: 1.15, stars: 0, cloud: '#8c98a6', glow: '#000000', moon: 0.5, rise: 0.7 },
-  storm: { top: '#1c2432', mid: '#343f50', bottom: '#525f70', fog: '#424e5e', near: 16, far: 560, sun: '#b0c4e8', sunK: 0.8, fill: '#8ca0c4', ground: '#465044', fillK: 0.95, stars: 0, cloud: '#46505f', glow: '#000000', moon: 0.5, rise: 0.7 },
-  wind: { top: '#2c66b8', mid: '#74a8d8', bottom: '#dcdcc8', fog: '#ccd2cc', near: 45, far: 700, sun: '#ffe4b4', sunK: 2.9, fill: '#c0d4f0', ground: '#949060', fillK: 1.15, stars: 0, cloud: '#eef0ee', glow: '#e8c088', moon: 0, rise: 0.46 },
+  day: { top: '#2f72d6', mid: '#6eaef0', bottom: '#d3e2f4', fog: '#d3e2f4', near: 55, far: 900, sun: '#ffdcaa', sunK: 3.3, fill: '#c6daff', ground: '#9a9460', fillK: 1.2, stars: 0, cloud: '#ffffff', glow: '#ffc780', moon: 0, rise: 0.52, cover: 0.56, heavy: 0 },
+  dusk: { top: '#33407e', mid: '#b4708c', bottom: '#ffb884', fog: '#d99a88', near: 45, far: 800, sun: '#ff9148', sunK: 3.0, fill: '#b0a0d8', ground: '#7a5c50', fillK: 0.85, stars: 0.18, cloud: '#ffa88c', glow: '#ff8a40', moon: 0, rise: 0.24, cover: 0.5, heavy: 0.05 },
+  night: { top: '#050a1c', mid: '#0d1838', bottom: '#22325c', fog: '#141e3c', near: 30, far: 700, sun: '#90acff', sunK: 1.5, fill: '#6880c8', ground: '#2c3850', fillK: 0.95, stars: 1, cloud: '#3a4460', glow: '#304878', moon: 1, rise: 0.6, cover: 0.36, heavy: 0 },
+  rain: { top: '#66788c', mid: '#8190a0', bottom: '#a0adb8', fog: '#93a1ae', near: 18, far: 640, sun: '#e4ecf4', sunK: 0.9, fill: '#b4c4d6', ground: '#70745c', fillK: 1.15, stars: 0, cloud: '#8c98a6', glow: '#000000', moon: 0.5, rise: 0.7, cover: 0.86, heavy: 0.7 },
+  storm: { top: '#1c2432', mid: '#343f50', bottom: '#525f70', fog: '#424e5e', near: 16, far: 560, sun: '#b0c4e8', sunK: 0.8, fill: '#8ca0c4', ground: '#465044', fillK: 0.95, stars: 0, cloud: '#76849c', glow: '#000000', moon: 0.5, rise: 0.7, cover: 1, heavy: 1 },
+  wind: { top: '#2c66b8', mid: '#74a8d8', bottom: '#dcdcc8', fog: '#ccd2cc', near: 45, far: 700, sun: '#ffe4b4', sunK: 2.9, fill: '#c0d4f0', ground: '#949060', fillK: 1.15, stars: 0, cloud: '#eef0ee', glow: '#e8c088', moon: 0, rise: 0.46, cover: 0.34, heavy: 0 },
 };
 /** The same under the sky of the map being played: all its own on a clear day, and a part of that in other weather. */
 function airOf(kind: Sky): Climate {
   const usual = CLIMATES[kind], own = land.now.air, out: Climate = { ...usual }, a = new THREE.Color(), b = new THREE.Color(), k = kind === 'day' ? 1 : 0.45;
   for (const [key, v] of Object.entries(own) as [keyof Climate, string | number][]) {
-    if (kind !== 'day' && (key === 'rise' || key === 'sunK' || key === 'fillK' || key === 'stars')) continue;
+    if (kind !== 'day' && (key === 'rise' || key === 'sunK' || key === 'fillK' || key === 'stars' || key === 'cover' || key === 'heavy')) continue;
     const was = usual[key];
     // the colour comes from the map, how bright it is from the weather
     if (typeof v === 'number') (out[key] as number) = (was as number) + (v - (was as number)) * k;
@@ -412,9 +395,13 @@ export class World {
   /** The colour the sky is showing near the horizon, for things that mirror it. */
   readonly skyColor = new THREE.Color('#9cc8f2');
   private hemi: THREE.HemisphereLight;
-  private skyU: { mood: { value: number }; moodColor: { value: THREE.Color }; uStars: { value: number }; uTime: { value: number }; top: { value: THREE.Color }; mid: { value: THREE.Color }; bottom: { value: THREE.Color }; uCloud: { value: THREE.Color }; uGlow: { value: THREE.Color }; uMoon: { value: number }; uFlash: { value: number } };
+  private skyU: { mood: { value: number }; moodColor: { value: THREE.Color }; uStars: { value: number }; uTime: { value: number }; top: { value: THREE.Color }; mid: { value: THREE.Color }; bottom: { value: THREE.Color }; uCloud: { value: THREE.Color }; uGlow: { value: THREE.Color }; uMoon: { value: number }; uFlash: { value: number }; uSunlit: { value: THREE.Color }; uSkylit: { value: THREE.Color }; uCut: { value: THREE.Vector4 }; uCutMid: { value: THREE.Vector4 } };
   private mountains: Sliceable[] = [];
-  private clouds: { s: Sliceable; speed: number }[] = [];
+  /** The great clouds of the open sky, and a few near ones that can be flown past and cut in two. */
+  heavens: Heavens | null = null;
+  private near: Puffs;
+  private clouds: { x: number; y: number; z: number; size: number; speed: number; puffs: (Omit<Puff, 'dark' | 'alpha'> & { off: THREE.Vector3; vel: THREE.Vector3 })[]; cut: boolean }[] = [];
+  private cloudT = 0;
   private treeMeshes: THREE.InstancedMesh[] = [];
   /** The same trees from afar: one simple pine, one simple broadleaf. */
   private farTrees: THREE.InstancedMesh[] = [];
@@ -441,12 +428,17 @@ export class World {
   private easing = 0;
   private flash = 0;
   private drift = 1;
-  private cloudMat!: THREE.MeshLambertMaterial;
 
   /** Where trees and bushes are wanted, when that is not everywhere. */
   private kept: ((x: number, z: number) => boolean) | null = null;
   set keep(f: ((x: number, z: number) => boolean) | null) { this.kept = f; for (const s of this.scatters) { s.keep = f; s.show(); } this.treesDirty = true; }
   private sky: THREE.Mesh | null = null;
+  private skyMat: THREE.ShaderMaterial;
+  /** What the sun, and what the open sky, puts on a cloud. */
+  get sunlit() { return this.skyU.uSunlit.value; }
+  get skylit() { return this.skyU.uSkylit.value; }
+  /** Hangs the clouds in it, and paints them where they are to begin with. */
+  fillSky(h: Heavens) { this.heavens = h; Object.assign(this.skyMat.uniforms, h.u); this.near.u.uStuff.value = h.stuff; if (!this.now.size) this.climate(0); h.cover = this.num('cover'); h.heavy = this.num('heavy'); h.fill(this.sunDir); }
   private woods: THREE.InstancedMesh[] = [];
   private plain = false;
   /** Nothing beyond the ground itself: no sky, no mountains, no haze (for when the real room is all around). */
@@ -455,7 +447,8 @@ export class World {
     if (this.sky) this.sky.visible = !on;
     for (const w of this.woods) w.visible = !on && !land.now.isles;
     if (on) { for (const f of this.falling) this.scene.remove(f.mesh); this.falling.length = 0; }
-    for (const s of [...this.mountains, ...this.clouds.map((c) => c.s)]) s.visible = !on;
+    for (const s of this.mountains) s.visible = !on;
+    this.near.mesh.visible = !on;
     this.scene.background = on ? null : FOG.clone();
   }
 
@@ -467,11 +460,11 @@ export class World {
     scene.fog = new THREE.Fog(FOG.clone(), 55, 900);
 
     // --- Sky: deep blue overhead, pale haze at the horizon, a warm sun, wisps of high cloud, stars when it darkens
-    this.skyU = { mood: { value: 0 }, moodColor: { value: new THREE.Color('#000') }, uStars: { value: 0 }, uTime: { value: 0 }, top: { value: new THREE.Color('#2f72d6') }, mid: { value: new THREE.Color('#6eaef0') }, bottom: { value: FOG.clone() }, uCloud: { value: new THREE.Color('#fff') }, uGlow: { value: new THREE.Color('#ffc780') }, uMoon: { value: 0 }, uFlash: { value: 0 } };
+    this.skyU = { mood: { value: 0 }, moodColor: { value: new THREE.Color('#000') }, uStars: { value: 0 }, uTime: { value: 0 }, top: { value: new THREE.Color('#2f72d6') }, mid: { value: new THREE.Color('#6eaef0') }, bottom: { value: FOG.clone() }, uCloud: { value: new THREE.Color('#fff') }, uGlow: { value: new THREE.Color('#ffc780') }, uMoon: { value: 0 }, uFlash: { value: 0 }, uSunlit: { value: new THREE.Color('#fff') }, uSkylit: { value: new THREE.Color('#8fa4cc') }, uCut: { value: new THREE.Vector4(0, 1, 0, 0) }, uCutMid: { value: new THREE.Vector4(0, 0, 1, 1) } };
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: {
-        sunDir: { value: this.sunDir }, uDetail: { value: terrain.detailTex }, ...this.skyU,
+        sunDir: { value: this.sunDir }, uDetail: { value: terrain.detailTex }, ...this.skyU, uOld: { value: null }, uNew: { value: null }, uAge: { value: new THREE.Vector4() }, uSwap: { value: 0 },
       },
       vertexShader: /* glsl */ `
         varying vec3 vDir;
@@ -479,31 +472,54 @@ export class World {
       fragmentShader: /* glsl */ `
         uniform vec3 top; uniform vec3 mid; uniform vec3 bottom; uniform vec3 sunDir; uniform vec3 moodColor; uniform float mood; uniform float uStars; uniform float uTime;
         uniform vec3 uCloud; uniform vec3 uGlow; uniform float uMoon; uniform float uFlash;
-        uniform sampler2D uDetail;
+        uniform sampler2D uDetail; uniform vec3 uSunlit, uSkylit; uniform vec4 uCut, uCutMid;
         varying vec3 vDir;
+        ${SKY_CLOUDS}
         void main() {
           vec3 d = normalize(vDir);
           float h = d.y;
-          vec3 c = mix(mid, top, smoothstep(0.04, 0.7, h));
-          c = mix(bottom, c, smoothstep(-0.02, 0.24, h));
-          float s = max(dot(d, sunDir), 0.0);
-          c += uGlow * (pow(s, 5.0) * 0.3 + pow(s, 70.0) * 0.6);
-          c += uGlow * 0.1 * (1.0 - smoothstep(0.0, 0.25, abs(h)));
-          // banks of cumulus round the horizon: bright where they face the sun, lilac underneath
-          vec2 cu = d.xz / (max(h, 0.0) + 0.3) + vec2(uTime * 0.002, 0.0);
-          float c1 = texture2D(uDetail, cu * 0.045).g, c2 = texture2D(uDetail, cu * 0.11 + 0.3).g, c3 = texture2D(uDetail, cu * 0.31 + 0.7).g;
-          float cloud = c1 * 0.6 + c2 * 0.28 + c3 * 0.12;
-          float band = smoothstep(0.0, 0.07, h) * (1.0 - smoothstep(0.3, 0.55, h));
-          float cover = smoothstep(0.5, 0.56, cloud + band * 0.1 - 0.06) * band;
-          vec2 lit = cu + sunDir.xz * 0.9;
-          float sunny = texture2D(uDetail, lit * 0.045).g * 0.6 + texture2D(uDetail, lit * 0.11 + 0.3).g * 0.4;
-          vec3 cloudCol = mix(vec3(0.68, 0.74, 0.9), vec3(1.0, 0.99, 0.96), smoothstep(-0.07, 0.07, cloud - sunny) * 0.75 + 0.25 * smoothstep(0.5, 0.62, cloud));
-          c = mix(c, cloudCol * uCloud, cover * 0.92);
+          float s = max(dot(d, sunDir), 0.0), flat_ = 1.0 - max(h, 0.0);
+          // air: deep overhead, milky toward the horizon, warm all along it on the side the sun is
+          vec3 c = mix(mid, top, smoothstep(0.03, 0.62, h));
+          c = mix(bottom, c, smoothstep(-0.02, 0.27, h));
+          float low = pow(flat_, 7.0), toward = pow(s, 3.0);
+          c += uGlow * (toward * low * 0.32 + pow(s, 9.0) * 0.16 + pow(s, 90.0) * 0.42 + 0.06 * low);
+          // --- the highest clouds: ice, combed out by the wind
+          vec2 hi = d.xz / (max(h, 0.0) + 0.22) + uTime * vec2(0.0011, 0.0004);
+          vec2 comb = vec2(hi.x * 0.83 + hi.y * 0.56, hi.y * 0.83 - hi.x * 0.56);
+          comb.y += (texture2D(uDetail, comb * 0.07).g - 0.5) * 0.9;
+          float ice = texture2D(uDetail, comb * vec2(0.09, 0.62) + 0.37).g * 0.55 + texture2D(uDetail, comb * vec2(0.23, 1.9)).g * 0.45;
+          ice = smoothstep(0.42, 0.85, ice) * smoothstep(0.4, 0.8, texture2D(uDetail, hi * 0.075 + 0.6).g) * smoothstep(0.05, 0.3, h);
+          c = mix(c, uSunlit * 1.02 + uGlow * pow(s, 6.0) * 0.4, ice * 0.55);
+          // --- the great heaps below them. The picture is soft; its edges are frayed here, up close
+          float cover = 0.0;
+          if (h > -0.01) {
+            // where the sky has been cut, its two halves have drawn apart
+            float off = dot(d, uCut.xyz), along = dot(normalize(d - uCut.xyz * off), uCutMid.xyz), gape = uCut.w * smoothstep(uCutMid.w - 0.22, uCutMid.w + 0.1, along), gap = 1.0;
+            vec3 from = d;
+            if (gape > 0.001) { from = normalize(d - uCut.xyz * sign(off) * gape * exp(-abs(off) * 2.5)); gap = smoothstep(gape * 0.75, gape * 1.25 + 0.01, abs(off)); }
+            from.y = max(from.y, 0.0);
+            vec4 cl = clouds(from);
+            vec2 fr = d.xz / (max(h, 0.0) + 0.3) + uTime * 0.0016;
+            float fray = texture2D(uDetail, fr * 0.62).g * 0.6 + texture2D(uDetail, fr * 1.7 + 0.3).g * 0.4 - 0.5;
+            cover = smoothstep(0.06, 0.8, cl.a * gap + fray * 0.5 * (1.0 - cl.a * gap) * step(0.01, cl.a * gap));
+            float lum = max(0.0, cl.r + fray * 0.09);
+            vec3 body = uSunlit * lum * lum * 1.3 + uSkylit * (0.14 + 0.66 * cl.g);
+            // thin edges in front of the sun are lit right through
+            body += (uGlow * 0.9 + uSunlit * 0.5) * pow(s, 10.0) * (1.0 - smoothstep(0.2, 0.95, cl.a)) * 1.6;
+            body += vec3(0.42, 0.46, 0.62) * uFlash * (0.5 + cl.g);
+            // the far ones are half air
+            cover *= smoothstep(-0.005, 0.035, h);
+            body = mix(c, body, mix(0.42, 1.0, smoothstep(0.55, 0.92, cl.b)));
+            c = mix(c, body, cover);
+          }
           // the sun is a small fierce disc; the moon a larger, calmer one with grey seas on it
           float seas = texture2D(uDetail, d.xy * 9.0).g;
-          c += mix(vec3(1.0, 0.96, 0.88) * smoothstep(0.9992, 0.9996, s) * 3.0, vec3(0.86, 0.9, 1.0) * (0.55 + 0.5 * seas) * smoothstep(0.9984, 0.9987, s) * step(0.75, uMoon), step(0.25, uMoon));
-          c += vec3(0.42, 0.46, 0.62) * uFlash * (0.4 + cloud) * smoothstep(-0.05, 0.3, h);
-          c = mix(c, moodColor * (0.55 + 0.6 * smoothstep(-0.1, 0.6, h)), mood);
+          c += mix(vec3(1.0, 0.96, 0.88) * smoothstep(0.9992, 0.9996, s) * 3.0, vec3(0.86, 0.9, 1.0) * (0.55 + 0.5 * seas) * smoothstep(0.9984, 0.9987, s) * step(0.75, uMoon), step(0.25, uMoon)) * (1.0 - cover);
+          c += vec3(0.42, 0.46, 0.62) * uFlash * 0.35 * smoothstep(-0.05, 0.3, h) * (1.0 - cover);
+          // when a spell takes hold of the sky, the clouds still show in it
+          float grey = dot(c, vec3(0.3, 0.55, 0.15));
+          c = mix(c, moodColor * (0.4 + 0.35 * smoothstep(-0.1, 0.6, h) + grey * 0.55), mood);
           // stars come out when a spell brings the night
           if (uStars > 0.01 && h > 0.0) {
             vec2 su = d.xz / (h + 0.55) * 46.0, cell = floor(su);
@@ -524,6 +540,7 @@ export class World {
     sky.renderOrder = -1;
     scene.add(sky);
     this.sky = sky;
+    this.skyMat = skyMat;
 
     // --- Light: a warm afternoon sun with real shadows, cool fill from the sky
     this.hemi = new THREE.HemisphereLight('#c6daff', '#9a9460', 1.2);
@@ -543,15 +560,12 @@ export class World {
     this.mountainMat = mountainMat;
     const r = rand(43);
 
-    // --- Clouds
-    const cloudMat = this.cloudMat = painterly(new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#8f9cc0', emissiveIntensity: 0.5, fog: false }), terrain.detailTex, 'cloud', { air: false, scale: 0.006, mottle: 0.05, rim: 0.2, thin: 0.25 });
-    for (let i = 0; i < 26; i++) {
-      // half ride high overhead, half stand in ranks low on the horizon behind the peaks
-      const low = i % 2 === 1;
-      const a = r() * Math.PI * 2, d = low ? 620 + r() * 260 : 220 + r() * 520;
-      this.m.makeTranslation(Math.cos(a) * d, low ? 120 + r() * 90 : 150 + r() * 120 + d * 0.08, Math.sin(a) * d);
-      if (low) this.m.scale(new THREE.Vector3(1.7, 1.5, 1.7));
-      this.clouds.push({ s: new Sliceable(scene, cloudGeometry(500 + i), cloudMat, this.m.clone(), '#fff4e8', 'drift', { fog: false }), speed: 0.8 + r() * 1.4 });
+    // --- Near clouds: soft heaps, high enough to fly between
+    this.near = new Puffs(scene, 90, true);
+    this.near.u.uGrain.value = 0.045;
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + r() * 0.6, d = 170 + r() * 300, size = 70 + r() * 70;
+      this.clouds.push({ x: Math.cos(a) * d, y: 150 + r() * 110, z: Math.sin(a) * d, size, speed: 0.8 + r() * 1.4, cut: false, puffs: heap(18, r).map((p) => ({ ...p, off: new THREE.Vector3(), vel: new THREE.Vector3() })) });
     }
 
     // --- Trees: instanced while they stand, swapped for a real mesh when cut or knocked over
@@ -822,14 +836,45 @@ export class World {
       this.skyU.uCloud.value.copy(this.col('cloud')); this.skyU.uGlow.value.copy(this.col('glow')); this.skyU.uMoon.value = this.num('moon');
       this.sun.color.copy(this.col('sun'));
       this.hemi.color.copy(this.col('fill')); this.hemi.groundColor.copy(this.col('ground'));
-      this.cloudMat.color.copy(this.col('cloud'));
-      this.cloudMat.emissive.set('#8f9cc0').multiply(this.col('cloud'));
-      for (const c of this.clouds) c.s.tint(this.cloudMat.color, this.cloudMat.emissive);
+      // clouds are lit by the sun, and by the whole of the sky from above and all round
+      const top = Math.max(this.sun.color.r, this.sun.color.g, this.sun.color.b);
+      this.skyU.uSunlit.value.copy(this.sun.color).multiplyScalar(1 / top).lerp(this.white, 0.4).multiply(this.col('cloud')).multiply(this.crisp);
+      this.skyU.uSkylit.value.copy(this.col('mid')).lerp(this.col('bottom'), 0.45).multiply(this.tmpC.copy(this.col('cloud')).lerp(this.white, 0.35));
+      const u = this.near.u;
+      u.uLit.value.copy(this.skyU.uSunlit.value).multiplyScalar(0.98).add(this.tmpC.copy(this.skyU.uSkylit.value).multiplyScalar(0.4));
+      u.uShade.value.copy(this.skyU.uSkylit.value).multiplyScalar(0.8);
+      u.uAir.value.copy(this.col('bottom')); u.uSun.value.copy(this.sunDir);
+      if (this.heavens) { this.heavens.cover = this.num('cover'); this.heavens.heavy = this.num('heavy'); }
       const fog = this.scene.fog as THREE.Fog;
       fog.near = this.num('near'); fog.far = this.num('far');
     }
   }
   private tmpC = new THREE.Color();
+  private readonly white = new THREE.Color('#ffffff');
+  /** (Bright things are warmed by the grade at the end; clouds should come out white all the same.) */
+  private readonly crisp = new THREE.Color(0.94, 0.99, 1.13);
+  /** Seconds since the sky was cut. It opens, stands open a while, and drifts shut. */
+  private rent = 1e9;
+  /** The near clouds go by. */
+  private drifting(dt: number) {
+    for (const c of this.clouds) {
+      c.x += c.speed * this.drift * dt; if (c.x > 560) c.x -= 1120;
+      if (c.cut) for (const o of c.puffs) { o.off.addScaledVector(o.vel, dt); o.vel.multiplyScalar(1 - Math.min(1, dt * 0.55)); }
+    }
+    this.near.u.uTime.value += dt; this.near.u.uFlash.value = this.flash;
+    if (this.plain || (this.cloudT -= dt) > 0) return;
+    // (only for whoever is up among them: from the ground, the great ones are the sky)
+    const up = THREE.MathUtils.smoothstep(this.eye.y, 45, 100) * 0.8;
+    this.cloudT = this.clouds.some((c) => c.cut) ? 0 : 0.12;
+    const l = this.near.list, wet = this.num('heavy');
+    l.length = 0;
+    if (!up) { this.near.show(this.eye); return; }
+    // (each fades out at the end of its way and in again at the beginning)
+    for (const c of this.clouds) { const a = Math.min(1, (560 - Math.abs(c.x)) / 90) * up; for (const o of c.puffs) l.push({ x: c.x + o.x * c.size + o.off.x, y: c.y + o.y * c.size + o.off.y, z: c.z + o.z * c.size + o.off.z, r: o.r * c.size, h: o.h, seed: o.seed, dark: wet * 0.25, alpha: a }); }
+    this.near.show(this.eye);
+  }
+  /** Where all this is seen from. */
+  readonly eye = new THREE.Vector3();
   private tmpV = new THREE.Vector3();
   private col(k: keyof Climate) { return this.now.get(k) as THREE.Color; }
   private num(k: keyof Climate) { return this.now.get(k) as number; }
@@ -853,7 +898,18 @@ export class World {
       if (mtn.cut(wedge.plane, slide, mtn.radius * (0.2 + 0.25 * Math.abs(slide.y)))) out.mountains++;
     }
     for (const cl of this.clouds) {
-      if (hits(cl.s) && cl.s.cut(wedge.plane, new THREE.Vector3(slide.x, 0, slide.z).addScaledVector(wedge.normal, 0.6).normalize(), 1e6)) out.clouds++;
+      const c = this.tmpV.set(cl.x, cl.y, cl.z);
+      if (Math.abs(wedge.plane.distanceToPoint(c)) > cl.size * 0.4 || !wedge.contains(c, cl.size * 0.3)) continue;
+      // the two halves come apart, and go on coming apart for a while
+      cl.cut = true; out.clouds++;
+      for (const o of cl.puffs) { const side = wedge.plane.distanceToPoint(this.tmpV.set(cl.x + o.x * cl.size, cl.y + o.y * cl.size, cl.z + o.z * cl.size).add(o.off)) < 0 ? -1 : 1; o.vel.addScaledVector(wedge.normal, side * (13 + cl.size * 0.1)).addScaledVector(slide, side * 5); }
+    }
+    // and the open sky itself, if the blade went up into it
+    const mid = wedge.a.clone().add(wedge.b).normalize();
+    if (Math.max(mid.y, wedge.a.y, wedge.b.y) > 0.12) {
+      this.skyU.uCut.value.set(wedge.normal.x, wedge.normal.y, wedge.normal.z, 0);
+      this.skyU.uCutMid.value.set(mid.x, mid.y, mid.z, Math.min(0.85, mid.dot(wedge.a)));
+      this.rent = 0; out.clouds += Math.round(1 + this.num('cover') * 4);
     }
     const p = new THREE.Vector3();
     for (const t of this.trees) {
@@ -905,7 +961,8 @@ export class World {
 
   restore() {
     for (const m of this.mountains) if (m.isCut) m.reset();
-    for (const c of this.clouds) if (c.s.isCut) c.s.reset();
+    this.rent = 1e9;
+    for (const c of this.clouds) if (c.cut) { c.cut = false; for (const o of c.puffs) { o.off.set(0, 0, 0); o.vel.set(0, 0, 0); } }
     for (const ct of this.cutTrees) ct.s.dispose();
     for (const f of this.falling) this.scene.remove(f.mesh);
     this.cutTrees.length = this.falling.length = 0;
@@ -980,11 +1037,10 @@ export class World {
     this.uSway.value += dt;
 
     for (const m of this.mountains) m.update(dt);
-    for (const c of this.clouds) {
-      c.s.translate(c.speed * this.drift * dt, 0, 0);
-      if (c.s.center.x > 650) c.s.translate(-1300, 0, 0);
-      c.s.update(dt);
-    }
+    if (!this.plain && !this.under) this.heavens?.update(dt, this.sunDir, 0.6 + this.drift * 0.4);
+    this.rent += dt;
+    this.skyU.uCut.value.w = 0.11 * (1 - Math.exp(-this.rent * 1.3)) * (1 - THREE.MathUtils.smoothstep(this.rent, 25, 45));
+    this.drifting(dt);
     for (const ct of this.cutTrees) ct.s.update(dt);
     for (let i = this.falling.length - 1; i >= 0; i--) {
       const f = this.falling[i];

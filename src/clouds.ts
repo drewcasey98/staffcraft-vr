@@ -13,12 +13,13 @@ export class Puffs {
   readonly mesh: THREE.Mesh;
   /** Filled anew every frame. */
   readonly list: Puff[] = [];
-  readonly u = { uNoise: { value: noiseTexture() }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uLit: { value: new THREE.Color('#ffffff') }, uShade: { value: new THREE.Color('#8fa4cc') }, uGrain: { value: 1 }, uTime: { value: 0 }, uFlash: { value: 0 } };
+  readonly u = { uNoise: { value: noiseTexture() }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uLit: { value: new THREE.Color('#ffffff') }, uShade: { value: new THREE.Color('#8fa4cc') }, uGrain: { value: 1 }, uTime: { value: 0 }, uFlash: { value: 0 }, uAir: { value: new THREE.Color('#d3e2f4') }, uStuff: { value: null as THREE.Texture | null } };
   private at: THREE.InstancedBufferAttribute;
   private look: THREE.InstancedBufferAttribute;
   private geo: THREE.InstancedBufferGeometry;
 
-  constructor(scene: THREE.Object3D, readonly max: number) {
+  /** `open`: out in the open sky, a long way off, seen through the air (rather than over a table). */
+  constructor(scene: THREE.Object3D, readonly max: number, open = false) {
     const g = this.geo = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
     this.at = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
@@ -35,24 +36,33 @@ export class Puffs {
           gl_Position = projectionMatrix * viewMatrix * vec4(aAt.xyz + (x * position.x + y * position.y) * aAt.w, 1.0);
         }`,
       fragmentShader: /* glsl */ `
-        uniform sampler2D uNoise; uniform vec3 uSun, uLit, uShade; uniform float uGrain, uTime, uFlash;
+        ${open ? 'precision highp sampler3D; uniform sampler3D uStuff;' : ''}
+        uniform sampler2D uNoise; uniform vec3 uSun, uLit, uShade; uniform float uGrain, uTime, uFlash; uniform vec3 uAir;
         varying vec2 vP; varying vec3 vX, vY, vZ; varying vec4 vLook, vAt;
         void main() {
           float r2 = dot(vP, vP); if (r2 > 1.0) discard;
           vec3 n = vX * vP.x + vY * vP.y + vZ * sqrt(1.0 - r2);
           vec3 w = (vAt.xyz * 0.35 + n * vAt.w) * uGrain + vLook.w * 7.0;
           vec4 a = texture2D(uNoise, w.xy * 0.21 + w.z * vec2(0.13, 0.05) + uTime * 0.004), b = texture2D(uNoise, w.zy * 0.47 + w.x * vec2(0.11, 0.23) - uTime * 0.007);
-          float lump = a.r * 0.62 + b.g * 0.38, d = (1.0 - sqrt(r2)) * 1.75 + (lump - 0.55) * 1.25;
-          float alpha = smoothstep(0.02, 0.5, d) * (1.0 - smoothstep(0.8, 1.0, r2)) * vLook.z;
+          float lump = a.r * 0.62 + b.g * 0.38;
+          ${open ? `vec3 at = w * 0.13 + uTime * vec3(0.0011, -0.0016, 0.0007);
+          vec4 big = texture(uStuff, at), fine = texture(uStuff, at * 2.7 + 0.3), tiny = texture(uStuff, at * 6.1);
+          lump = -0.12 + big.r * 0.5 + fine.g * 0.55 + tiny.g * 0.36; a.g = fine.r; b.r = big.a;` : ''}
+          float d = (1.0 - sqrt(r2)) * 1.75 + (lump - 0.55) * ${open ? '1.9' : '1.25'};
+          float alpha = smoothstep(0.02, ${open ? '0.75' : '0.5'}, d) * (1.0 - smoothstep(0.8, 1.0, r2)) * vLook.z;
           if (alpha < 0.008) discard;
-          n = normalize(n + (vX * (a.g - 0.5) + vY * (b.r - 0.5)) * 1.1);
+          n = normalize(n${open ? ' * 0.55 + vec3(0.0, vLook.x * 1.1 + 0.1, 0.0)' : ''} + (vX * (a.g - 0.5) + vY * (b.r - 0.5)) * 1.1);
           float light = clamp(dot(n, uSun) * 0.55 + 0.45 + (lump - 0.5) * 0.45, 0.0, 1.0), up = clamp(n.y * 0.35 + vLook.x * 0.4 + 0.5, 0.0, 1.0);
           vec3 c = mix(uShade * mix(0.72, 1.06, up), uLit, smoothstep(0.12, 0.85, light * mix(0.72, 1.12, up)));
           // the thin edge toward the sun is lit right through
           c += uLit * 0.22 * pow(max(0.0, dot(-vZ, uSun)), 3.0) * (1.0 - smoothstep(0.1, 0.8, d));
           c = mix(c, c * vec3(0.36, 0.4, 0.5), vLook.y);
           c += vec3(0.75, 0.8, 1.0) * uFlash * vLook.y * (0.4 + lump);
+          ${open ? `float off = distance(vAt.xyz, cameraPosition);
+          c = mix(c, uAir, smoothstep(120.0, 900.0, off) * 0.55);
+          alpha *= smoothstep(vAt.w * 0.35, vAt.w * 1.3, off); // (nobody flies into a flat card)` : ''}
           gl_FragColor = vec4(c, alpha);
+          ${open ? '#include <tonemapping_fragment>\n#include <colorspace_fragment>' : ''}
         }`,
     }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 7; this.mesh.visible = false;
