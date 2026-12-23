@@ -232,6 +232,16 @@ export class Sfx {
   plates() { for (let i = 0; i < 7; i++) this.tone(0.05, 900 + i * 210 + (i % 2) * 340, 700 + i * 180, 0.07, 'triangle', 0.05 + i * 0.045); }
   charge(dur: number) { this.tone(dur, 90, 520, 0.3, 'sawtooth', 0, true); this.noiseHit(dur, 300, 4000, 0.15, 'bandpass'); }
   zap() { this.noiseHit(0.15, 5000, 1500, 0.35, 'highpass'); this.tone(0.2, 900, 200, 0.15, 'sawtooth'); }
+  /** Small people talking, too far down to make out a word. `who`: 0 a deep voice, 1 most people, 2 a child. `mood` 1: at the top of it. */
+  babble(who = 1, mood = 0) {
+    const f = [150, 235, 390][who] * (mood ? 1.35 : 1);
+    const n = 4 + who;
+    for (let i = 0; i < n; i++) {
+      const at = i * (mood ? 0.085 : 0.105), k = [1, 1.18, 0.94, 1.26, 1.05, 0.9][(i * 5 + who) % 6] * (mood ? 1.06 ** i : 0.985 ** i);
+      this.tone(0.085, f * k, f * k * (i % 2 ? 1.12 : 0.92), 0.075, 'sawtooth', at);
+      this.tone(0.075, f * k * 3.1, f * k * 2.6, 0.05, 'sine', at);
+    }
+  }
   hurt() { this.tone(0.3, 180, 70, 0.6, 'sawtooth'); this.noiseHit(0.2, 800, 200, 0.4); }
   enemyDie() { this.noiseHit(0.7, 700, 60, 0.6); this.tone(0.6, 200, 50, 0.4, 'triangle'); }
   roar() { this.tone(1.3, 110, 55, 0.6, 'sawtooth'); this.tone(1.3, 83, 40, 0.5, 'square'); this.noiseHit(1.2, 500, 100, 0.4); }
@@ -326,7 +336,7 @@ function mix(c: OfflineAudioContext, p: Part, noise: AudioBuffer) {
 }
 
 /** The methods of the kit that are recipes: calling one plays its recording. */
-const SOUNDS = ['cast', 'boom', 'rumble', 'blade', 'ice', 'timeStop', 'timeResume', 'perfect', 'clang', 'sear', 'growl', 'cry', 'tick', 'charge', 'zap', 'hurt', 'enemyDie', 'roar', 'warn', 'fanfare', 'whoosh', 'grab', 'click', 'bell', 'menuOver', 'menuPress', 'menuPage', 'menuOpen', 'menuClose', 'menuNo', 'menuStart', 'restore', 'slash', 'thunder', 'wellStart', 'meteorFall', 'crack', 'jump', 'bump'] as const;
+const SOUNDS = ['cast', 'boom', 'rumble', 'blade', 'ice', 'timeStop', 'timeResume', 'perfect', 'clang', 'sear', 'growl', 'cry', 'babble', 'tick', 'charge', 'zap', 'hurt', 'enemyDie', 'roar', 'warn', 'fanfare', 'whoosh', 'grab', 'click', 'bell', 'menuOver', 'menuPress', 'menuPage', 'menuOpen', 'menuClose', 'menuNo', 'menuStart', 'restore', 'slash', 'thunder', 'wellStart', 'meteorFall', 'crack', 'jump', 'bump'] as const;
 type Sound = (typeof SOUNDS)[number];
 const RECIPES = {} as Record<Sound, unknown>;
 for (const n of SOUNDS) {
@@ -336,4 +346,4 @@ for (const n of SOUNDS) {
 }
 /** Made as soon as sound is allowed. Anything else is made the first time it is needed. */
 const LOUD = [0, 0.4, 1];
-const FIRST: [Sound, ...number[]][] = [['bump'], ['cast'], ['boom'], ['boom', 1.5], ['boom', 2], ['boom', 3], ['crack'], ['slash'], ['whoosh'], ['grab'], ['click'], ['menuOver'], ['menuPress'], ['menuPage'], ['menuOpen'], ['menuClose'], ['menuStart'], ['menuNo'], ['hurt'], ['enemyDie'], ['zap'], ['ice'], ['warn'], ['thunder'], ['sear'], ['perfect'], ['rumble', 2.5, 1], ['rumble', 1, 1], ['jump'], ['tick'], ['roar'], ['growl', 1.25], ['cry', 1]];
+const FIRST: [Sound, ...number[]][] = [['bump'], ['cast'], ['boom'], ['boom', 1.5], ['boom', 2], ['boom', 3], ['crack'], ['slash'], ['whoosh'], ['grab'], ['click'], ['menuOver'], ['menuPress'], ['menuPage'], ['menuOpen'], ['menuClose'], ['menuStart'], ['menuNo'], ['hurt'], ['enemyDie'], ['zap'], ['ice'], ['warn'], ['thunder'], ['sear'], ['perfect'], ['rumble', 2.5, 1], ['rumble', 1, 1], ['jump'], ['tick'], ['roar'], ['growl', 1.25], ['cry', 1], ['babble', 0, 0], ['babble', 1, 0], ['babble', 2, 0], ['babble', 0, 1], ['babble', 1, 1], ['babble', 2, 1]];

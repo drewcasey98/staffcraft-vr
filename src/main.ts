@@ -14,7 +14,7 @@ import { Wilds } from './wilds';
 import { Terrain } from './terrain';
 import { World } from './world';
 import { Mount } from './mount';
-import { Tabletop } from './tabletop';
+import { TABLE, Tabletop } from './tabletop';
 import { own } from './kit';
 import { Outposts } from './outposts';
 import { TOWER_Y, Tower } from './tower';
@@ -521,7 +521,17 @@ async function start() {
     },
   });
   horde.onFirestorm = (at) => bending.firestorm(at);
-  const folk = new Villagers(stage, village.buildings);
+  const folk = new Villagers(stage, village.buildings, atlas);
+  table.folk = folk;
+  let lived = '';
+  /** On a quiet day the people of the town go about their business. */
+  const day = () => {
+    const now = game.mode !== 'free' || (roomMode && !table.on) ? '' : `${land.now.id} ${table.on}`;
+    if (now === lived && (!now || folk.active)) return;
+    if (lived && folk.quiet) folk.stop();
+    lived = now;
+    if (now) { if (table.on) folk.live(TABLE, TABLE.r - 4); else folk.live(); }
+  };
   table.fingers.onRoof = (id) => folk.unroofed(id);
   table.fingers.onMoved = (id) => folk.resettle(id);
   const game = new Game(stage, horde, {
@@ -1019,7 +1029,8 @@ async function start() {
     body.giantReady = titan.ready || table.small;
     if (titan.ready && !giantWas && !ui.open && giantTold < (game.playing ? 4 : 1)) { giantTold++; ui.say('Giant form is ready', inVR ? 'Hold both arms up to the sky' : 'Press B', '#ffd98a', 3); fx.sfx.charge(0.6); }
     giantWas = titan.ready;
-    folk.update(worldDt, horde.list);
+    day();
+    folk.update(worldDt, horde.list, inRoom() ? null : stage.feet, ui.open ? 0 : realDt);
     tower.show(!roomMode && !table.on);
     tower.update(ui.open ? 0 : realDt, worldDt);
     robes.update(realDt, camera, player.scale.x, true);
@@ -1108,6 +1119,7 @@ async function start() {
     }
 
     xr.crystal.scale.setScalar(1 + Math.sin(elapsed * 6) * 0.12);
+    xr.handOrb.visible = !(table.on && !table.small && table.handful);
     xr.handOrb.scale.setScalar(1 + Math.sin(elapsed * 6) * 0.2);
   };
 

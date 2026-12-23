@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Stage } from './stage';
 import type { Enemy, Horde } from './enemies';
+import type { Villagers } from './villagers';
 import { KEEP, WATER_Y } from './terrain';
 import { Room } from './room';
 import { choose, fit, over, spot, tops, type Top } from './surfaces';
@@ -107,6 +108,11 @@ export class Tabletop {
     player.add(this.halo);
   }
 
+  /** The right hand has something in it, or is about to. */
+  handful = false;
+  private met = false;
+  /** The people of the town, who can be picked up. */
+  folk: Villagers | null = null;
   /** The player is down in the village, and walks about in it. */
   get small() { return this.on && this.shrink.small; }
   get scale() { return TABLE.r / this.real; }
@@ -168,7 +174,7 @@ export class Tabletop {
 
   /** The dark lifts, and the street is a street. */
   private enter(at: THREE.Vector3) {
-    this.fingers.hush(); this.cup.clear();
+    this.fingers.hush(); this.cup.clear(); this.folk?.release();
     this.hover.visible = this.halo.visible = false;
     this.cut(false);
     this.stage.physics.recall(this.away);
@@ -202,6 +208,7 @@ export class Tabletop {
     this.away = [];
     this.again = again;
     this.posts.clear();
+    this.folk?.release();
     this.fingers.clear();
     this.cup.clear();
     this.held = null;
@@ -436,14 +443,15 @@ export class Tabletop {
       if (k >= 1) { this.way = null; this.stage.fx.sfx.restore(); this.stage.fx.sfx.click(); this.stage.onHaptic(0.5, 50); }
     }
     // the left hand takes hold of a tower or a piece of the village, if there is one there, or else of all of it
-    if (this.shop.on) { if (leftPinch && !this.leftWas && !this.cup.holds(0) && !this.shrink.grab(0, points[0], this.reach)) this.shop.grab(0, points[0], poses[0]); }
-    else if (leftPinch && !this.leftWas && !this.posts.grab(0, points[0]) && !this.shrink.grab(0, points[0], this.reach) && !this.cup.holds(0)) this.fingers.grab(0, points[0], poses[0], this.reach);
-    if (!leftPinch && this.leftWas) { this.posts.drop(0); this.shop.drop(0); this.shrink.drop(0, this.place); this.fingers.drop(0, this.reach, this.within); }
+    if (this.shop.on) { if (leftPinch && !this.leftWas && !this.cup.holds(0) && !this.shrink.grab(0, points[0], this.reach) && !this.folk?.grab(0, points[0])) this.shop.grab(0, points[0], poses[0]); }
+    else if (leftPinch && !this.leftWas && !this.posts.grab(0, points[0]) && !this.shrink.grab(0, points[0], this.reach) && !this.cup.holds(0) && !this.folk?.grab(0, points[0])) this.fingers.grab(0, points[0], poses[0], this.reach);
+    if (!leftPinch && this.leftWas) { this.posts.drop(0); this.shop.drop(0); this.shrink.drop(0, this.place); this.fingers.drop(0, this.reach, this.within); this.folk?.drop(0); }
     this.leftWas = leftPinch;
-    const [busyL, busyR] = [this.posts.holds(0) || this.shop.holds(0) || this.shrink.holds(0) || this.fingers.holds(0) || this.cup.holds(0), !!this.held || this.posts.holds(1) || this.shop.holds(1) || this.shrink.holds(1) || this.fingers.holds(1)];
+    const [busyL, busyR] = [this.posts.holds(0) || this.shop.holds(0) || this.shrink.holds(0) || this.fingers.holds(0) || this.cup.holds(0) || !!this.folk?.holds(0), !!this.held || this.posts.holds(1) || this.shop.holds(1) || this.shrink.holds(1) || this.fingers.holds(1) || !!this.folk?.holds(1)];
     this.move(points, leftPinch && !busyL, rightPinch && !busyR);
     const s = this.stage, fx = s.fx, K = this.scale, big = this.reach;
     this.posts.update(realDt, dt, this.bench, points, head);
+    if (this.folk) this.folk.giant = { big, scale: K, points, poses, closed: [leftPinch, rightPinch], inside: this.within, low: this.low, centre: this.centre };
 
     this.shop.update(realDt, this.bench, points, poses);
 
@@ -455,11 +463,13 @@ export class Tabletop {
       this.last.copy(tip);
       this.held.root.copy(tip).setY(tip.y - this.held.height * 0.75);
     }
-    const near = busyR || !tip || (leftPinch && !busyL) ? null : this.nearest(tip), post = near || busyR || !tip ? null : this.shop.on ? this.shop.hint(tip) ?? (busyL ? null : this.shop.hint(points[0])) : this.posts.hint(tip);
-    this.hover.visible = !!near || !!post;
+    const near = busyR || !tip || (leftPinch && !busyL) ? null : this.nearest(tip), one = near ? null : (busyR || (leftPinch && !busyL) ? null : this.folk?.find(tip)) ?? (busyL || leftPinch ? null : this.folk?.find(points[0])) ?? null, post = near || one || busyR || !tip ? null : this.shop.on ? this.shop.hint(tip) ?? (busyL ? null : this.shop.hint(points[0])) : this.posts.hint(tip);
+    this.hover.visible = !!near || !!post || !!one;
+    this.handful = busyR || this.hover.visible;
+    if (one) { this.hover.position.copy(one.pos).setY(one.pos.y + 0.15); this.hover.scale.setScalar(0.75 * one.grow); if (!this.met) { this.met = true; this.onNote('Pinch to pick them up', 'They will have something to say about it'); } }
     if (post) { this.hover.position.copy(post.at).setY(post.at.y + 0.3); this.hover.scale.setScalar(post.r); }
     this.cup.update(realDt, poses, [leftPinch, rightPinch], K, this.low, this.within);
-    this.fingers.update(realDt, points, poses, [this.shop.on || leftPinch || this.cup.open(0) || !!this.posts.hintFor(points[0]) || this.shrink.hint(points[0], this.reach) || this.shrink.holds(0), this.shop.on || busyR || this.shrink.hint(points[1], this.reach) || !!near || !!post || this.cup.open(1) || rightPinch || (leftPinch && !busyL)], big, this.low, this.within);
+    this.fingers.update(realDt, points, poses, [this.shop.on || leftPinch || !!this.folk?.find(points[0]) || this.cup.open(0) || !!this.posts.hintFor(points[0]) || this.shrink.hint(points[0], this.reach) || this.shrink.holds(0), this.shop.on || busyR || this.shrink.hint(points[1], this.reach) || !!near || !!post || !!one || this.cup.open(1) || rightPinch || (leftPinch && !busyL)], big, this.low, this.within);
     if (near) { this.hover.position.copy(near.root).setY(near.root.y + 0.3); this.hover.scale.setScalar(near.radius * 1.7); }
 
     // --- a hand swept through them, or brought down flat
@@ -502,8 +512,8 @@ export class Tabletop {
     if (this.shrink.moving) return true;
     if (this.cup.holds(1)) return true; // a hand full of water casts nothing
     const e = this.nearest(at);
-    if (!e && this.shop.on) return this.shrink.grab(1, at, this.reach) || this.shop.grab(1, at, this.poses[1]);
-    if (!e) return this.posts.grab(1, at) || this.shrink.grab(1, at, this.reach) || this.fingers.grab(1, at, this.poses[1], this.reach);
+    if (!e && this.shop.on) return this.shrink.grab(1, at, this.reach) || !!this.folk?.grab(1, at) || this.shop.grab(1, at, this.poses[1]);
+    if (!e) return this.posts.grab(1, at) || this.shrink.grab(1, at, this.reach) || !!this.folk?.grab(1, at) || this.fingers.grab(1, at, this.poses[1], this.reach);
     this.held = e;
     e.carried = true;
     this.last.copy(at);
@@ -514,7 +524,7 @@ export class Tabletop {
   }
 
   /** Is the left hand busy with the whole village? */
-  get steering() { return !this.small && this.leftWas && !this.posts.holds(0) && !this.shop.holds(0) && !this.shrink.holds(0) && !this.fingers.holds(0) && !this.cup.holds(0); }
+  get steering() { return !this.small && this.leftWas && !this.posts.holds(0) && !this.shop.holds(0) && !this.shrink.holds(0) && !this.fingers.holds(0) && !this.cup.holds(0) && !this.folk?.holds(0); }
 
   letGo() {
     if (this.small) return;
@@ -522,6 +532,7 @@ export class Tabletop {
     this.shop.drop(1);
     this.shrink.drop(1, this.place);
     this.fingers.drop(1, this.reach, this.within);
+    this.folk?.drop(1);
     const e = this.held;
     if (!e) return;
     this.held = null;
