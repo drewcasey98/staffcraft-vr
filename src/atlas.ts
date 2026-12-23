@@ -623,13 +623,17 @@ export const SHINE = /* glsl */ `#include <lights_fragment_end>
  * What sculpted pieces (shapes.ts) are drawn with. They have no flat faces to lay
  * a tile on, so it is projected from the two sides that fit best. The hollows are
  * darker, the edges are worn bright, and there can be fire in the seams.
+ *
+ * `worn` is the version for gauntlets: bent by the bones of a hand, with one colour
+ * of fire for the whole pair, and plates that fold away into the glove.
  */
-export function sculptMaterial(atlas: THREE.DataArrayTexture): THREE.MeshLambertMaterial {
+export function sculptMaterial(atlas: THREE.DataArrayTexture, worn?: { uAccent: { value: THREE.Color }; uTint: { value: THREE.Color }; uTrim: { value: THREE.Color }; uPower: { value: number }; uOpen: { value: number } }): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
-  mat.customProgramCacheKey = () => 'sculpt';
+  mat.customProgramCacheKey = () => (worn ? 'sculpt-worn' : 'sculpt');
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uAtlas: { value: atlas }, uRelief: skins.uRelief, uWet: skins.uWet, uFine: skins.uFine, uBeat: skins.uBeat });
+    Object.assign(shader.uniforms, { uAtlas: { value: atlas }, uRelief: skins.uRelief, uWet: skins.uWet, uFine: skins.uFine, uBeat: skins.uBeat }, worn);
     shader.vertexShader = `
+      ${worn ? 'uniform vec3 uAccent; uniform float uPower; uniform float uOpen; attribute vec4 aFold; // where a plate folds to, and when (never, if less than 0)' : ''}
       attribute vec3 aTile;   // x: layer, y: where on the tile it starts, z: glow amount
       attribute vec3 aUvOff;  // x: the same for the other way, y: colour of the fire in the seams, z: how hot
       attribute vec3 aWear;
@@ -645,6 +649,13 @@ export function sculptMaterial(atlas: THREE.DataArrayTexture): THREE.MeshLambert
       float em = aUvOff.y;
       vEmber = vec4(floor(em / 65536.0), floor(mod(em, 65536.0) / 256.0), mod(em, 256.0), aUvOff.z * 255.0) / 255.0;
       vAx = normalMatrix * (instanceMatrix[0].xyz / isz.x); vAy = normalMatrix * (instanceMatrix[1].xyz / isz.y); vAz = normalMatrix * (instanceMatrix[2].xyz / isz.z);`);
+    if (worn) {
+      shader.vertexShader = shader.vertexShader
+        .replace('vec3 isz = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));', 'vec3 isz = vec3(1.0); mat4 limb = boneMatX * skinWeight.x + boneMatY * skinWeight.y + boneMatZ * skinWeight.z + boneMatW * skinWeight.w;')
+        .replace('vWy = (instanceMatrix * vec4(position, 1.0)).y;', 'vWy = 1.0; if (aFold.w >= 0.0) { float o = clamp(uOpen * 2.2 - aFold.w * 1.2, 0.0, 1.0); o = o * o * (3.0 - 2.0 * o); transformed = aFold.xyz + (position - aFold.xyz) * o; }')
+        .replace(/vEmber = [^;]*;/, 'vEmber = vec4(uAccent, aUvOff.z * uPower);')
+        .replace(/vAx = normalMatrix.*$/m, 'vAx = normalize(normalMatrix * limb[0].xyz); vAy = normalize(normalMatrix * limb[1].xyz); vAz = normalize(normalMatrix * limb[2].xyz);');
+    }
     shader.fragmentShader = `
       #define GLOSSY
       precision highp sampler2DArray;
@@ -682,6 +693,18 @@ export function sculptMaterial(atlas: THREE.DataArrayTexture): THREE.MeshLambert
         float outline = 1.0 - max(dot(normal, geometryViewDir), 0.0);
         reflectedLight.indirectDiffuse += hemisphereLights[0].skyColor * (diffuseColor.rgb * 0.7 + 0.03) * outline * outline * outline * hollow * 0.55;
       #endif`);
+    if (worn) {
+      // which part is trim was sculpted in, where other pieces keep the fire in their seams. What burns is the gem
+      shader.fragmentShader = 'uniform vec3 uTint; uniform vec3 uTrim; uniform vec3 uAccent;\n' + shader.fragmentShader
+        .replace('diffuseColor *= texel;', `float gem = step(0.001, vEmber.a), hide = gem > 0.5 || vSkin.y < -0.5 ? 0.0 : 1.0;
+      // the leather is worked smooth
+      texel.rgb = mix(texel.rgb, vec3(0.6), 0.6 * hide); bump *= 1.0 - 0.72 * hide; cut.a = mix(cut.a, 0.5, 0.7 * hide);
+      diffuseColor *= texel;
+      if (vSkin.y < -0.5) diffuseColor.rgb *= mix(uTint, uTrim, smoothstep(0.35, 0.65, vWear.z));
+      if (gem > 0.5) diffuseColor.rgb = uAccent * uAccent * (0.2 + 0.6 * texel.r);`)
+        .replace('gloss = mix(', 'gloss = gem > 0.5 ? 0.95 : mix(')
+        .replace('float heat = ', 'float heat = gem * (0.35 + 0.65 * facing * facing) * ');
+    }
   };
   return airy(mat);
 }

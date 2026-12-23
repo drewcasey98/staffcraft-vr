@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
-import { XRHandModelFactory } from 'three/addons/webxr/XRHandModelFactory.js';
 import { PLAY_RADIUS } from './terrain';
 import type { Aim } from './spells';
 import type { MoveInput } from './locomotion';
+import type { Worn } from './gear';
+import { sculptMaterial, TILE } from './atlas';
+import { shapeBox, shapeGeometry } from './shapes';
 
 type Side = 'left' | 'right';
 
@@ -46,9 +47,13 @@ export interface XRInputCallbacks {
  * back of the left hand faces -X. This is a best guess: adjust if it floats.
  */
 const FOREARM = new THREE.Vector3(0, 0.756, 0.655).normalize();
-const GRIP_TO_GAUNTLET = new THREE.Matrix4()
-  .makeBasis(new THREE.Vector3(0, FOREARM.z, -FOREARM.y), new THREE.Vector3(-1, 0, 0), FOREARM)
-  .setPosition(FOREARM.clone().multiplyScalar(0.075));
+const PALM = new THREE.Vector3(0, 0.92, 0.39).normalize(); // from the knuckles back to the wrist
+/** The wrist of a hand held round a controller, along the forearm or along the palm. The rod of the grip lies in the crook of the fingers. */
+const wristOn = (side: Side, along: THREE.Vector3) => {
+  const back = new THREE.Vector3(side === 'left' ? -1 : 1, 0, 0);
+  return new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(back, along), back, along).setPosition(PALM.clone().multiplyScalar(0.07).addScaledVector(back, 0.032));
+};
+const ARM = { left: wristOn('left', FOREARM), right: wristOn('right', FOREARM) }, FIST = { left: wristOn('left', PALM), right: wristOn('right', PALM) };
 
 /**
  * Controllers and tracked hands. The right hand casts; the left hand wears the
@@ -104,16 +109,11 @@ export class XRInput {
   private prevRingQ: THREE.Quaternion | null = null;
   private prevRel: THREE.Quaternion | null = null;
 
-  constructor(private renderer: THREE.WebGLRenderer, private player: THREE.Group, scene: THREE.Scene, private camera: THREE.Camera, private cb: XRInputCallbacks) {
-    const controllerModels = new XRControllerModelFactory();
-    const handModels = new XRHandModelFactory();
-
+  constructor(private renderer: THREE.WebGLRenderer, private player: THREE.Group, scene: THREE.Scene, private camera: THREE.Camera, atlas: THREE.DataArrayTexture, private cb: XRInputCallbacks) {
     for (let i = 0; i < 2; i++) {
       const ray = renderer.xr.getController(i);
       const grip = renderer.xr.getControllerGrip(i);
       const hand = renderer.xr.getHand(i);
-      grip.add(controllerModels.createControllerModel(grip));
-      hand.add(handModels.createHandModel(hand, 'mesh'));
       player.add(ray, grip, hand);
       const state: HandState = { ray, grip, hand, source: null, isHand: false, selecting: false, prevWrist: null, vel: new THREE.Vector3(), ringGrab: false, squeeze: false, fistT: 0, lostT: 0, noTeleport: false, fist: false };
       this.slots.push(state);
@@ -141,15 +141,19 @@ export class XRInput {
     }
 
     // --- The staff, held in the right controller
-    const wood = new THREE.MeshLambertMaterial({ color: '#7a4e2c', flatShading: true });
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 1.0, 7), wood);
-    shaft.rotation.x = Math.PI / 2;
-    shaft.position.z = -0.15; // spans from +0.35 (behind the hand) to -0.65 (tip)
-    const head = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.008, 6, 10), wood);
-    head.position.z = -0.66;
-    this.crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.028, 0), new THREE.MeshBasicMaterial({ color: '#ff8a2a' }));
+    const material = sculptMaterial(atlas);
+    for (const [name, tile, tint, grain] of [['gr.staff', TILE.bark, '#c08a5c', 9], ['gr.bands', TILE.steel, '#e8b04a', 14]] as const) {
+      const g = shapeGeometry(name).clone(), box = shapeBox(name), n = 1, part = new THREE.InstancedMesh(g, material, n);
+      g.setAttribute('aTile', new THREE.InstancedBufferAttribute(new Float32Array([tile + 64 * grain * 8, 0.3, 0]), 3));
+      g.setAttribute('aUvOff', new THREE.InstancedBufferAttribute(new Float32Array([0.2, 0, 0]), 3));
+      part.setMatrixAt(0, new THREE.Matrix4().makeScale(0.1, 0.1, 0.1).multiply(new THREE.Matrix4().makeTranslation(box.at)).multiply(new THREE.Matrix4().makeScale(box.size.x, box.size.y, box.size.z)));
+      part.setColorAt(0, new THREE.Color(tint));
+      part.frustumCulled = false;
+      this.staff.add(part);
+    }
+    this.crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.03, 0).scale(0.8, 0.8, 1.5), new THREE.MeshBasicMaterial({ color: '#ff8a2a' }));
     this.crystal.position.z = -0.7;
-    this.staff.add(shaft, head, this.crystal);
+    this.staff.add(this.crystal);
     this.staff.rotation.x = -0.25; // tilt the tip up a little, like holding a wand
 
     // --- A glowing orb floating in front of the right hand when using bare hands
@@ -222,7 +226,24 @@ export class XRInput {
       return this.anchor.copy(wrist.matrixWorld);
     }
     l.grip.updateWorldMatrix(true, false);
-    return this.anchor.multiplyMatrices(l.grip.matrixWorld, GRIP_TO_GAUNTLET);
+    return this.anchor.multiplyMatrices(l.grip.matrixWorld, ARM.left);
+  }
+
+  private wrists = { left: new THREE.Matrix4(), right: new THREE.Matrix4() };
+  private arms = { left: new THREE.Matrix4(), right: new THREE.Matrix4() };
+  /** Both hands, left then right, for the gloves to be put on. */
+  worn(): (Worn | null)[] {
+    return (['left', 'right'] as const).map((side) => {
+      const h = this.bySide[side];
+      if (!h || !h.source) return null;
+      if (h.isHand) return { joints: h.hand.joints as Worn['joints'] };
+      h.grip.updateWorldMatrix(true, false);
+      const b = h.source.gamepad?.buttons, trigger = b?.[0]?.value ?? 0, squeeze = b?.[1]?.value ?? 0, thumb = b?.slice(3).some((k) => k.touched || k.pressed);
+      return {
+        wrist: this.wrists[side].multiplyMatrices(h.grip.matrixWorld, FIST[side]), arm: this.arms[side].multiplyMatrices(h.grip.matrixWorld, ARM[side]),
+        close: [thumb ? 0.75 : 0.5, 0.48 + trigger * 0.3, 0.72 + squeeze * 0.1, 0.76 + squeeze * 0.1, 0.8 + squeeze * 0.1],
+      };
+    });
   }
 
   /** World position of the fingertip (or the nose of the right controller) used to press gems. */

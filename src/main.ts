@@ -44,6 +44,8 @@ import { Cinema } from './cinema';
 import { Hud } from './hud';
 import { XRInput } from './xrInput';
 import { Ring } from './ring';
+import { Gear, curled, type Worn } from './gear';
+import { JOINTS } from './hand';
 import { Wheel } from './wheel';
 import { Boundary } from './boundary';
 import { Room } from './room';
@@ -348,6 +350,7 @@ async function start() {
     if (p.spell !== undefined) spells.select(p.spell); else bending.select(p.move!);
     powerColor.set(p.color);
     xr.setSpellColor(powerColor);
+    gear.choose(p.glyph, powerColor);
     if (changedGroup || how === 'group') ring.setItems(group.items, groups, gi, ii);
     ring.setGroup(gi);
     ring.setSelected(ii, how !== 'quiet', dir);
@@ -501,7 +504,7 @@ async function start() {
 
   // --- VR input
   boons.onPick = (b) => { game.picked(b); };
-  const xr = new XRInput(renderer, player, scene, camera, {
+  const xr = new XRInput(renderer, player, scene, camera, atlas, {
     castBegin: (aim) => { if (cinema.skip()) return; if (ui.open) { ui.click(); } else if (!boons.click() && !tower.click()) casting.begin(aim); },
     castEnd: () => casting.end(),
     palmPush: (aim) => { if (!ui.open && loadout === WIZARD && !bending.canShove(aim.dir)) spells.palmPush(aim); },
@@ -520,6 +523,10 @@ async function start() {
     tick: () => fx.sfx.tick(),
   });
   scene.add(ring.group);
+  // gloves and gauntlets, on both hands
+  const gear = new Gear(scene, atlas);
+  gear.choose(power().glyph, powerColor.set(power().color));
+  gear.onChange = (at, color) => { for (const p of at) fx.sparks(p, color, 10); fx.sfx.plates(); xr.haptic(0.35, 60); xr.haptic(0.35, 60, 'left'); };
   ring.setItems(loadout.groups[0].items, loadout.groups, 0, 0);
 
   // --- The power wheel: make a fist with the left hand (or hold the left grip), move to a power, let go
@@ -767,6 +774,7 @@ async function start() {
   const rubbleColor = new THREE.Color();
 
   let testTips: (() => (THREE.Vector3 | null)[]) | null = null; // fingertips at the tower's table
+  let testWorn: (() => (Worn | null)[]) | null = null; // hands with gloves on, for looking at
   let testHands: (() => (THREE.Vector3 | null)[]) | null = null; // and move them
   let testFlat: (() => (THREE.Vector3 | null)[]) | null = null;
   let testTable: (() => [(THREE.Vector3 | null)[], (THREE.Vector3 | null)[], boolean, boolean]) | null = null; // and reach into the tabletop
@@ -793,6 +801,7 @@ async function start() {
       spells.reach = xr.reach;
       const anchor = xr.gauntletAnchor();
       ring.place(anchor);
+      gear.update(realDt, xr.worn(), casting.held ? 1 : 0);
       xr.ringCentre = anchor ? ring.center(ringCentre) : null;
       ring.twist(xr.twist);
       ring.touch(xr.ringHeld || wheel.isOpen ? null : xr.pokeTip(), xr.rightIsHand ? 0.02 : 0.03);
@@ -851,6 +860,7 @@ async function start() {
       player.updateMatrixWorld(true);
       spells.reach = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
       ring.place(null);
+      gear.update(realDt, testWorn ? testWorn() : [null, null], casting.held ? 1 : 0);
       if (wheel.isOpen) wheel.point(deskWheel.x, deskWheel.y, realDt);
       // F stands in for the grips: fire from the hand, and flight
       bending.grips.R = bending.grips.L = testGrips ? testGrips() : desktopActive && !ui.open && keys.has('KeyF') ? desktopAim() : null;
@@ -1027,7 +1037,7 @@ async function start() {
         setRoomMode: (on: boolean) => { if (on) { roomMode = true; enterRoom(); } else leaveRoom(); },
         setLook: (y: number, p: number) => { yaw = y; pitch = p; },
         setQuality: (q: number) => { quality = q; applyQuality(); },
-        cinema, snap, tower, goHome, setTips: (f: typeof testTips) => { testTips = f; }, pushMenu, titan, weather, mount, table, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
+        gear, curled, JOINTS, setWorn: (f: typeof testWorn) => { testWorn = f; }, cinema, snap, tower, goHome, setTips: (f: typeof testTips) => { testTips = f; }, pushMenu, titan, weather, mount, table, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
         setGrips: (f: (() => Aim | null) | null) => { testGrips = f; },
         meadow, water, nature, body, bodyMove, wilds, scenery, land, travel, setMap: (id: RealmId) => { map = id; },
       },

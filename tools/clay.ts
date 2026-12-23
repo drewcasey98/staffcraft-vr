@@ -180,28 +180,30 @@ export function net(f: F, lo: V, hi: V, n: V): { pos: Float32Array; index: Uint3
 }
 
 /** Normals (creased where the shape is), shade in the hollows, and wear on the edges. */
-export function finish(f: F, hot: F | null, pos: Float32Array, index: Uint32Array, size: number, crease = 40): Mesh {
+export function finish(f: F, hot: F | null, pos: Float32Array, index: Uint32Array, size: number, crease = 40, split = false): Mesh {
   const out: Mesh = { pos: [], normal: [], ao: [], edge: [], hot: [], index: [] }, h = size * 0.006, cc = Math.cos((crease * Math.PI) / 180);
   const grad = (x: number, y: number, z: number): V => { const a = f(x + h, y, z) - f(x - h, y, z), b = f(x, y + h, z) - f(x, y - h, z), c = f(x, y, z + h) - f(x, y, z - h), l = len(a, b, c) || 1; return [a / l, b / l, c / l]; };
-  const made: { n: V; id: number }[][] = Array.from({ length: pos.length / 3 }, () => []);
+  const made: { n: V; id: number; part: number }[][] = Array.from({ length: pos.length / 3 }, () => []);
   for (let t = 0; t < index.length; t += 3) {
     const v = [index[t], index[t + 1], index[t + 2]], c = [0, 1, 2].map((a) => (pos[v[0] * 3 + a] + pos[v[1] * 3 + a] + pos[v[2] * 3 + a]) / 3);
     const e = [0, 1, 2].map((a) => pos[v[1] * 3 + a] - pos[v[0] * 3 + a]), g = [0, 1, 2].map((a) => pos[v[2] * 3 + a] - pos[v[0] * 3 + a]);
     const face: V = [e[1] * g[2] - e[2] * g[1], e[2] * g[0] - e[0] * g[2], e[0] * g[1] - e[1] * g[0]], fl = len(...face) || 1;
+    // two parts that meet do not share corners, so each keeps its own colour right up to the edge
+    const part = split && hot ? +(hot(c[0], c[1], c[2]) > 0.5) : -1;
     for (const id of v) {
       const p = [0, 1, 2].map((a) => mix(pos[id * 3 + a], c[a], 0.22)), n = grad(p[0], p[1], p[2]);
       // where the clay is too thin or too sharp to say, the triangle itself does
       if ((n[0] * face[0] + n[1] * face[1] + n[2] * face[2]) / fl < 0.25) for (let a = 0; a < 3; a++) n[a] = face[a] / fl;
-      let m = made[id].find((q) => q.n[0] * n[0] + q.n[1] * n[1] + q.n[2] * n[2] > cc);
+      let m = made[id].find((q) => q.part === part && q.n[0] * n[0] + q.n[1] * n[1] + q.n[2] * n[2] > cc);
       if (!m) {
         const x = pos[id * 3], y = pos[id * 3 + 1], z = pos[id * 3 + 2];
         let ao = 0, w = 0;
         for (let i = 1; i <= 5; i++) { const s = size * 0.028 * i, k = 1 / i; ao += k * clamp(f(x + n[0] * s, y + n[1] * s, z + n[2] * s) / s, 0, 1); w += k; }
         const b = size * 0.03, lap = f(x + b, y, z) + f(x - b, y, z) + f(x, y + b, z) + f(x, y - b, z) + f(x, y, z + b) + f(x, y, z - b) - 6 * f(x, y, z);
-        m = { n, id: out.pos.length / 3 };
+        m = { n, id: out.pos.length / 3, part };
         made[id].push(m);
         out.pos.push(x, y, z); out.normal.push(0, 0, 0);
-        out.ao.push(ao / w); out.edge.push(clamp(lap / b * 0.9 - 0.15, 0, 1)); out.hot.push(hot ? clamp(hot(x, y, z), 0, 1) : 0);
+        out.ao.push(ao / w); out.edge.push(clamp(lap / b * 0.9 - 0.15, 0, 1)); out.hot.push(part >= 0 ? part : hot ? clamp(hot(x, y, z), 0, 1) : 0);
       }
       for (let a = 0; a < 3; a++) out.normal[m.id * 3 + a] += n[a];
       out.index.push(m.id);

@@ -226,6 +226,8 @@ export class Sfx {
   /** Someone frightened, a short way off. Higher for the small. */
   cry(size = 1) { const f = 520 / size; this.tone(0.16, f, f * 1.5, 0.12, 'triangle'); this.tone(0.3, f * 1.5, f * 0.9, 0.12, 'triangle', 0.15); this.noiseHit(0.35, 1800, 900, 0.05, 'bandpass'); }
   tick() { this.tone(0.05, 1500, 1400, 0.12, 'square'); }
+  /** A run of small plates folding into place. */
+  plates() { for (let i = 0; i < 7; i++) this.tone(0.05, 900 + i * 210 + (i % 2) * 340, 700 + i * 180, 0.07, 'triangle', 0.05 + i * 0.045); }
   charge(dur: number) { this.tone(dur, 90, 520, 0.3, 'sawtooth', 0, true); this.noiseHit(dur, 300, 4000, 0.15, 'bandpass'); }
   zap() { this.noiseHit(0.15, 5000, 1500, 0.35, 'highpass'); this.tone(0.2, 900, 200, 0.15, 'sawtooth'); }
   hurt() { this.tone(0.3, 180, 70, 0.6, 'sawtooth'); this.noiseHit(0.2, 800, 200, 0.4); }
