@@ -36,6 +36,7 @@ interface Find { list: Piece[]; tree: Tree | null; roof: number; structure: numb
 interface Glide { g: Grip; at0: THREE.Vector3; turn0: THREE.Quaternion; at: THREE.Vector3; turn: THREE.Quaternion; t: number; end: () => void }
 interface Flight { mesh: THREE.Mesh; tree: Tree; vel: THREE.Vector3; spin: THREE.Vector3 }
 
+const CANDLE = new THREE.Color('#ffb060');
 const UP = THREE.Object3D.DEFAULT_UP, DOWN = new THREE.Vector3(0, -1, 0);
 const UPSIDE = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
 
@@ -301,7 +302,7 @@ export class Fingers {
     this.seen.add(id);
     if (r.w < 2.6 || r.d < 2.2) return;
     const T = this.since(tile), M = T.multiply(new THREE.Matrix4().compose(r.at, r.q, new THREE.Vector3(1, 1, 1))), q = new THREE.Quaternion().setFromRotationMatrix(M);
-    const list = this.rooms.get(r.structure) ?? [], W = r.w / 2, D = r.d / 2, c = (s: string) => new THREE.Color(s);
+    const list = this.rooms.get(r.structure) ?? [], W = r.w / 2, D = r.d / 2, c = (s: string) => new THREE.Color(s).multiplyScalar(1.75); // (no sun gets in past the walls)
     const put = (x: number, y: number, z: number, w: number, h: number, d: number, t: number, tint: string, glow = 0) => {
       list.push(ph.add({ p: new THREE.Vector3(x, y + h / 2, z).applyMatrix4(M), q, size: new THREE.Vector3(w, h, d), tile: t, tint: c(tint), glow, density: 0.6, temp: true, kind: 'fixed', uvOff: new THREE.Vector3(x / 1.8, y / 1.8, z / 1.8) }));
     };
@@ -357,6 +358,8 @@ export class Fingers {
         (ring.material as THREE.MeshBasicMaterial).opacity = 0.65 + 0.2 * Math.sin(this.clock * 5);
       }
     }
+    // the candle on each table lights its room
+    for (const list of this.rooms.values()) for (const p of list) if (p.tile === TILE.glow && !p.gone && p.kind !== 'dynamic') s.fx.glowAt(this.v.copy(p.pos).setY(p.pos.y + 0.7), CANDLE, 1.5 + 0.15 * Math.sin(this.clock * 11 + p.pos.x));
     for (let i = this.glides.length - 1; i >= 0; i--) {
       const o = this.glides[i], k = Math.min(1, (o.t += dt) / 0.2), e = k * k * (3 - 2 * k);
       o.g.at.lerpVectors(o.at0, o.at, e); o.g.turn.slerpQuaternions(o.turn0, o.turn, e);
