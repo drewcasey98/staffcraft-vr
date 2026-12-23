@@ -1,15 +1,19 @@
 import * as THREE from 'three';
-import { SPELLS, airy, spellAt, spellColor } from './light';
+import { SPELLS, airy, puffSky, puffSun, spellAt, spellColor, sunAt } from './light';
+import { BURN, CLOUD, DOT, FLAME, GLINT, SPLASH, STREAK, pictureOf, spriteAtlas } from './sprites';
 import { Sfx } from './sound';
-import { Flows } from './flow';
+import { FLOW_STYLES, Flows, flowMaterial, noiseTexture } from './flow';
+import { Fireballs, Fronts } from './fireball';
+import { ENERGIES, energyClock, energyMaterial } from './energy';
 
-export interface EmitOpts { drag?: number; gravity?: number; size?: number; grow?: number; alpha?: number; /** 0 soft dot, 1 cloud, 2 flame, 3 glint */ shape?: number; spin?: number }
-export const DOT = 0, CLOUD = 1, FLAME = 2, GLINT = 3;
+export { CLOUD, DOT, FLAME, GLINT, SPLASH, STREAK };
+export interface EmitOpts { drag?: number; gravity?: number; size?: number; grow?: number; alpha?: number; /** one of the pictures in sprites.ts */ shape?: number; spin?: number }
 
-/** Pooled point particles with per-particle size. One draw call for all of them. */
 /** In the headset, how big the player is: depth is measured in their own metres there, so dots have to shrink to match. */
 export const bigUniform = { value: 1 };
+const clock = energyClock;
 
+/** Pooled point particles with per-particle size. One draw call for all of them. */
 export class Particles {
   readonly points: THREE.Points;
   private pos: Float32Array;
@@ -45,13 +49,14 @@ export class Particles {
     this.grow = new Float32Array(n);
     this.drag = new Float32Array(n);
     this.grav = new Float32Array(n);
-    this.look = new Float32Array(n * 2);
+    this.look = new Float32Array(n * 4);
     this.spin = new Float32Array(n);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('color', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('aSize', new THREE.BufferAttribute(this.sizeAttr, 1).setUsage(THREE.DynamicDrawUsage));
-    geo.setAttribute('aLook', new THREE.BufferAttribute(this.look, 2).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('aLook', new THREE.BufferAttribute(this.look, 4).setUsage(THREE.DynamicDrawUsage)); // picture, turn, age, seed
+    if (additive) geo.setAttribute('aVel', new THREE.BufferAttribute(this.vel, 3).setUsage(THREE.DynamicDrawUsage));
     const mat = new THREE.PointsMaterial({
       size: 1,
       map: spriteAtlas(),
@@ -66,23 +71,76 @@ export class Particles {
       mat.blendSrc = THREE.OneFactor;
       mat.blendDst = THREE.OneMinusSrcAlphaFactor;
     }
+    const smoke = !additive && !flame;
     mat.onBeforeCompile = (shader) => {
-      shader.uniforms.uBig = bigUniform;
-      shader.vertexShader = 'uniform float uBig;\nattribute float aSize;\nattribute vec2 aLook;\nvarying vec2 vLook;\n' + shader.vertexShader
-        .replace('gl_PointSize = size;', 'gl_PointSize = size * aSize;\n vLook = aLook;')
+      Object.assign(shader.uniforms, { uBig: bigUniform, uNow: clock, uNoise: { value: noiseTexture() }, uSunAt: sunAt, uPuffSun: puffSun, uPuffSky: puffSky, uSpellAt: spellAt, uSpellColor: spellColor });
+      shader.vertexShader = /* glsl */ `
+        uniform float uBig; attribute float aSize; attribute vec4 aLook; varying vec4 vLook; varying float vNear;
+        ${additive ? 'attribute vec3 aVel;' : ''}
+        ${smoke ? `uniform vec3 uSunAt; uniform vec4 uSpellAt[${SPELLS}]; uniform vec3 uSpellColor[${SPELLS}]; varying vec3 vSun; varying vec3 vGlow;` : ''}
+      ` + shader.vertexShader
+        .replace('gl_PointSize = size;', /* glsl */ `
+          float grown = size * aSize;
+          vLook = aLook;
+          ${additive ? /* glsl */ `if (aLook.x > 11.5 && aLook.x < 12.5) {
+            // a spark flies head first and draws out as it goes faster
+            vec2 way = (modelViewMatrix * vec4(aVel, 0.0)).xy;
+            vLook.y = atan(way.y, way.x);
+            grown *= 5.0 + min(length(way) * 1.1, 12.0);
+          } else` : ''}
+          // flames stand up straight however the head is tilted
+          vLook.y -= atan(viewMatrix[1].x, viewMatrix[1].y);
+          vNear = smoothstep(0.12, 0.75, - mvPosition.z);
+          ${smoke ? /* glsl */ `
+          vSun = normalize(mat3(viewMatrix) * uSunAt);
+          vGlow = vec3(0.0);
+          for (int i = 0; i < ${SPELLS}; i++) { float d = distance(position, uSpellAt[i].xyz) / max(uSpellAt[i].w, 0.01); vGlow += uSpellColor[i] * max(0.0, 1.0 - d) / (1.0 + d * d * 30.0); }
+          vGlow *= 0.05;` : ''}
+          gl_PointSize = grown;`)
         // cap the on-screen size so a puff right in your face doesn't eat the GPU
-        .replace('gl_PointSize *= ( scale / - mvPosition.z );', 'gl_PointSize = min( gl_PointSize * ( scale / ( - mvPosition.z * uBig ) ), 260.0 );');
-      // each particle picks one of four pictures from the atlas and turns it by its own angle
-      shader.fragmentShader = 'varying vec2 vLook;\n' + shader.fragmentShader
-        .replace('#include <map_particle_fragment>', `
+        .replace('gl_PointSize *= ( scale / - mvPosition.z );', `gl_PointSize = min( gl_PointSize * ( scale / ( - mvPosition.z * uBig ) ), ${flame ? '340.0' : '280.0'} );`);
+      // each particle turns its picture by its own angle
+      shader.fragmentShader = /* glsl */ `
+        varying vec4 vLook; varying float vNear; uniform sampler2D uNoise; uniform float uNow;
+        ${smoke ? 'uniform vec3 uPuffSun; uniform vec3 uPuffSky; varying vec3 vSun; varying vec3 vGlow;' : ''}
+        ${flame ? BURN : ''}
+      ` + shader.fragmentShader
+        .replace('#include <map_particle_fragment>', /* glsl */ `
           vec2 pc = gl_PointCoord - 0.5;
           float cs = cos(vLook.y), sn = sin(vLook.y);
-          pc = clamp(vec2(pc.x * cs - pc.y * sn, pc.x * sn + pc.y * cs) + 0.5, 0.01, 0.99);
-          vec2 cell = vec2(mod(vLook.x, 2.0), floor(vLook.x * 0.5));
-          diffuseColor *= texture2D(map, (pc + cell) * 0.5);`);
-      if (flame) shader.fragmentShader = shader.fragmentShader.replace('#include <premultiplied_alpha_fragment>', 'gl_FragColor = vec4(gl_FragColor.rgb * gl_FragColor.a, gl_FragColor.a * 0.7);');
+          pc = vec2(pc.x * cs - pc.y * sn, pc.x * sn + pc.y * cs);
+          ${flame ? /* glsl */ `
+          // the flame licks: its picture is pulled about by a draught that rises through it
+          vec2 draught = texture2D(uNoise, pc * vec2(0.42, 0.3) + vec2(vLook.w * 7.3, vLook.w * 3.1 + uNow * 0.62)).rg - 0.5;
+          pc += draught * vec2(0.3, 0.2) * (0.62 - pc.y);` : smoke ? /* glsl */ `
+          pc += (texture2D(uNoise, pc * 0.22 + vec2(vLook.w * 5.7 + uNow * 0.02, vLook.w * 9.1)).rg - 0.5) * 0.16;` : ''}
+          pc = clamp(pc + 0.5, 0.01, 0.99);
+          vec3 pic = texture2D(map, (pc + vec2(mod(vLook.x, 4.0), floor(vLook.x * 0.25))) * 0.25).rgb;
+          float age = vLook.z;
+          ${flame ? /* glsl */ `
+          float eaten = age * age * 0.62, puff = step(vLook.x, 7.5);
+          float body = smoothstep(eaten, eaten + 0.24, pic.r);
+          // hottest where it is thickest and lowest, and cooling all the time
+          float heat = clamp(mix(pic.r * 0.86 + (pc.y - 0.5) * 0.42 - 0.04, pic.r * 1.22 + 0.1, puff) - age * 0.9, 0.0, 1.0);
+          diffuseColor.rgb = burn(diffuseColor.rgb, heat);
+          // a big roll of fire chokes on its own soot
+          float soot = puff * (1.0 - smoothstep(0.0, 0.42, heat)) * smoothstep(0.25, 0.7, age);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.028, 0.022, 0.02), soot * 0.86);
+          diffuseColor.a *= body * vNear;
+          float cover = mix(0.72, 0.94, max(soot, puff * 0.6));` : smoke ? /* glsl */ `
+          float eaten = age * age * 0.5;
+          diffuseColor.a *= smoothstep(eaten, eaten + (vLook.x > 12.5 ? 0.2 : 0.4), pic.r) * vNear;
+          vec2 lean = pic.gb * 2.0 - 1.0;
+          lean = vec2(lean.x * cs - lean.y * sn, lean.x * sn + lean.y * cs);
+          vec3 out3 = vec3(lean, sqrt(max(0.0, 1.0 - dot(lean, lean))));
+          float lit = dot(out3, vSun) * 0.5 + 0.5;
+          diffuseColor.rgb *= uPuffSky * (0.72 + 0.28 * lean.y) + uPuffSun * lit * lit + vGlow;` : /* glsl */ `
+          diffuseColor.a *= pic.r * vNear;
+          // the head of a spark is hotter than its tail
+          if (vLook.x > 11.5) diffuseColor.rgb = mix(diffuseColor.rgb * 1.5, vec3(max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b))) * 1.4, smoothstep(0.5, 1.0, pic.r) * 0.6);`}`);
+      if (flame) shader.fragmentShader = shader.fragmentShader.replace('#include <premultiplied_alpha_fragment>', 'gl_FragColor = vec4(gl_FragColor.rgb * gl_FragColor.a, gl_FragColor.a * cover);');
     };
-    mat.customProgramCacheKey = () => 'particles' + (flame ? 'F' : 'P');
+    mat.customProgramCacheKey = () => 'particles' + (flame ? 'F' : additive ? 'A' : 'S');
     this.points = new THREE.Points(geo, mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = additive || flame ? 6 : 5;
@@ -102,9 +160,11 @@ export class Particles {
     this.size0[i] = o.size ?? 0.09;
     this.grow[i] = o.grow ?? 0;
     const shape = o.shape ?? (this.additive ? DOT : this.flame ? FLAME : CLOUD);
-    this.look[i * 2] = shape;
-    this.look[i * 2 + 1] = shape === DOT ? 0 : shape === FLAME ? (Math.random() - 0.5) * 0.9 : Math.random() * 6.283;
-    this.spin[i] = o.spin ?? (shape === DOT ? 0 : (Math.random() - 0.5) * (shape === FLAME ? 0.8 : 1.6));
+    this.look[i * 4] = pictureOf(shape);
+    this.look[i * 4 + 2] = 0;
+    this.look[i * 4 + 3] = Math.random();
+    this.look[i * 4 + 1] = shape === DOT || shape === STREAK ? 0 : shape === FLAME ? (Math.random() - 0.5) * 0.5 : shape === SPLASH ? (Math.random() - 0.5) * 0.7 : Math.random() * 6.283;
+    this.spin[i] = o.spin ?? (shape === DOT || shape === STREAK ? 0 : (Math.random() - 0.5) * (shape === FLAME ? 0.5 : shape === SPLASH ? 0.2 : 1.1));
   }
 
   /** When these are drawn, among everything else that is see-through. */
@@ -141,19 +201,17 @@ export class Particles {
       if (pos[j + 1] < 0.02 && this.grav[i] < 0) { pos[j + 1] = 0.02; vel[j + 1] *= -0.3; }
       const f = this.life[i] / this.maxLife[i]; // 1 → 0
       this.sizeAttr[i] = this.size0[i] * (1 + this.grow[i] * (1 - f));
-      this.look[i * 2 + 1] += this.spin[i] * dt;
+      this.look[i * 4 + 1] += this.spin[i] * dt;
+      this.look[i * 4 + 2] = 1 - f;
       if (this.flame) {
-        // young flame is pale and hot, then it deepens to orange and dies down to a dark red
-        const hot = Math.max(0, (f - 0.55) / 0.45), cool = Math.min(1, f / 0.4);
-        col[c] = base[c] + (1 - base[c]) * hot * 0.5;
-        col[c + 1] = (base[c + 1] + (1 - base[c + 1]) * hot * 0.65) * (0.25 + 0.75 * cool);
-        col[c + 2] = (base[c + 2] + (1 - base[c + 2]) * hot * 0.45) * cool * cool;
-        col[c + 3] = base[c + 3] * Math.min(1, (1 - f) * 10) * Math.min(1, f * 2.2);
+        // how it cools is worked out for every point of it (see BURN)
+        col[c] = base[c]; col[c + 1] = base[c + 1]; col[c + 2] = base[c + 2];
+        col[c + 3] = base[c + 3] * Math.min(1, (1 - f) * 12) * Math.min(1, f * 4);
       } else if (this.additive) {
         col[c] = base[c] * f; col[c + 1] = base[c + 1] * f; col[c + 2] = base[c + 2] * f; col[c + 3] = base[c + 3];
       } else {
         col[c] = base[c]; col[c + 1] = base[c + 1]; col[c + 2] = base[c + 2];
-        col[c + 3] = base[c + 3] * Math.min(1, (1 - f) * 8) * f; // quick fade in, slow fade out
+        col[c + 3] = base[c + 3] * Math.min(1, (1 - f) * 8) * Math.min(1, f * 1.5); // quick fade in, slow fade out
       }
     }
     const g = this.points.geometry;
@@ -161,83 +219,12 @@ export class Particles {
     g.attributes.color.needsUpdate = true;
     g.attributes.aSize.needsUpdate = true;
     g.attributes.aLook.needsUpdate = true;
+    if (this.additive) g.attributes.aVel.needsUpdate = true;
   }
 }
 
-let atlas: THREE.Texture | null = null;
-
-/** Four particle pictures in one texture: a soft dot, a lumpy cloud, a tongue of flame and a glint. */
-export function spriteAtlas(): THREE.Texture {
-  if (atlas) return atlas;
-  const S = 128;
-  const c = document.createElement('canvas');
-  c.width = c.height = S * 2;
-  const g = c.getContext('2d')!;
-  const cell = (cx: number, cy: number, draw: () => void, mask = true) => {
-    g.save();
-    g.translate(cx * S, cy * S);
-    g.beginPath(); g.rect(0, 0, S, S); g.clip();
-    draw();
-    if (mask) {
-      // nothing may touch the edge of its cell
-      g.globalCompositeOperation = 'destination-in';
-      const m = g.createRadialGradient(S / 2, S / 2, S * 0.2, S / 2, S / 2, S * 0.5);
-      m.addColorStop(0, 'rgba(0,0,0,1)'); m.addColorStop(0.75, 'rgba(0,0,0,0.85)'); m.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = m;
-      g.fillRect(0, 0, S, S);
-    }
-    g.restore();
-  };
-  const blob = (x: number, y: number, r: number, a: number) => {
-    const grad = g.createRadialGradient(x, y, 0, x, y, r);
-    grad.addColorStop(0, `rgba(255,255,255,${a})`); grad.addColorStop(0.5, `rgba(255,255,255,${a * 0.55})`); grad.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = grad;
-    g.fillRect(x - r, y - r, r * 2, r * 2);
-  };
-  // 0: soft dot
-  cell(0, 0, () => {
-    const grad = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
-    grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.35, 'rgba(255,255,255,0.6)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, S, S);
-  }, false);
-  // 1: cloud
-  cell(1, 0, () => {
-    blob(S / 2, S / 2, S * 0.36, 0.55);
-    for (let i = 0; i < 22; i++) {
-      const a = Math.random() * 6.28, d = Math.random() * S * 0.27;
-      blob(S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d, S * (0.1 + Math.random() * 0.14), 0.34);
-    }
-  });
-  // 2: a tongue of flame, wide at the foot and curling to a point
-  cell(0, 1, () => {
-    for (let i = 0; i < 26; i++) {
-      const t = i / 25;
-      const x = S / 2 + Math.sin(t * 4.2 + 0.6) * S * 0.09 * t, y = S * (0.76 - t * 0.56);
-      blob(x, y, S * (0.2 * (1 - t * 0.86) + 0.02), 0.5);
-    }
-    for (let i = 0; i < 7; i++) blob(S / 2 + (Math.random() - 0.5) * S * 0.3, S * (0.5 + Math.random() * 0.25), S * 0.08, 0.3);
-  });
-  // 3: a glint: a hot core with four thin rays
-  cell(1, 1, () => {
-    blob(S / 2, S / 2, S * 0.16, 1);
-    blob(S / 2, S / 2, S * 0.36, 0.3);
-    g.globalCompositeOperation = 'lighter';
-    for (const [w, h] of [[S * 0.84, S * 0.035], [S * 0.035, S * 0.84]]) {
-      const grad = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S * 0.42);
-      grad.addColorStop(0, 'rgba(255,255,255,0.95)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = grad;
-      g.fillRect(S / 2 - w / 2, S / 2 - h / 2, w, h);
-    }
-  });
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.generateMipmaps = false;
-  t.minFilter = THREE.LinearFilter;
-  t.flipY = false;
-  atlas = t;
-  return t;
-}
+const HSL = { h: 0, s: 0, l: 0 };
+const UP = new THREE.Vector3(0, 1, 0), DIRT = new THREE.Color('#6d5436'), DUST = new THREE.Color('#a8967c'), FOAM = new THREE.Color('#e6f2f8'), SEA = new THREE.Color('#8fc6de'), DROP = new THREE.Color('#a8dcf4');
 
 export function softDot(): THREE.Texture {
   const c = document.createElement('canvas');
@@ -269,11 +256,30 @@ export class Segments {
   private mid = new THREE.Vector3();
   private c = new THREE.Color();
   private static UP = new THREE.Vector3(0, 1, 0);
-  private static MAX = 700;
+  private static MAX = 1000;
 
   constructor(scene: THREE.Scene) {
-    const mat = new THREE.MeshBasicMaterial({ color: '#fff', blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
-    this.mesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 6, 1, true), mat, Segments.MAX);
+    // bright along its middle and gone at its edges, so a rod reads as light
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: /* glsl */ `
+        varying vec3 vN; varying vec3 vV; varying vec3 vC;
+        void main() {
+          vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
+          vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal); vV = cameraPosition - w.xyz; vC = instanceColor;
+          gl_Position = projectionMatrix * viewMatrix * w;
+        }`,
+      fragmentShader: /* glsl */ `
+        varying vec3 vN; varying vec3 vV; varying vec3 vC;
+        void main() {
+          float f = abs(dot(normalize(vN), normalize(vV)));
+          float core = pow(f, 6.0);
+          gl_FragColor = vec4(mix(vC * (0.25 * f + 0.85 * f * f), vec3(max(vC.r, max(vC.g, vC.b))) * 1.25, core * 0.45), 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+      blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false,
+    });
+    this.mesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 8, 1, true), mat, Segments.MAX);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.setColorAt(0, this.c.set('#fff'));
     this.mesh.count = 0;
@@ -288,6 +294,28 @@ export class Segments {
 
   timedLine(a: THREE.Vector3, b: THREE.Vector3, r: number, color: THREE.Color, life: number) {
     this.timed.push({ a: a.clone(), b: b.clone(), r, color, life, max: life });
+  }
+
+  /**
+   * Lightning from the sky: a line broken in half again and again, so it has
+   * big bends with small ones inside them, and branches that fork off downward.
+   */
+  lightning(from: THREE.Vector3, to: THREE.Vector3, color: THREE.Color, width: number, life: number, wild = 0.2, depth = 6) {
+    const pts = [from.clone(), to.clone()];
+    let off = from.distanceTo(to) * wild;
+    for (let k = 0; k < depth; k++) {
+      for (let i = pts.length - 1; i > 0; i--) pts.splice(i, 0, pts[i].clone().lerp(pts[i - 1], 0.4 + Math.random() * 0.2).add(new THREE.Vector3().randomDirection().multiplyScalar(off * Math.random())));
+      off *= 0.5;
+    }
+    const white = new THREE.Color('#f4f8ff');
+    for (let i = 1; i < pts.length; i++) {
+      this.timedLine(pts[i - 1], pts[i], width, white, life);
+      this.timedLine(pts[i - 1], pts[i], width * 3.6, color, life * 0.75);
+      if (depth > 3 && i > 3 && i < pts.length - 4 && Math.random() < 0.17) {
+        const len = from.distanceTo(to) * (0.08 + Math.random() * 0.16), d = pts[i].clone().sub(pts[i - 1]).normalize().add(new THREE.Vector3().randomDirection().multiplyScalar(0.8)).normalize();
+        this.lightning(pts[i], pts[i].clone().addScaledVector(d, len), color, width * 0.5, life * 0.7, 0.2, 2);
+      }
+    }
   }
 
   /** A jagged lightning bolt from a to b, with a few short forks. */
@@ -339,34 +367,30 @@ export class Segments {
   }
 }
 
-/** Expanding rings and fireball spheres that fade out. */
+/** Rings of force and balls of light that spread and fade out. */
 export class Bursts {
   private items: { mesh: THREE.Mesh; age: number; dur: number; from: number; to: number; opacity: number }[] = [];
-  private ringGeo = new THREE.RingGeometry(0.86, 1, 48);
   private sphereGeo = new THREE.IcosahedronGeometry(1, 3);
-  constructor(private scene: THREE.Scene) {}
+  private fronts: Fronts;
+  constructor(private scene: THREE.Scene) { this.fronts = new Fronts(scene); }
 
-  private add(geo: THREE.BufferGeometry, at: THREE.Vector3, color: THREE.Color, from: number, to: number, dur: number, opacity: number) {
+  /** A ring facing `facing`. Use from > to for an imploding ring. */
+  ring(at: THREE.Vector3, facing: THREE.Vector3, color: THREE.Color, to = 6, dur = 0.45, from = 0.1, opacity = 0.85) {
+    this.fronts.add(at, facing, color, from, to, dur, opacity);
+  }
+
+  sphere(at: THREE.Vector3, color: THREE.Color, from: number, to: number, dur: number, opacity = 0.9) {
     const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
-    const mesh = new THREE.Mesh(geo, mat);
+    const mesh = new THREE.Mesh(this.sphereGeo, mat);
     mesh.position.copy(at);
     mesh.scale.setScalar(from);
     mesh.renderOrder = 6;
     this.scene.add(mesh);
     this.items.push({ mesh, age: 0, dur, from, to, opacity });
-    return mesh;
-  }
-
-  /** A ring facing `facing`. Use from > to for an imploding ring. */
-  ring(at: THREE.Vector3, facing: THREE.Vector3, color: THREE.Color, to = 6, dur = 0.45, from = 0.1, opacity = 0.85) {
-    this.add(this.ringGeo, at, color, from, to, dur, opacity).lookAt(at.clone().add(facing));
-  }
-
-  sphere(at: THREE.Vector3, color: THREE.Color, from: number, to: number, dur: number, opacity = 0.9) {
-    this.add(this.sphereGeo, at, color, from, to, dur, opacity);
   }
 
   update(dt: number) {
+    this.fronts.update(dt);
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
       it.age += dt;
@@ -393,6 +417,8 @@ export class Fx {
   readonly flows: Flows;
   readonly segs: Segments;
   readonly bursts: Bursts;
+  /** The rolling ball of fire in a blast. */
+  readonly balls: Fireballs;
   readonly sfx = new Sfx();
   readonly chips: Chips;
   readonly domes: Domes;
@@ -415,12 +441,13 @@ export class Fx {
   private tmp = new THREE.Vector3();
 
   constructor(private scene: THREE.Scene, lights = 5) {
-    this.smoke = new Particles(scene, 700, false);
+    this.smoke = new Particles(scene, 850, false);
     this.glow = new Particles(scene, 3500, true);
     this.flame = new Particles(scene, 1400, false, true);
     this.flows = new Flows(scene);
     this.segs = new Segments(scene);
     this.bursts = new Bursts(scene);
+    this.balls = new Fireballs(scene);
     this.chips = new Chips(scene, 420, (x, z) => this.groundY(x, z));
     this.domes = new Domes(scene);
     for (let i = 0; i < lights; i++) {
@@ -429,10 +456,27 @@ export class Fx {
       this.lights.push({ l, want: 0, to: new THREE.Vector3(), color: new THREE.Color(), taken: false });
     }
 
+    // one hidden speck of every look, so that their shaders are ready before the first cast (see main.ts)
+    const speck = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
+    for (const mat of [...ENERGIES.map((k) => energyMaterial(k, '#fff')), ...FLOW_STYLES.map(flowMaterial)]) { const m = new THREE.Mesh(speck, mat); m.visible = false; scene.add(m); }
+
     const tex = scorchTexture();
     const geo = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
     for (let i = 0; i < 16; i++) {
-      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      const hot = { value: 0 }, tint = { value: new THREE.Color('#ff7a20') };
+      mat.onBeforeCompile = (sh) => {
+        Object.assign(sh.uniforms, { uHot: hot, uTint: tint, uNow: clock });
+        // the mark is soot, and the cracks in it glow until they cool
+        sh.fragmentShader = `uniform float uHot; uniform vec3 uTint; uniform float uNow; ${BURN}\n` + sh.fragmentShader.replace('#include <map_fragment>', /* glsl */ `
+          vec4 mark = texture2D(map, vMapUv);
+          float crack = mark.r * smoothstep(1.0 - uHot, 1.15 - uHot * 0.7, mark.g * 0.6 + 0.5) * min(1.0, uHot * 2.0);
+          diffuseColor.rgb = vec3(0.022, 0.017, 0.013) + burn(uTint, crack * (0.55 + 0.3 * uHot)) * crack * (0.9 + 0.1 * sin(uNow * 9.0 + mark.g * 20.0));
+          diffuseColor.a *= max(mark.b, crack * 0.9);`);
+      };
+      mat.customProgramCacheKey = () => 'scorch';
+      const m = new THREE.Mesh(geo, mat);
+      m.userData = { hot, tint };
       m.visible = false;
       m.renderOrder = 1;
       scene.add(m);
@@ -555,11 +599,13 @@ export class Fx {
     }
   }
 
-  scorch(at: THREE.Vector3, radius: number) {
+  scorch(at: THREE.Vector3, radius: number, hot?: THREE.Color) {
     const m = this.scorches[this.nextScorch];
     this.nextScorch = (this.nextScorch + 1) % this.scorches.length;
     m.position.set(at.x, this.groundY(at.x, at.z) + 0.02 + this.nextScorch * 0.0012, at.z);
     m.scale.setScalar(radius);
+    m.userData.hot.value = hot ? 1 : 0;
+    if (hot) m.userData.tint.value.copy(hot);
     m.rotation.y = Math.random() * 6.28;
     m.visible = true;
   }
@@ -573,47 +619,91 @@ export class Fx {
   }
 
   sparks(at: THREE.Vector3, color: THREE.Color, count: number, speed = 4) {
-    this.glow.burst(at, count, speed, color, 0.6, { gravity: -7, size: 0.05, drag: 0.8 });
+    this.glow.burst(at, count, speed, color, 0.6, { gravity: -7, size: 0.05, drag: 0.8, shape: STREAK });
   }
 
   dust(at: THREE.Vector3, amount: number) {
-    const grey = new THREE.Color().setHSL(0.09, 0.12, 0.55 + Math.random() * 0.15);
+    const grey = new THREE.Color().setHSL(0.09, 0.16, 0.5 + Math.random() * 0.15);
     const n = Math.max(1, Math.round(amount * 3));
     for (let i = 0; i < n; i++) {
       this.tmp.randomDirection().multiplyScalar(0.5 + amount * 0.6).setY(Math.random() * 0.6);
-      this.smoke.emit(at, this.tmp, grey, 1.1 + Math.random() * 0.8, { size: 0.3 + amount * 0.15, grow: 1.8, alpha: 0.28, drag: 2.2, gravity: 0.15 });
+      this.smoke.emit(at, this.tmp, grey, 1.1 + Math.random() * 0.8, { size: 0.42 + amount * 0.18, grow: 1.8, alpha: 0.4, drag: 2.2, gravity: 0.15 });
     }
   }
 
-  /** A full explosion: fireball, sparks, smoke, shock ring, light and a scorch mark. `s` scales everything. */
+  /** Earth thrown up and outward from where something struck: clods, sprays and a skirt of dust along the ground. */
+  gout(at: THREE.Vector3, s: number, dirt = DIRT) {
+    const y = this.groundY(at.x, at.z), k = Math.min(s, 3), p = new THREE.Vector3(), c = new THREE.Color();
+    // sprays: strings of clods that leave together and spread as they climb
+    for (let i = 0, n = Math.round(4 + 3 * k); i < n; i++) {
+      const a = Math.random() * 6.283, out = Math.random() * 1.9 * k, up = (3.4 + Math.random() * 4.4) * Math.sqrt(k);
+      p.set(at.x + Math.cos(a) * 0.25 * k, y + 0.15, at.z + Math.sin(a) * 0.25 * k);
+      for (let j = 0; j < 5; j++) {
+        const f = 1 - j * 0.15;
+        this.tmp.set(Math.cos(a) * out * f + (Math.random() - 0.5) * 0.4, up * f, Math.sin(a) * out * f + (Math.random() - 0.5) * 0.4);
+        this.smoke.emit(p, this.tmp, c.copy(dirt).offsetHSL(0, 0, (Math.random() - 0.5) * 0.08), 0.75 + Math.random() * 0.5, { size: (0.26 + j * 0.09) * k ** 0.7, grow: 1.5, alpha: 0.95, drag: 0.9, gravity: -9 });
+      }
+      if (i % 2) this.smoke.emit(p, this.tmp.set(Math.cos(a) * out * 0.5, up * 0.45, Math.sin(a) * out * 0.5), dirt, 0.5 + Math.random() * 0.3, { size: 1.3 * k ** 0.7, grow: 1.4, alpha: 0.75, drag: 1.1, gravity: -8, shape: SPLASH });
+    }
+    for (let i = 0, n = Math.round(5 + 5 * k); i < n; i++) {
+      const a = (i / n) * 6.283 + Math.random() * 0.4, v = (2.6 + Math.random() * 1.8) * Math.sqrt(k) * 1.3;
+      p.set(at.x + Math.cos(a) * 0.4 * k, y + 0.2, at.z + Math.sin(a) * 0.4 * k);
+      this.smoke.emit(p, this.tmp.set(Math.cos(a) * v, 0.35 + Math.random() * 0.5, Math.sin(a) * v), c.copy(DUST).offsetHSL(0, 0, (Math.random() - 0.5) * 0.08), 1.2 + Math.random() * 0.9, { size: 0.95 * k, grow: 1.9, alpha: 0.55, drag: 2.2, gravity: 0.12 });
+    }
+  }
+
+  /** Water struck or thrown: a crown that leaps and falls, torn foam round its foot, and drops. */
+  splash(at: THREE.Vector3, s: number) {
+    const k = Math.min(s, 3.5), q = Math.sqrt(k), p = new THREE.Vector3();
+    for (let i = 0, n = Math.round(4 + 3 * k); i < n; i++) {
+      const a = (i / n) * 6.283 + Math.random(), out = i ? (0.8 + Math.random() * 1.2) * q : 0;
+      p.set(at.x + Math.cos(a) * 0.28 * k, at.y + 0.3 * q, at.z + Math.sin(a) * 0.28 * k);
+      this.smoke.emit(p, this.tmp.set(Math.cos(a) * out, (2.4 + Math.random() * 2.6) * q, Math.sin(a) * out), i % 3 ? FOAM : SEA, 0.55 + Math.random() * 0.3, { size: (i ? 1.1 : 1.7) * k ** 0.8, grow: 0.9, alpha: 0.8, drag: 0.7, gravity: -9, shape: SPLASH });
+    }
+    for (let i = 0, n = Math.round(6 + 4 * k); i < n; i++) {
+      const a = (i / n) * 6.283 + Math.random() * 0.5, v = (2 + Math.random() * 1.6) * q;
+      this.smoke.emit(p.set(at.x + Math.cos(a) * 0.3 * k, at.y + 0.12, at.z + Math.sin(a) * 0.3 * k), this.tmp.set(Math.cos(a) * v, 0.5 + Math.random(), Math.sin(a) * v), FOAM, 0.6 + Math.random() * 0.5, { size: 0.45 * k ** 0.8, grow: 1.5, alpha: 0.6, drag: 2.2, gravity: -1.5 });
+    }
+    this.glow.burst(at, Math.min(70, Math.round(24 * k)), 6.5 * q, DROP, 0.8, { gravity: -10, size: 0.034, drag: 0.3, shape: STREAK });
+  }
+
+  /**
+   * A full explosion: a ball of fire that boils and blackens, sparks that arc
+   * away, earth thrown up if it is near the ground, smoke lit by the fire, and a
+   * mark that glows for a while. `s` scales everything.
+   */
   explosion(at: THREE.Vector3, s: number, hot: THREE.Color, withSmoke = true) {
     const white = hot.clone().lerp(new THREE.Color('#ffffff'), 0.6);
     const S = Math.pow(s, 0.7); // big blasts grow less than linearly so they don't swallow the view
-    // the flash is kept thin and brief so you can watch what the blast does
-    this.bursts.sphere(at, white, 0.25 * S, 0.9 * S, 0.1, 0.34);
-    this.bursts.sphere(at, hot, 0.3 * S, 1.5 * S, 0.26, 0.2);
-    this.bursts.ring(at, new THREE.Vector3(0, 1, 0), hot, 2.8 * S, 0.4);
-    // sparks that arc and bounce
-    this.glow.burst(at, Math.min(260, Math.round(110 * s)), 8 * Math.sqrt(s), hot, 1.0, { gravity: -8, size: 0.06, drag: 0.6 });
-    this.glow.burst(at, Math.min(60, Math.round(24 * s)), 4 * Math.sqrt(s), white, 0.4, { size: 0.07 });
-    // rolling fire
-    const n = Math.min(18, Math.round(9 * s));
+    const low = at.y - this.groundY(at.x, at.z) < 1.4 * S, p = new THREE.Vector3();
+    // a pale blast (lightning, frost, force) is a burst of light and not a ball of fire
+    const fiery = hot.getHSL(HSL).l < 0.74;
+    if (fiery) this.balls.add(at, hot, 1.55 * S, 0.5 + 0.24 * S, withSmoke ? 1 : 0.15);
+    if (fiery && s >= 0.7) this.balls.add(p.set((Math.random() - 0.5) * S, Math.random() * 0.5 * S, (Math.random() - 0.5) * S).add(at), hot, 0.95 * S, 0.4 + 0.18 * S, withSmoke ? 1 : 0.15);
+    this.bursts.ring(p.copy(at).setY(at.y + 0.1), UP, hot, 3.4 * S, 0.42, 0.3 * S, 0.7);
+    // sparks that arc and bounce, and embers that hang about after
+    this.glow.burst(at, Math.min(150, Math.round(70 * s)), 9 * Math.sqrt(s), hot, 1.0, { gravity: -9, size: 0.075, drag: 0.7, shape: STREAK });
+    this.glow.burst(at, Math.min(40, Math.round(16 * s)), 14 * Math.sqrt(s), white, 0.32, { size: 0.06, drag: 1.4, shape: STREAK });
+    this.glow.burst(at, Math.min(50, Math.round(18 * s)), 2.4 * Math.sqrt(s), hot, 2.6, { gravity: 0.5, size: 0.04, drag: 1.1 });
+    // tongues that break from it
+    const n = Math.min(16, Math.round(8 * s));
     for (let i = 0; i < n; i++) {
-      this.tmp.randomDirection().multiplyScalar(1.6 * s * Math.random()).setY(Math.abs(this.tmp.y) + 0.6);
-      this.flame.emit(at, this.tmp, hot, 0.4 + Math.random() * 0.4, { size: 0.6 * Math.min(s, 2.2), grow: 1.3, drag: 2.5, gravity: 1.5, alpha: 0.8, shape: CLOUD });
+      this.tmp.randomDirection().multiplyScalar(2.6 * S * (0.4 + Math.random() * 0.6)).setY(Math.abs(this.tmp.y) + 0.6);
+      this.flame.emit(p.copy(at).addScaledVector(this.tmp, 0.14), this.tmp, hot, 0.45 + Math.random() * 0.4, { size: 0.85 * Math.min(S, 2), grow: 1.1, drag: 2.5, gravity: 1.8, alpha: 0.95, shape: CLOUD });
     }
     if (withSmoke) {
-      const k = Math.min(26, Math.round(9 * s));
+      const k = Math.min(20, Math.round(7 * s));
       for (let i = 0; i < k; i++) {
-        this.tmp.randomDirection().multiplyScalar(1.2 * s * Math.random()).setY(0.8 + Math.random() * 1.5 * Math.sqrt(s));
-        const grey = new THREE.Color().setHSL(0.07, 0.1, 0.12 + Math.random() * 0.2);
-        this.smoke.emit(at, this.tmp, grey, 1.8 + Math.random() * 1.6, { size: 0.5 * Math.min(s, 2.5), grow: 2.2, alpha: 0.42, drag: 1.3, gravity: 0.5 });
+        this.tmp.randomDirection().multiplyScalar(1.3 * S * Math.random()).setY(0.9 + Math.random() * 1.7 * Math.sqrt(s));
+        const grey = new THREE.Color().setHSL(0.07, 0.12, 0.08 + Math.random() * 0.16);
+        this.smoke.emit(p.copy(at).addScaledVector(this.tmp, 0.2), this.tmp, grey, 1.9 + Math.random() * 1.7, { size: 1.25 * Math.min(S, 2.2), grow: 1.7, alpha: 0.85, drag: 1.2, gravity: 0.5 });
       }
     }
-    this.domes.add(at, hot, 0.3 * S, 2.4 * S, 0.3 + 0.05 * S, 0.55, 0.02);
-    if (s >= 0.8) this.chips.burst(at, Math.min(34, Math.round(10 * s)), 5 + 2.5 * Math.sqrt(s), new THREE.Color('#8a7f72'), 0.1 + 0.03 * Math.min(s, 4), 0.9);
+    if (low && s >= 0.35) this.gout(at, s);
+    this.domes.add(at, hot, 0.3 * S, 2.6 * S, 0.3 + 0.05 * S, 0.4, 0);
+    if (s >= 0.8) this.chips.burst(at, Math.min(34, Math.round(12 * s)), 5 + 2.5 * Math.sqrt(s), new THREE.Color('#7d7060'), 0.1 + 0.035 * Math.min(s, 4), 0.9);
     this.flash(at, hot, s);
-    if (at.y - this.groundY(at.x, at.z) < 1.2 && s < 4) this.scorch(at, 1.1 * s);
+    if (at.y - this.groundY(at.x, at.z) < 1.2 && s < 4) this.scorch(at, 1.25 * s, hot);
     this.sfx.at(at).boom(s);
   }
 
@@ -621,23 +711,27 @@ export class Fx {
    * The big one: a rising fireball, a mushroom of smoke, burning debris and
    * fires left behind. `r` is the size of the fireball in metres.
    */
-  cataclysm(at: THREE.Vector3, r: number, hot: THREE.Color) {
+  cataclysm(at: THREE.Vector3, r: number, tint: THREE.Color) {
+    const hot = tint.clone().lerp(new THREE.Color('#ff8a24'), 0.6); // a fire this size burns orange, whatever lit it
     const white = new THREE.Color('#fff4e0');
     const v = this.tmp;
     this.domes.add(at, white, r * 0.2, r * 1.1, 0.4, 0.5, 0.02);
-    this.domes.add(at, hot, r * 0.3, r * 2.6, 1.1, 0.6, 0.02);
+    this.balls.add(at.clone().setY(at.y + r * 0.35), hot, r * 1.05, 2.1, 1, r * 1.6);
+    for (let i = 0; i < 3; i++) { const a = i * 2.1 + Math.random(); this.balls.add(new THREE.Vector3(at.x + Math.cos(a) * r * 0.6, at.y + r * 0.2, at.z + Math.sin(a) * r * 0.6), hot, r * (0.55 + Math.random() * 0.2), 1.5 + Math.random() * 0.4, 1, r * 0.9); }
+    this.domes.add(at, hot, r * 0.3, r * 2.6, 1.1, 0.45, 0.01);
     this.domes.add(at, hot.clone().lerp(white, 0.5), r * 0.5, r * 4.5, 1.6, 0.35);
     this.bursts.ring(at.clone().setY(at.y + 0.3), new THREE.Vector3(0, 1, 0), hot, r * 3.2, 1.0);
     this.bursts.ring(at.clone().setY(at.y + 0.5), new THREE.Vector3(0, 1, 0), white, r * 5, 1.5);
     // the fireball: big rolling flames rising in a column
-    for (let i = 0; i < 48; i++) {
+    for (let i = 0; i < 34; i++) {
       v.randomDirection().multiplyScalar(r * (0.4 + Math.random() * 1.1)).setY(Math.abs(v.y) * 0.8 + 2 + Math.random() * r * 1.4);
       const c = new THREE.Color().setHSL(0.02 + Math.random() * 0.09, 1, 0.5 + Math.random() * 0.15);
       this.flame.emit(at, v, c, 0.9 + Math.random() * 1.1, { size: r * (0.4 + Math.random() * 0.3), grow: 1.4, drag: 1.3, gravity: 2.5, alpha: 0.85, shape: CLOUD });
     }
     // streaking embers thrown far and high
-    this.glow.burst(at, 300, r * 5, hot, 2.2, { gravity: -9, size: 0.14, drag: 0.25 });
-    this.glow.burst(at, 50, r * 2.5, white, 0.6, { size: 0.18 });
+    this.glow.burst(at, 220, r * 5, hot, 2.2, { gravity: -9, size: 0.13, drag: 0.25, shape: STREAK });
+    this.glow.burst(at, 120, r * 1.6, hot, 4.5, { gravity: 0.6, size: 0.08, drag: 0.7 });
+    this.gout(at, r * 0.6);
     // smoke: a ground ring rolling outward and a column that climbs
     for (let i = 0; i < 46; i++) {
       const a = Math.random() * Math.PI * 2;
@@ -655,12 +749,15 @@ export class Fx {
   }
 
   update(dt: number) {
+    clock.value = (clock.value + dt) % 1000;
     this.glow.update(dt);
     this.smoke.update(dt);
     this.flame.update(dt);
     this.flows.update(dt);
     this.segs.update(dt);
     this.bursts.update(dt);
+    this.balls.update(dt);
+    for (const m of this.scorches) if (m.visible && m.userData.hot.value > 0) m.userData.hot.value = Math.max(0, m.userData.hot.value - dt / 5);
     this.chips.update(dt);
     this.domes.update(dt);
     for (let i = this.fires.length - 1; i >= 0; i--) {
@@ -668,14 +765,14 @@ export class Fx {
       f.life -= dt;
       if (f.life <= 0) { this.fires.splice(i, 1); continue; }
       const k = Math.min(1, f.life / 1.5);
-      f.acc += dt * 26 * k;
+      f.acc += dt * 24 * k;
       while (f.acc >= 1) {
         f.acc -= 1;
-        this.tmp.set((Math.random() - 0.5) * f.size, 0.1, (Math.random() - 0.5) * f.size).add(f.pos);
-        const c = new THREE.Color().setHSL(0.04 + Math.random() * 0.06, 1, 0.5 + Math.random() * 0.08);
-        this.flame.emit(this.tmp, new THREE.Vector3((Math.random() - 0.5) * 0.5, 1.3 + Math.random() * 1.5, (Math.random() - 0.5) * 0.5), c, 0.55 + Math.random() * 0.5, { size: 0.85 * f.size * (0.6 + Math.random() * 0.6), grow: -0.5, drag: 0.6, alpha: 0.9 });
+        this.tmp.set((Math.random() - 0.5) * f.size, 0.5 * f.size, (Math.random() - 0.5) * f.size).add(f.pos);
+        const c = new THREE.Color().setHSL(0.045 + Math.random() * 0.03, 1, 0.5);
+        this.flame.emit(this.tmp, new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.7 + Math.random() * 1.1, (Math.random() - 0.5) * 0.4), c, 0.5 + Math.random() * 0.45, { size: 1.7 * f.size * (0.6 + Math.random() * 0.6), grow: -0.35, drag: 0.6, alpha: 0.9 });
         if (Math.random() < 0.3) this.glow.emit(this.tmp, new THREE.Vector3((Math.random() - 0.5) * 1.2, 2 + Math.random() * 2.5, (Math.random() - 0.5) * 1.2), c, 0.8 + Math.random() * 0.8, { size: 0.035, drag: 0.3, gravity: 0.6 });
-        if (Math.random() < 0.12) this.smoke.emit(this.tmp.setY(f.pos.y + f.size), new THREE.Vector3((Math.random() - 0.5) * 0.4, 1.6, (Math.random() - 0.5) * 0.4), new THREE.Color('#1c1814'), 2.4, { size: 0.6 * f.size, grow: 2, alpha: 0.3, drag: 0.4, gravity: 0.3 });
+        if (Math.random() < 0.16) this.smoke.emit(this.tmp.setY(f.pos.y + f.size), new THREE.Vector3((Math.random() - 0.5) * 0.4, 1.6, (Math.random() - 0.5) * 0.4), new THREE.Color('#2c2622'), 2.4, { size: 0.8 * f.size, grow: 2.2, alpha: 0.34, drag: 0.4, gravity: 0.3 });
       }
     }
     this.shine(dt);
@@ -684,29 +781,37 @@ export class Fx {
 
 const FIRELIGHT = new THREE.Color('#ff8a30');
 
+/** Red: cracks. Green: patches, so they don't all cool at once. Blue: how black the ground is. */
 function scorchTexture(): THREE.Texture {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = c.getContext('2d')!;
-  const grad = g.createRadialGradient(64, 64, 4, 64, 64, 64);
-  grad.addColorStop(0, 'rgba(15,10,6,0.85)');
-  grad.addColorStop(0.5, 'rgba(25,18,10,0.6)');
-  grad.addColorStop(1, 'rgba(30,22,12,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 128, 128);
-  // a few radial streaks so it doesn't look like a perfect disc
-  g.strokeStyle = 'rgba(10,8,5,0.35)';
-  for (let i = 0; i < 26; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const r = 30 + Math.random() * 32;
-    g.lineWidth = 1 + Math.random() * 3;
-    g.beginPath();
-    g.moveTo(64 + Math.cos(a) * 10, 64 + Math.sin(a) * 10);
-    g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r);
-    g.stroke();
+  const S = 192, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!, M = S / 2;
+  // cracks: jagged lines that run out from the middle and fork
+  g.strokeStyle = '#fff'; g.lineCap = 'round'; g.lineJoin = 'round';
+  const crack = (x: number, y: number, a: number, len: number, w: number) => {
+    g.beginPath(); g.moveTo(x, y);
+    for (let d = 0; d < len; d += 6) {
+      a += (Math.random() - 0.5) * 0.9;
+      x += Math.cos(a) * 6; y += Math.sin(a) * 6;
+      g.lineTo(x, y);
+      if (len > 24 && Math.random() < 0.2) { const px = x, py = y; g.lineWidth = w; g.stroke(); crack(px, py, a + (Math.random() < 0.5 ? 0.8 : -0.8), len * 0.4, w * 0.6); g.beginPath(); g.moveTo(px, py); }
+    }
+    g.lineWidth = w; g.stroke();
+  };
+  for (let i = 0; i < 11; i++) crack(M, M, (i / 11) * 6.283 + Math.random() * 0.4, M * (0.45 + Math.random() * 0.4), 2.6);
+  const lines = g.getImageData(0, 0, S, S).data, noise = noiseTexture().image as unknown as { data: Uint8Array };
+  const data = new Uint8Array(S * S * 4);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = (y * S + x) * 4, n = noise.data[((y % 128) * 128 + (x % 128)) * 4] / 255, m = noise.data[(((y * 2) % 128) * 128 + ((x * 2) % 128)) * 4 + 1] / 255;
+    const d = Math.hypot(x - M, y - M) / M + (n - 0.5) * 0.42 + (m - 0.5) * 0.16;
+    data[i] = lines[i + 3] * Math.max(0, Math.min(1, (0.95 - d) * 3));
+    data[i + 1] = n * 255;
+    data[i + 2] = 225 * THREE.MathUtils.smoothstep(0.92 - d, 0, 0.55) * (0.75 + 0.25 * m) * (Math.hypot(x - M, y - M) < M - 2 ? 1 : 0);
+    data[i + 3] = 255;
   }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
+  const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+  t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true;
+  t.needsUpdate = true;
   return t;
 }
 
@@ -727,6 +832,20 @@ function scarTexture(): THREE.Texture {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+/** A lump broken off something: a block with its corners knocked about, so no two faces are square. */
+function shard() {
+  const g = new THREE.BoxGeometry(1, 1, 1).toNonIndexed(), p = g.attributes.position as THREE.BufferAttribute;
+  const knock = new Map<string, number[]>();
+  for (let i = 0; i < p.count; i++) {
+    const key = [p.getX(i), p.getY(i), p.getZ(i)].map(Math.sign).join();
+    let k = knock.get(key);
+    if (!k) knock.set(key, (k = [0, 1, 2].map(() => 0.52 + Math.random() * 0.62)));
+    p.setXYZ(i, p.getX(i) * k[0], p.getY(i) * k[1], p.getZ(i) * k[2]);
+  }
+  g.computeVertexNormals();
+  return g;
 }
 
 /** Solid little chunks that fly, bounce and settle. They look like debris but cost no physics. */
@@ -755,7 +874,7 @@ export class Chips {
     this.spin = new Float32Array(n);
     this.size = new Float32Array(n * 3);
     this.life = new Float32Array(n);
-    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), airy(new THREE.MeshLambertMaterial({ color: '#ffffff' }), 'boxes'), n);
+    this.mesh = new THREE.InstancedMesh(shard(), airy(new THREE.MeshLambertMaterial({ color: '#ffffff' }), 'boxes'), n);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     (this.mesh.instanceMatrix.array as Float32Array).fill(0);
     this.mesh.setColorAt(0, this.c.set('#fff'));
@@ -825,14 +944,21 @@ export class Domes {
 
   add(at: THREE.Vector3, color: THREE.Color, from: number, to: number, dur: number, opacity = 0.8, fill = 0.06) {
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uColor: { value: color.clone() }, uOpacity: { value: opacity }, uFill: { value: fill } },
+      uniforms: { uColor: { value: color.clone() }, uOpacity: { value: opacity }, uFill: { value: fill }, uNoise: { value: noiseTexture() }, uNow: clock },
       vertexShader: /* glsl */ `
-        varying vec3 vN; varying vec3 vV;
-        void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+        varying vec3 vN; varying vec3 vV; varying vec3 vP;
+        void main() { vP = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
       fragmentShader: /* glsl */ `
-        uniform vec3 uColor; uniform float uOpacity; uniform float uFill;
-        varying vec3 vN; varying vec3 vV;
-        void main() { float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.5); gl_FragColor = vec4(uColor * (f * 1.6 + uFill) * uOpacity, 1.0); }`,
+        uniform vec3 uColor; uniform float uOpacity; uniform float uFill; uniform sampler2D uNoise; uniform float uNow;
+        varying vec3 vN; varying vec3 vV; varying vec3 vP;
+        void main() {
+          float f = 1.0 - abs(dot(normalize(vN), normalize(vV)));
+          // the skin of it ripples, so it reads as pressure and not as a glass ball
+          vec3 w = vP * vP;
+          float n = texture2D(uNoise, vP.xy * 0.5 + uNow * 0.11).b * w.z + texture2D(uNoise, vP.zy * 0.5 - uNow * 0.09).b * w.x + texture2D(uNoise, vP.xz * 0.5 + uNow * 0.1).b * w.y;
+          float rim = pow(f, 4.5) * 1.25 + pow(f, 1.6) * smoothstep(0.55, 0.95, n) * 0.55;
+          gl_FragColor = vec4(uColor * (rim + uFill) * uOpacity, 1.0);
+        }`,
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
     });
     const mesh = new THREE.Mesh(this.geo, mat);

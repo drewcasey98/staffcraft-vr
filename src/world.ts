@@ -322,7 +322,7 @@ export function painterly(
         outgoingLight *= mix(vec3(0.84, 0.93, 1.16), vec3(1.08, 1.01, 0.88), smoothstep(-0.3, 0.6, pSun));
         float pRim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0);
         outgoingLight += diffuseColor.rgb * vec3(0.8, 0.92, 1.0) * pRim * ${f(rim)} * uPaintLight;
-        outgoingLight += diffuseColor.rgb * vec3(1.0, 0.95, 0.5) * smoothstep(0.0, -0.8, pSun) * ${f(thin)} * uPaintLight;
+        outgoingLight += diffuseColor.rgb * vec3(1.0, 0.95, 0.5) * (1.0 - smoothstep(-0.8, 0.0, pSun)) * ${f(thin)} * uPaintLight;
         #include <opaque_fragment>`);
     extra?.(shader);
   };
@@ -928,7 +928,7 @@ export class World {
     this.hemi.intensity = 1.1 * this.num('fillK') * (0.4 + 0.6 * dim) * (1 + this.flash * 0.8);
     const bright = Math.min(1, 0.55 * this.num('sunK') / 3.3 + 0.45 * this.num('fillK') / 1.2);
     this.beamK = Math.min(1, this.sun.intensity / 3) * (1 - 0.7 * this.num('moon'));
-    setAir(this.sun.color, this.sun.intensity, this.hemi.groundColor, this.col('glow'), this.sunDir, this.plain ? 0 : 1);
+    setAir(this.sun.color, this.sun.intensity, this.hemi.groundColor, this.col('glow'), this.sunDir, this.plain ? 0 : 1, this.hemi.color, this.hemi.intensity);
     this.daylight = (0.35 + 0.65 * Math.min(1.2, dim)) * bright;
     paintLight.value = this.daylight;
     this.skyColor.copy(this.col('mid')).lerp(this.tmpC.set('#ffffff'), 0.3 * bright).lerp(this.moodColor, this.mood * 0.8);

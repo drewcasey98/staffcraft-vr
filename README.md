@@ -244,6 +244,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 - A physics time budget keeps the frame rate up on the headset: when too much is moving at once, the oldest rubble crumbles to dust.
 - In mixed reality the room's blocks are drawn as holes in the picture, so the camera view shows through them. A broken block leaves an unseen ghost where it stood, and wherever a ghost is in front of the real room (marked in the stencil buffer) the room is painted over with a drawn version. That is what makes a real table look cut in half. This mode has its own page address (`?room`) so that the ordinary VR page keeps its simpler renderer settings.
 - The element effects are ribbons: tubes built on the CPU along a moving path and shaded with scrolling noise (`flow.ts`). A stream is a line of parcels thrown from the hand, so a jet bends when you sweep it; pillars, cyclones, shields and crests are ribbons following a formula. Fire uses a third particle system that covers what is behind it, so thick flame keeps its colour instead of burning out to white.
+- A particle's picture (`sprites.ts`) holds no colour. It says how thick the stuff is at each point and which way its surface leans, and the shader burns it away from the thinnest parts, lights it by the sun and nearby spells, and colours it by how hot it still is (`burn`). Fire of any colour cools the same way. The ball of fire in a blast (`fireball.ts`) is a real shape that boils, blackens and wears through; beams, plasma, blades and the marks on the ground are cheap shapes with a noise shader (`energy.ts`). Every look has one hidden speck in the scene from the start, so its shader is ready before the first cast.
 - No model or texture files: everything is generated in code, and sound is synthesized with Web Audio.
 
 | File | What it does |
@@ -292,7 +293,10 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/pics/` | Pictures for the menu, all taken in the game |
 | `src/ui.ts` | Banners, the damage vignette, and opening the menu |
 | `src/hud.ts` | The power card that flashes up in the middle of the view, and the health bar |
-| `src/effects.ts` | Particles (dots, smoke, flame, glints), beams and lightning, explosions, domes, debris, firelight |
+| `src/effects.ts` | Particles, beams and lightning, explosions, splashes, flung earth, domes, debris, scorch marks, firelight |
+| `src/sprites.ts` | The pictures particles are made of, and how burning things are coloured |
+| `src/fireball.ts` | Balls of fire, and the rings that run out from a blast |
+| `src/energy.ts` | Surfaces made of light: plasma, beams, blades, the singularity's disc, the meteor's crust, marks on the ground |
 | `src/sound.ts` | Sound effects: each is recorded once and replayed, and placed around you with sums rather than audio nodes |
 | `src/gather.ts` | Drawing material out of the surroundings: blocks from the ground, water from the lake, the wind around you |
 | `src/music.ts` | The score: a small synthesized orchestra, a sequencer, nine pieces in layers that follow the fight |

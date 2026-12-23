@@ -4,7 +4,7 @@ import type { Aim } from './spells';
 import type { Piece } from './pieces';
 import { TILE } from './atlas';
 import { Wedge } from './slice';
-import { CLOUD, FLAME, GLINT } from './effects';
+import { CLOUD, FLAME, GLINT, SPLASH, STREAK } from './effects';
 import { Gather } from './gather';
 import { Ride } from './ride';
 import { flowMaterial, orbGeometry, type FlowStyle, type Ribbon, type Stream, type StreamOpts } from './flow';
@@ -193,7 +193,7 @@ export class Bending {
     this.bubbleMat = flowMaterial('water').clone();
     this.bubbleMat.uniforms.uTime = flowMaterial('water').uniforms.uTime;
     this.bubbleMat.uniforms.uNoise = flowMaterial('water').uniforms.uNoise;
-    this.bubbleMat.uniforms.uSun = flowMaterial('water').uniforms.uSun;
+    for (const k of ['uSun', 'uLight', 'uGlint']) this.bubbleMat.uniforms[k] = flowMaterial('water').uniforms[k];
     this.bubbleMat.side = THREE.DoubleSide;
   }
 
@@ -282,11 +282,12 @@ export class Bending {
   private puff(el: Element, p: THREE.Vector3, v: THREE.Vector3, s = 1) {
     const fx = this.fx, c = this.c, r = Math.random();
     if (el === 'fire') {
-      fx.flame.emit(p, v, c.setHSL(0.045 + r * 0.05, 1, 0.5), 0.3 + r * 0.3, { size: 0.26 * s, grow: 1.3, gravity: 1.8, drag: 1.4, alpha: 0.85, shape: r < 0.6 ? FLAME : CLOUD });
-      if (r < 0.3) fx.glow.emit(p, this.w.randomDirection().multiplyScalar(1.5).addScaledVector(v, 0.8), c.setHSL(0.07, 1, 0.6), 0.6 + r * 2, { size: 0.035 * Math.sqrt(s), gravity: 1, drag: 0.6 });
+      fx.flame.emit(p, v, c.setHSL(0.042 + r * 0.03, 1, 0.5), 0.34 + r * 0.32, { size: (r < 0.55 ? 0.42 : 0.6) * s, grow: 1.6, gravity: 2.2, drag: 1.4, alpha: 0.95, shape: r < 0.55 ? CLOUD : FLAME });
+      if (r < 0.3) fx.glow.emit(p, this.w.randomDirection().multiplyScalar(1.5).addScaledVector(v, 0.8), c.setHSL(0.07, 1, 0.6), 0.5 + r * 2, { size: 0.03 * Math.sqrt(s), gravity: 1, drag: 0.6, shape: r < 0.15 ? STREAK : 0 });
     } else if (el === 'water') {
-      fx.glow.emit(p, v, c.setHSL(0.55 + r * 0.04, 0.85, 0.6 + r * 0.25), 0.5 + r * 0.3, { size: 0.075 * s, gravity: -8, drag: 0.4, alpha: 0.8, shape: r < 0.25 ? GLINT : 0 });
-      if (r < 0.22) fx.smoke.emit(p, this.w.copy(v).multiplyScalar(0.35), c.set('#eef8ff'), 0.6 + r, { size: 0.4 * s, grow: 1.6, alpha: 0.14, drag: 1.5 });
+      // drops that catch the light, and torn white water
+      if (r < 0.7) fx.glow.emit(p, v, c.setHSL(0.55, 0.5, 0.62 + r * 0.25), 0.45 + r * 0.4, { size: 0.034 * s, gravity: -9, drag: 0.4, alpha: 0.85, shape: STREAK });
+      if (r > 0.45) fx.smoke.emit(p, this.w.copy(v).multiplyScalar(0.6), c.setHSL(0.54, 0.4, 0.9), 0.4 + r * 0.3, { size: 0.55 * s, grow: 1.3, alpha: 0.55, gravity: -5, drag: 1, shape: r > 0.72 ? SPLASH : CLOUD });
     } else if (el === 'earth') fx.smoke.emit(p, v, c.setHSL(0.09, 0.32, 0.4 + r * 0.16), 0.6 + r * 0.4, { size: 0.3 * s, grow: 1.4, gravity: -2, drag: 1.2, alpha: 0.5 });
     else fx.smoke.emit(p, v, c.set('#f4fbff'), 0.35 + r * 0.25, { size: 0.3 * s, grow: 2, drag: 1.5, alpha: 0.16 });
   }
@@ -622,9 +623,9 @@ export class Bending {
       if (Math.random() < 0.6) fx.fire(at, 0.7 * scale, 3.5);
     } else if (el === 'water') {
       // a crown of water thrown up, a ring racing out along the ground, and mist
-      this.arcs('water', at, Math.round(5 + big * 3), 3.4 * big, 5.5 * big, 13, 0.1 * big, 0.75);
+      fx.splash(at, 1.1 * big);
+      this.arcs('water', at, Math.round(4 + big * 2), 3.4 * big, 5.5 * big, 13, 0.1 * big, 0.75);
       this.hoop('water', at.clone().setY(at.y + 0.15), n.radius * 0.6 * scale, 0.45, 0.09 * big);
-      fx.glow.burst(at, Math.round(40 * scale), 7, c, 0.7, { gravity: -9, size: 0.08, drag: 0.3, shape: GLINT });
       for (let i = 0; i < 5; i++) fx.smoke.emit(at, this.v.randomDirection().multiplyScalar(2).setY(1 + Math.random() * 2), this.c.set('#eef8ff'), 0.9 + Math.random() * 0.6, { size: 0.8 * big, grow: 1.8, alpha: 0.2, drag: 1.4 });
       fx.sfx.whoosh();
       fx.sfx.thud(1.4);
@@ -716,8 +717,8 @@ export class Bending {
   private jetOpts(id: string, el: Element, n: P): StreamOpts {
     const R = n.range;
     switch (id) {
-      case 'jet': return { style: 'fire', speed: R * 2, life: 0.5, radius: 0.075, grow: 14, strands: 3, spread: 0.55, twist: 0.9, spin: 7, gravity: -4, drag: 0.5, wobble: 2, points: 22, fade: 0.75 };
-      case 'torrent': return { style: 'water', speed: R * 1.5, life: 0.66, radius: 0.15, grow: 2.3, strands: 3, spread: 0.34, twist: 1.5, spin: 9, gravity: 7, wobble: 0.5, points: 24, fade: 0.5 };
+      case 'jet': return { style: 'fire', speed: R * 2, life: 0.5, radius: 0.085, grow: 15, strands: 4, spread: 0.46, twist: 0.9, spin: 7, gravity: -4, drag: 0.5, wobble: 2, points: 22, fade: 0.75 };
+      case 'torrent': return { style: 'water', speed: R * 1.5, life: 0.66, radius: 0.17, grow: 3.4, strands: 4, spread: 0.36, twist: 1.5, spin: 9, gravity: 7, wobble: 0.5, points: 24, fade: 0.5 };
       case 'frost': return { style: 'frost', speed: R * 1.6, life: 0.62, radius: 0.12, grow: 9, strands: 3, spread: 0.6, twist: 0.8, spin: 4, drag: 0.4, wobble: 1.2, points: 18, fade: 0.8 };
       case 'sand': return { style: 'sand', speed: R * 1.7, life: 0.58, radius: 0.12, grow: 8, strands: 3, spread: 0.55, twist: 1.1, spin: 8, gravity: 3, wobble: 2, points: 18, fade: 0.8 };
       default: return { style: STYLE[el], speed: R * 2, life: 0.5, radius: 0.22, grow: 8, strands: 4, spread: 1.3, twist: 0.6, spin: 10, wobble: 1.5, points: 20, fade: 0.6 };
@@ -747,7 +748,7 @@ export class Bending {
     const speed = n.range * 1.8;
     for (let i = 0; i < 3; i++) {
       this.v.randomDirection().multiplyScalar(spread * speed * Math.random()).addScaledVector(aim.dir, speed * (0.6 + Math.random() * 0.5));
-      this.puff(el, start, this.v, 0.9 + Math.random() * 1.3);
+      this.puff(el, start, this.v, 1 + Math.random() * 1.5);
     }
     if (hit) {
       const back = this.w.copy(aim.dir).multiplyScalar(-2);
@@ -773,7 +774,7 @@ export class Bending {
       if (Math.random() < 0.3) this.fellTrees(end, 1.3);
     } else if (el === 'water' && hit && Math.random() < 0.6) {
       if (id === 'frost') this.arcs('frost', end, 2, 2, 2, 5, 0.1, 0.5);
-      else this.arcs('water', end, 3, 3, 3.5, 12, 0.07, 0.55, this.w.copy(aim.dir).multiplyScalar(-1.5));
+      else { this.arcs('water', end, 2, 3, 3.5, 12, 0.07, 0.55, this.w.copy(aim.dir).multiplyScalar(-1.5)); this.fx.splash(end, 0.7); }
     } else if (el === 'air' && Math.random() < 0.3) this.fellTrees(end, 1.6);
     if (onGround && Math.random() < 0.5) this.fx.dust(end, 1);
     const nature = this.stage.nature;
@@ -920,6 +921,7 @@ export class Bending {
             stage.terrain.burn(p, 1.9, 0.9);
           } else if (el === 'water' && !n.spike) {
             this.arcs('water', at, 3, 3, 7, 12, 0.16, 0.9, this.w.copy(dir).multiplyScalar(7));
+            if (i % 2) fx.splash(at, 2.6);
             for (let k = 0; k < 8; k++) {
               this.v.set((Math.random() - 0.5) * 5, 4 + Math.random() * 9, (Math.random() - 0.5) * 5).addScaledVector(dir, 9);
               this.puff('water', p, this.v, 2.2);
@@ -1257,6 +1259,7 @@ export class Bending {
           z.crown -= dt;
           if (z.crown <= 0 && up > 0.9) {
             z.crown = 0.16;
+            this.fx.splash(this.v.set(z.pos.x + (Math.random() - 0.5) * R * 0.5, this.stage.ground(z.pos.x, z.pos.z), z.pos.z + (Math.random() - 0.5) * R * 0.5), 1.3);
             this.arcs('water', z.pos.clone().setY(z.pos.y + H), 3, R * 0.9, 2.5, 11, 0.13, 0.9);
           }
         } else {

@@ -17,9 +17,9 @@ export const LAVA = /* glsl */ `
     float a = texture2D(noise, p * 0.055 + flow * t * 0.05).g, b = texture2D(noise, p * 0.13 + flow * t * 0.08 + 0.3).g, c = texture2D(noise, p * 0.31 + flow * t * 0.11 + 0.7).g;
     float n = a * 0.5 + b * 0.32 + c * 0.18;
     float skin = smoothstep(0.47, 0.6, n);
-    vec3 hot = mix(vec3(0.95, 0.13, 0.008), vec3(1.0, 0.4, 0.035), smoothstep(0.5, 0.33, n)) * 1.35;
+    vec3 hot = mix(vec3(0.95, 0.13, 0.008), vec3(1.0, 0.4, 0.035), (1.0 - smoothstep(0.33, 0.5, n))) * 1.35;
     vec3 col = mix(hot, vec3(0.13, 0.035, 0.03) * (0.6 + c), skin * 0.93);
-    return col + vec3(0.9, 0.2, 0.02) * smoothstep(0.03, 0.0, abs(n - 0.535)) * 0.8;
+    return col + vec3(0.9, 0.2, 0.02) * (1.0 - smoothstep(0.0, 0.03, abs(n - 0.535))) * 0.8;
   }`;
 
 function noise(seed: number) {
@@ -174,7 +174,7 @@ export class Scenery {
         void main() {
           float s = texture2D(uDetail, vec2(vUv.x * 2.0 + vUv.y * 0.7 + vK, vP.y * 0.018 - uTime * 0.22)).g, f = texture2D(uDetail, vec2(vUv.x * 5.0 - vUv.y + vK, vP.y * 0.03 - uTime * 0.4)).r;
           float k = smoothstep(0.52, 0.75, s) * 0.5 + smoothstep(0.66, 0.9, f) * 0.35;
-          k *= smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.72, vUv.y) * smoothstep(1.0, 4.0, distance(vP, cameraPosition));
+          k *= smoothstep(0.0, 0.25, vUv.y) * (1.0 - smoothstep(0.72, 1.0, vUv.y)) * smoothstep(1.0, 4.0, distance(vP, cameraPosition));
           gl_FragColor = vec4(vec3(0.86, 0.95, 1.0) * uLight, k * 0.62);
         }`,
     }), 5);
@@ -198,8 +198,8 @@ export class Scenery {
         void main() {
           float t = sqrt(vUv.y), x = fract(vUv.x);
           float a = texture2D(uDetail, vec2(vUv.x * 0.5, t * 0.5 - uTime * 0.35)).g, b = texture2D(uDetail, vec2(vUv.x * 1.3 + 0.4, t * 1.1 - uTime * 0.6)).r;
-          float k = smoothstep(0.35, 0.65, a * 0.6 + b * 0.4), side = smoothstep(0.0, 0.2, x) * smoothstep(1.0, 0.8, x);
-          gl_FragColor = vec4(mix(vec3(0.42, 0.72, 0.9), vec3(1.0), k) * uLight, side * (0.45 + 0.5 * k) * smoothstep(1.0, 0.35, vUv.y));
+          float k = smoothstep(0.35, 0.65, a * 0.6 + b * 0.4), side = smoothstep(0.0, 0.2, x) * (1.0 - smoothstep(0.8, 1.0, x));
+          gl_FragColor = vec4(mix(vec3(0.42, 0.72, 0.9), vec3(1.0), k) * uLight, side * (0.45 + 0.5 * k) * (1.0 - smoothstep(0.35, 1.0, vUv.y)));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,

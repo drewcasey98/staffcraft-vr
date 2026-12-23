@@ -764,7 +764,7 @@ export function pieceMaterial(atlas: THREE.DataArrayTexture, solid = false): THR
       // look past the surface to where the line of sight meets the carving
       vec2 perM = vGlow.y > 0.5 ? 0.5 / vFace.zw : vec2(${(1 / TILE_M).toFixed(4)});
       vec2 slant = vec2(dot(eyeD, vAlong), dot(eyeD, vUp)) / max(dot(eyeD, faceN), 0.35);
-      float close = smoothstep(9.0, 4.0, length(vViewPosition)) * ${DEEP.toFixed(3)};
+      float close = (1.0 - smoothstep(4.0, 9.0, length(vViewPosition))) * ${DEEP.toFixed(3)};
       vec3 tuv = vTileUv;
       if (uFine > 0.5) tuv.xy -= slant * perM * close * (1.0 - textureLod(uRelief, tuv, 0.0).b);
       if (vGlow.y > 0.5) tuv.xy = clamp(tuv.xy, 0.003, 0.997);

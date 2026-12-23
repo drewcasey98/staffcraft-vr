@@ -288,7 +288,7 @@ export class Beams {
           vUv = vec2(position.x, position.y); vSeed = aBeam.z; vP = p;
           // brightest looking up toward the sun, and never a wall of light in front of the eyes
           float f = dot(to / d, uSun) * 0.5 + 0.5;
-          vK = aBeam.y * (0.25 + 1.1 * f * f) * smoothstep(1.5, 6.0, d) * smoothstep(58.0, 34.0, d);
+          vK = aBeam.y * (0.25 + 1.1 * f * f) * smoothstep(1.5, 6.0, d) * (1.0 - smoothstep(34.0, 58.0, d));
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
       fragmentShader: /* glsl */ `
@@ -298,7 +298,7 @@ export class Beams {
           float across = 1.0 - vUv.x * vUv.x;
           float streak = 0.72 + 0.28 * sin(vUv.x * 7.0 + vSeed * 40.0 + sin(uTime * 0.23 + vSeed * 9.0) * 1.4);
           float dust = 0.85 + 0.15 * sin(vP.y * 1.7 - uTime * 0.5 + vSeed * 20.0) * sin(vP.x * 1.3 + vP.z * 1.1 + uTime * 0.31);
-          float ends = smoothstep(0.0, 0.16, vUv.y) * smoothstep(1.0, 0.3, vUv.y);
+          float ends = smoothstep(0.0, 0.16, vUv.y) * (1.0 - smoothstep(0.3, 1.0, vUv.y));
           gl_FragColor = vec4(uColor * across * across * streak * dust * ends * vK, 1.0);
         }`,
     });
@@ -345,7 +345,16 @@ export class Beams {
 }
 
 /** Called every frame with the sun as it stands. */
-export function setAir(sun: THREE.Color, strength: number, ground: THREE.Color, glow: THREE.Color, dir: THREE.Vector3, deep: number) {
+/** What lights smoke, dust and spray: the sun on one side of a puff, the open sky all round it. */
+export const puffSun = { value: new THREE.Color(1, 1, 1) }, puffSky = { value: new THREE.Color(1, 1, 1) }, sunAt = uHazeDir;
+/** The same as one colour, for streams and ribbons. Never quite dark, so that a power can be seen at night. */
+export const flowLight = { value: new THREE.Color(1, 1, 1) };
+
+export function setAir(sun: THREE.Color, strength: number, ground: THREE.Color, glow: THREE.Color, dir: THREE.Vector3, deep: number, sky: THREE.Color, skyK: number) {
+  puffSun.value.copy(sun).multiplyScalar(0.36 * strength);
+  puffSky.value.copy(sky).lerp(ground, 0.3).multiplyScalar(0.5 * skyK);
+  const f = flowLight.value;
+  f.setRGB(0.3 + sun.r * 0.17 * strength + sky.r * 0.2 * skyK, 0.32 + sun.g * 0.17 * strength + sky.g * 0.2 * skyK, 0.38 + sun.b * 0.17 * strength + sky.b * 0.2 * skyK);
   uBounce.value.copy(sun).multiply(ground).multiplyScalar(0.1 * strength);
   uHaze.value.copy(glow).multiplyScalar(0.27 * Math.min(1, strength / 3));
   uHazeDir.value.copy(dir);

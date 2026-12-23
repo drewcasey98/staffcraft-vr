@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Physics } from './pieces';
 import type { Segments } from './effects';
+import { energyMaterial, zoneGeometry } from './energy';
 import type { Aim } from './spells';
 
 /**
@@ -12,7 +13,7 @@ export class AimGuide {
   private reticle = new THREE.Group();
   private ring: THREE.Mesh;
   private dot: THREE.Mesh;
-  private ground: THREE.Mesh;
+  private ground: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private mat: THREE.MeshBasicMaterial;
   private color = new THREE.Color();
   private time = 0;
@@ -36,8 +37,7 @@ export class AimGuide {
 
     // a wide ring on the ground, shown for spells that land in an area
     this.ground = new THREE.Mesh(
-      new THREE.RingGeometry(0.93, 1, 48).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, opacity: 0.7, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }),
+      zoneGeometry(), energyMaterial('zone', '#fff', 0.8),
     );
     this.ground.visible = false;
     scene.add(this.ground);
@@ -76,7 +76,7 @@ export class AimGuide {
     if (this.ground.visible) {
       this.ground.position.set(point.x, point.y + 0.12, point.z);
       this.ground.scale.setScalar(area);
-      (this.ground.material as THREE.MeshBasicMaterial).color.copy(color);
+      this.ground.material.uniforms.uColor.value.copy(color);
     }
   }
 }

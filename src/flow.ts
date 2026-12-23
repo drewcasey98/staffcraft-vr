@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { flowLight, puffSun } from './light';
+import { BURN } from './sprites';
 
 /**
  * Flowing bodies of fire, water, wind and sand.
@@ -10,6 +12,7 @@ import * as THREE from 'three';
  */
 export type FlowStyle = 'fire' | 'water' | 'air' | 'sand' | 'frost' | 'steam' | 'ember';
 const STYLE_INDEX: Record<FlowStyle, number> = { fire: 0, water: 1, air: 2, sand: 3, frost: 4, steam: 5, ember: 6 };
+export const FLOW_STYLES = Object.keys(STYLE_INDEX) as FlowStyle[];
 
 let noiseTex: THREE.DataTexture | null = null;
 
@@ -76,7 +79,8 @@ const VERT = /* glsl */ `
   }`;
 
 const FRAG = /* glsl */ `
-  uniform float uTime; uniform sampler2D uNoise; uniform vec3 uSun;
+  uniform float uTime; uniform sampler2D uNoise; uniform vec3 uSun; uniform vec3 uLight; uniform vec3 uGlint;
+  ${BURN}
   varying vec2 vUv; varying vec4 vData; varying vec3 vN; varying vec3 vV;
   void main() {
     vec3 N = normalize(vN), V = normalize(vV);
@@ -84,37 +88,47 @@ const FRAG = /* glsl */ `
     float alpha = vData.x, seed = vData.y, len = vData.z, age = vData.w;
     vec3 col; float a; float cover;
   #if STYLE == 0
-    // fire: ragged tongues that burn from white through orange to a deep red as they thin
+    // fire: ragged tongues with a hot core, that tear apart and go red, then sooty, as they thin
     vec2 q = vec2(len * 0.3 - uTime * 1.5 + seed, vUv.y * 2.0 + seed * 1.7);
-    float n = texture2D(uNoise, q).r;
-    float n2 = texture2D(uNoise, q * vec2(2.0, 1.0) + vec2(-uTime * 0.8, 0.37)).g;
-    float body = f * 0.5 + n * 0.9 + n2 * 0.4 - 0.42 - age * 0.55;
-    a = smoothstep(0.0, 0.3, body) * alpha;
-    float heat = clamp(body * 1.1 + (1.0 - age) * 0.25, 0.0, 1.2);
-    col = mix(vec3(0.62, 0.05, 0.0), vec3(1.0, 0.3, 0.02), smoothstep(0.0, 0.4, heat));
-    col = mix(col, vec3(1.0, 0.7, 0.22), smoothstep(0.4, 0.8, heat));
-    col = mix(col, vec3(1.0, 0.93, 0.72), smoothstep(0.85, 1.15, heat));
-    col *= 1.05; cover = 0.72;
+    vec2 pull = texture2D(uNoise, q * 0.5 + vec2(-uTime * 0.35, 0.0)).rg - 0.5;
+    float n = texture2D(uNoise, q + pull * 0.35).r;
+    float n2 = texture2D(uNoise, q * vec2(2.3, 2.0) + pull * 0.6 + vec2(-uTime * 1.1, 0.37)).g;
+    float body = f * 0.62 + n * 0.95 + n2 * 0.5 - 0.56 - age * 0.62;
+    a = smoothstep(0.0, 0.26, body) * alpha;
+    // folds show darker, so there is depth inside the fire and not one flat glare
+    float heat = clamp(f * 0.42 + (n - 0.5) * 1.15 + (n2 - 0.5) * 0.85 + 0.42 - age * 0.55, 0.0, 1.0);
+    col = burn(vec3(1.0, 0.31, 0.035), heat);
+    float soot = smoothstep(0.55, 1.0, age) * (1.0 - smoothstep(0.05, 0.35, heat));
+    col = mix(col, vec3(0.05, 0.035, 0.03), soot * 0.7);
+    cover = 0.84;
   #elif STYLE == 1
-    // water: a glassy body with bright edges, running streaks and a glint of the sun
+    // water: clear in the middle and bright at the edges. The ripples tilt its surface, and the
+    // tilted surface mirrors the sky above, the dark bank below and the sun
     vec2 q = vec2(len * 0.45 - uTime * 2.0 + seed, vUv.y * 2.0 + seed);
-    float n = texture2D(uNoise, q).r;
-    float n2 = texture2D(uNoise, q * vec2(1.7, 2.0) + 0.31).b;
-    float fres = pow(1.0 - f, 2.0);
-    float streak = smoothstep(0.62, 0.9, n * 0.5 + n2 * 0.6);
-    float spec = pow(max(dot(reflect(-uSun, N), V), 0.0), 40.0);
-    col = mix(vec3(0.015, 0.16, 0.42), vec3(0.07, 0.42, 0.78), n * 0.6 + f * 0.4);
-    col += vec3(0.3, 0.62, 0.95) * fres * 0.7 + vec3(0.8, 0.94, 1.0) * streak * 0.6 + vec3(1.0, 0.97, 0.9) * spec * 1.6;
-    a = alpha * clamp(0.45 + fres * 0.3 + streak * 0.4 + spec - age * age * 0.5, 0.0, 1.0);
-    cover = 0.88;
+    vec3 r1 = texture2D(uNoise, q).rgb, r2 = texture2D(uNoise, q * vec2(2.1, 2.0) + vec2(-uTime * 0.7, 0.31)).rgb;
+    vec3 M = normalize(N + (vec3(r1.r, r2.g, r1.g) + vec3(r2.r, r1.g, r2.b) - 1.0) * 0.85);
+    float face = abs(dot(M, V));
+    float fres = 0.05 + 0.95 * pow(1.0 - face, 3.0);
+    vec3 R = reflect(-V, M);
+    vec3 sky = mix(vec3(0.1, 0.2, 0.17), mix(vec3(0.8, 0.88, 0.94), vec3(0.3, 0.5, 0.78), clamp(R.y, 0.0, 1.0)), smoothstep(-0.25, 0.12, R.y));
+    float spec = pow(max(dot(R, uSun), 0.0), 60.0);
+    // light that has come through it gathers in moving lines
+    float lines = pow(1.0 - abs(r1.b - r2.b), 9.0);
+    float foam = smoothstep(0.5, 0.85, age * 0.8 + r2.r * 0.75 + (1.0 - f) * 0.3 - 0.12);
+    vec3 deep = mix(vec3(0.012, 0.1, 0.2), vec3(0.06, 0.3, 0.42), r1.r * 0.6 + (1.0 - f) * 0.4);
+    col = mix(deep + vec3(0.3, 0.5, 0.52) * lines * 0.45, sky, min(1.0, fres * 1.05)) * uLight;
+    col = mix(col, vec3(0.93, 0.98, 1.0) * uLight, foam * 0.85) + uGlint * spec * 2.2;
+    a = alpha * clamp(0.4 + fres * 0.5 + lines * 0.2 + foam * 0.5 + spec - age * age * 0.4, 0.0, 1.0);
+    cover = 0.92;
   #elif STYLE == 2
     // air: almost nothing but fast white streaks
     vec2 q = vec2(len * 0.16 - uTime * 2.6 + seed, vUv.y * 3.0 + seed * 2.3);
     float n = texture2D(uNoise, q).b;
     float n2 = texture2D(uNoise, q * vec2(0.5, 1.0) + 0.5).r;
-    float line = smoothstep(0.62, 0.86, n * 0.75 + n2 * 0.3);
-    a = alpha * (line * 0.62 + pow(1.0 - f, 3.0) * 0.1) * (1.0 - age * 0.6);
-    col = vec3(0.82, 0.93, 1.0); cover = 0.2;
+    float line = smoothstep(0.6, 1.0, n * 0.75 + n2 * 0.32);
+    // the streaks ride in a faint body of haze, so a gust has bulk and not only lines
+    a = alpha * (line * line * 0.5 + f * smoothstep(0.3, 0.9, n2) * 0.2 + pow(1.0 - f, 3.0) * 0.06) * (1.0 - age * 0.6);
+    col = vec3(0.84, 0.93, 1.0) * uLight * 0.8; cover = 0.62;
   #elif STYLE == 3
     // sand: a grainy, tumbling ribbon
     vec2 q = vec2(len * 0.5 - uTime * 2.4 + seed, vUv.y * 2.0 + seed);
@@ -122,7 +136,7 @@ const FRAG = /* glsl */ `
     float grain = texture2D(uNoise, q * 5.0).a;
     float body = f * 0.7 + n * 0.9 - 0.5 - age * 0.55;
     a = smoothstep(0.0, 0.3, body) * alpha * (0.75 + grain * 0.25);
-    col = mix(vec3(0.13, 0.075, 0.035), vec3(0.46, 0.31, 0.17), n * 0.7 + grain * 0.3) * (0.55 + 0.45 * max(dot(N, uSun), 0.0) + 0.25);
+    col = mix(vec3(0.13, 0.075, 0.035), vec3(0.46, 0.31, 0.17), n * 0.7 + grain * 0.3) * (0.6 + 0.65 * max(dot(N, uSun), 0.0)) * uLight;
     cover = 0.95;
   #elif STYLE == 4
     // frost: a pale, glittering breath
@@ -131,16 +145,16 @@ const FRAG = /* glsl */ `
     float n2 = texture2D(uNoise, q * vec2(1.5, 2.0) + 0.2).b;
     float glint = step(0.965, texture2D(uNoise, q * 3.0 + vec2(uTime * 0.6, 0.0)).a);
     float body = f * 0.6 + n * 0.9 + n2 * 0.3 - 0.6 - age * 0.5;
-    a = smoothstep(0.0, 0.4, body) * alpha * 0.8 + glint * alpha * (1.0 - age);
-    col = mix(vec3(0.5, 0.8, 1.0), vec3(0.95, 0.99, 1.0), n2 * 0.6 + glint);
-    cover = 0.35;
+    a = smoothstep(0.0, 0.7, body) * alpha * 0.72 + glint * alpha * (1.0 - age) * 0.8;
+    col = mix(vec3(0.3, 0.56, 0.78), vec3(0.86, 0.95, 1.0), smoothstep(0.25, 0.95, n2 * 0.7 + n * 0.45)) * uLight * 0.9 + glint * 0.5;
+    cover = 0.8;
   #elif STYLE == 5
     // steam and mist: soft white, never bright
     vec2 q = vec2(len * 0.25 - uTime * 0.9 + seed, vUv.y * 2.0 + seed);
     float n = texture2D(uNoise, q).r;
     float body = f * 0.9 + n * 0.8 - 0.75 - age * 0.5;
     a = smoothstep(0.0, 0.5, body) * alpha * 0.55;
-    col = vec3(0.92, 0.96, 1.0) * (0.75 + 0.25 * n);
+    col = vec3(0.92, 0.96, 1.0) * (0.75 + 0.25 * n) * uLight;
     cover = 0.9;
   #else
     // a thin glowing thread: ember trails, charged air, the tail of a spark
@@ -164,7 +178,7 @@ export function flowMaterial(style: FlowStyle) {
   if (!m) {
     m = new THREE.ShaderMaterial({
       defines: { STYLE: STYLE_INDEX[style] },
-      uniforms: { uTime: timeUniform, uNoise: { value: noiseTexture() }, uSun: sunUniform },
+      uniforms: { uTime: timeUniform, uNoise: { value: noiseTexture() }, uSun: sunUniform, uLight: flowLight, uGlint: puffSun },
       vertexShader: VERT, fragmentShader: FRAG,
       transparent: true, depthWrite: false, fog: false,
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,

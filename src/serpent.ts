@@ -154,9 +154,8 @@ export class LakeSerpent extends Boss {
 
   private splash(at: THREE.Vector3, size: number) {
     const { fx } = this.stage;
-    for (let i = 0; i < 10 * size; i++) fx.glow.emit(at, new THREE.Vector3((Math.random() - 0.5) * 8, 4 + Math.random() * 7, (Math.random() - 0.5) * 8), i % 3 ? AQUA : FOAM, 0.9, { size: 0.12, gravity: -11 });
-    for (let i = 0; i < 3 * size; i++) fx.smoke.emit(at, new THREE.Vector3((Math.random() - 0.5) * 5, 2 + Math.random() * 3, (Math.random() - 0.5) * 5), FOAM, 1, { size: 1.4, grow: 1.7, alpha: 0.28, drag: 1.2 });
-    fx.dust(at, 2);
+    fx.splash(at, 0.8 + size * 0.7);
+    for (let i = 0; i < 2 * size; i++) fx.smoke.emit(at, new THREE.Vector3((Math.random() - 0.5) * 5, 2 + Math.random() * 3, (Math.random() - 0.5) * 5), FOAM, 1, { size: 1.4, grow: 1.7, alpha: 0.35, drag: 1.2 });
   }
 
   // --- how it moves

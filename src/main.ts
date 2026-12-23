@@ -1025,6 +1025,8 @@ async function start() {
   statusEl.textContent = navigator.xr ? 'Ready.' : 'Ready. (This browser has no WebXR, so you can play in desktop mode.)';
   pushMenu();
   ui.menu.warm();
+  // powers that haven't been cast yet would otherwise make the picture stutter the first time
+  void renderer.compileAsync(scene, camera);
   if (import.meta.env.DEV) {
     Object.assign(window, {
       __game: {

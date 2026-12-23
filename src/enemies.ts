@@ -1,5 +1,6 @@
 import type { Den } from './imps';
 import * as THREE from 'three';
+import { energyMaterial, zoneGeometry } from './energy';
 import type { HitKind, Piece, PieceOwner } from './pieces';
 import type { Stage, Target } from './stage';
 import { PLAY_RADIUS } from './terrain';
@@ -884,7 +885,7 @@ export class Golem extends Enemy {
   }
 }
 
-interface Mark { ring: THREE.Mesh; fill: THREE.Mesh; t: number; dur: number; radius: number }
+interface Mark { ring: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; t: number; dur: number }
 
 export type { ShotOpts };
 
@@ -913,8 +914,7 @@ export class Horde {
   onFirestorm: (at: THREE.Vector3) => void = () => {};
   announce: (text: string, color: string) => void = () => {};
   private marks: Mark[] = [];
-  private ringGeo = new THREE.RingGeometry(0.94, 1, 56).rotateX(-Math.PI / 2);
-  private discGeo = new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2);
+  private discGeo = zoneGeometry();
 
   constructor(readonly stage: Stage) {
     this.shots = new Shots(stage);
@@ -986,17 +986,12 @@ export class Horde {
   /** Paint a warning circle that fills up over `dur` seconds. */
   telegraph(at: THREE.Vector3, radius: number, dur: number, color: string) {
     const y = this.stage.ground(at.x, at.z) + 0.12;
-    const mk = (geo: THREE.BufferGeometry, opacity: number) => {
-      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide }));
-      m.position.set(at.x, y, at.z);
-      m.renderOrder = 4;
-      this.stage.scene.add(m);
-      return m;
-    };
-    const ring = mk(this.ringGeo, 0.95), fill = mk(this.discGeo, 0.3);
+    const ring = new THREE.Mesh(this.discGeo, energyMaterial('zone', color));
+    ring.position.set(at.x, y, at.z);
     ring.scale.setScalar(radius);
-    fill.scale.setScalar(0.01);
-    this.marks.push({ ring, fill, t: 0, dur, radius });
+    ring.renderOrder = 4;
+    this.stage.scene.add(ring);
+    this.marks.push({ ring, t: 0, dur });
   }
 
   clear() {
@@ -1009,9 +1004,8 @@ export class Horde {
   }
 
   private removeMark(m: Mark) {
-    this.stage.scene.remove(m.ring, m.fill);
-    (m.ring.material as THREE.Material).dispose();
-    (m.fill.material as THREE.Material).dispose();
+    this.stage.scene.remove(m.ring);
+    m.ring.material.dispose();
   }
 
   update(dt: number) {
@@ -1024,8 +1018,8 @@ export class Horde {
       const m = this.marks[i];
       m.t += dt;
       if (m.t >= m.dur) { this.removeMark(m); this.marks.splice(i, 1); continue; }
-      m.fill.scale.setScalar(m.radius * (m.t / m.dur));
-      (m.ring.material as THREE.MeshBasicMaterial).opacity = 0.6 + 0.4 * Math.sin(m.t * 22);
+      m.ring.material.uniforms.uFrom.value.x = m.t / m.dur;
+      m.ring.material.uniforms.uK.value = 0.85 + 0.15 * Math.sin(m.t * 18);
     }
   }
 }

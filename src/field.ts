@@ -237,9 +237,9 @@ export class Water {
           if (uLava > 0.5) {
             float iced = smoothstep(0.25, 0.6, texture2D(uState, xz / ${SIZE.toFixed(1)} + 0.5).g);
             vec3 hot = lavaLook(uDetail, xz, vec2(-1.0, 0.25), uTime);
-            hot = mix(hot, vec3(0.1, 0.03, 0.03), smoothstep(0.35, 0.0, depth) * 0.7);
+            hot = mix(hot, vec3(0.1, 0.03, 0.03), (1.0 - smoothstep(0.0, 0.35, depth)) * 0.7);
             // frozen over it is black glass
-            hot = mix(hot, vec3(0.05, 0.05, 0.075) + 0.12 * texture2D(uDetail, xz * 0.4).r + vec3(0.5, 0.12, 0.02) * smoothstep(0.03, 0.0, abs(texture2D(uDetail, xz * 0.09).g - 0.5)), iced);
+            hot = mix(hot, vec3(0.05, 0.05, 0.075) + 0.12 * texture2D(uDetail, xz * 0.4).r + vec3(0.5, 0.12, 0.02) * (1.0 - smoothstep(0.0, 0.03, abs(texture2D(uDetail, xz * 0.09).g - 0.5))), iced);
             gl_FragColor = vec4(hot, 1.0);
           } else {
           vec2 flow = vec2(0.012, 0.03) * uTime;
@@ -264,7 +264,7 @@ export class Water {
           col += vec3(1.0, 0.93, 0.78) * pow(max(dot(N, normalize(uSun + V)), 0.0), 140.0) * 1.6;
           // foam where the water thins out against the bank, in slow bands
           float lap = sin(depth * 16.0 - uTime * 1.3 + n1 * 5.0);
-          float foam = smoothstep(0.2, 0.02, depth + wave * 0.1) + smoothstep(0.55, 0.95, lap) * smoothstep(0.75, 0.2, depth) * 0.55;
+          float foam = (1.0 - smoothstep(0.02, 0.2, depth + wave * 0.1)) + smoothstep(0.55, 0.95, lap) * (1.0 - smoothstep(0.2, 0.75, depth)) * 0.55;
           col = mix(col, vec3(1.0), clamp(foam, 0.0, 1.0) * 0.9);
           float ice = smoothstep(0.25, 0.6, texture2D(uState, xz / ${SIZE.toFixed(1)} + 0.5).g);
           col = mix(col, vec3(0.78, 0.9, 1.0) * (0.78 + 0.3 * n2 + 0.15 * fine), ice);

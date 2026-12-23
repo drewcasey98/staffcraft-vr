@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Stream } from './flow';
-import { CLOUD } from './effects';
+import { CLOUD, STREAK } from './effects';
+import { energyMaterial, zoneGeometry } from './energy';
 import type { Piece } from './pieces';
 import type { Stage } from './stage';
 import { Wedge } from './slice';
@@ -62,22 +63,22 @@ export class Spellbook {
   private meteors: Meteor[] = [];
   private stasisDome: { hold: boolean; age: number; dur: number } | null = null;
 
-  private orbGeo = new THREE.IcosahedronGeometry(1, 2);
+  private orbGeo = new THREE.IcosahedronGeometry(1, 4);
   private rockGeo = meteorGeometry();
-  private markerGeo = new THREE.RingGeometry(0.93, 1, 64).rotateX(-Math.PI / 2);
+  private markerGeo = zoneGeometry();
 
   constructor(private stage: Stage) {
     const add = (color: string, opacity: number) => {
-      const m = new THREE.Mesh(beamGeometry(), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+      const m = new THREE.Mesh(beamGeometry(), energyMaterial('beam', color, opacity));
       m.visible = false;
       m.frustumCulled = false;
       m.renderOrder = 7;
       stage.scene.add(m);
       return m;
     };
-    this.beamOuter = add(SPELLS[5].color, 0.24);
-    this.beamInner = add('#ffffff', 0.16);
-    this.chargeOrb = new THREE.Mesh(this.orbGeo, new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    this.beamOuter = add(SPELLS[5].color, 0.62);
+    this.beamInner = add('#bfe0ff', 0.5);
+    this.chargeOrb = new THREE.Mesh(this.orbGeo, energyMaterial('orb', '#fff', 0.95));
     this.chargeOrb.visible = false;
     this.chargeOrb.renderOrder = 7;
     stage.scene.add(this.chargeOrb);
@@ -186,7 +187,7 @@ export class Spellbook {
   private blaze(aim: Aim, held: number) {
     const power = held < 0.35 ? 0 : THREE.MathUtils.clamp((held - 0.35) / 1.25, 0.15, 1);
     if (power === 0 && !this.ready('blaze', 0.16)) return;
-    const mesh = new THREE.Mesh(this.orbGeo, new THREE.MeshBasicMaterial({ color: power ? '#fff1c8' : '#ffe2b0', fog: false }));
+    const mesh = new THREE.Mesh(this.orbGeo, energyMaterial('orb', '#ff8420'));
     mesh.position.copy(aim.origin);
     mesh.scale.setScalar(power ? 0.35 + power * 0.75 : 0.11);
     this.stage.scene.add(mesh);
@@ -269,13 +270,13 @@ export class Spellbook {
     this.stage.onRepulse(at, 19, null);
     for (const t of this.stage.world.blast(at, 9.5)) this.physics.removeTree(t);
     this.stage.terrain.ripple(at, 2.2);
-    this.fx.shock(at, c, 19, 0.7, 1);
-    this.fx.shock(at, c, 9, 0.35, 0.8);
-    this.fx.bursts.ring(at.clone().setY(this.stage.feet.y + 0.25), UP, c, 19, 0.7);
+    this.fx.shock(at, c, 19, 0.7, 0.7);
+    this.fx.shock(at, c, 9, 0.35, 0.5);
+    this.fx.bursts.ring(at.clone().setY(this.stage.feet.y + 0.25), UP, c, 19, 0.7, 0.1, 0.45);
     for (let a = 0; a < 6.28; a += 0.35) {
       for (const r of [3, 7, 11]) this.fx.dust(new THREE.Vector3(at.x + Math.cos(a) * r, this.stage.ground(at.x + Math.cos(a) * r, at.z + Math.sin(a) * r) + 0.2, at.z + Math.sin(a) * r), 2.2);
     }
-    this.fx.glow.burst(at, 200, 26, c, 0.9, { size: 0.1, drag: 0.8 });
+    this.fx.glow.burst(at, 120, 26, c, 0.7, { size: 0.045, drag: 1.2, shape: STREAK });
     this.fx.flash(at, c, 3);
     this.fx.sfx.boom(2.6);
     this.fx.sfx.whoosh();
@@ -440,7 +441,8 @@ export class Spellbook {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setIndex(idx);
-    const fan = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: c.clone().lerp(WHITE, 0.3), transparent: true, opacity: 0.4, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    const fan = new THREE.Mesh(geo, energyMaterial('blade', c, 0.75));
+    fan.material.uniforms.uFrom.value.copy(d.origin);
     fan.frustumCulled = false;
     fan.renderOrder = 7;
     stage.scene.add(fan);
@@ -498,27 +500,14 @@ export class Spellbook {
 
   private strike(at: THREE.Vector3, first: boolean) {
     const c = COLOR.storm;
-    const blue = new THREE.Color('#bcd8ff');
+    const blue = new THREE.Color('#7fa8ff');
     const from = at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 40, 95, (Math.random() - 0.5) * 40));
-    let prev = from.clone();
-    const n = 15;
-    for (let i = 1; i <= n; i++) {
-      const f = i / n;
-      const p = from.clone().lerp(at, f);
-      if (i < n) p.add(new THREE.Vector3().randomDirection().multiplyScalar(5 * (1 - f * 0.8)));
-      this.fx.segs.timedLine(prev, p, 0.09, WHITE, 0.34);
-      this.fx.segs.timedLine(prev, p, 0.34, blue, 0.26);
-      if (i < n && Math.random() < 0.4) {
-        const q = p.clone().add(new THREE.Vector3().randomDirection().multiplyScalar(4 + Math.random() * 6)).setY(p.y - 3 - Math.random() * 5);
-        this.fx.segs.timedLine(p, q, 0.06, blue, 0.22);
-      }
-      prev = p;
-    }
+    this.fx.segs.lightning(from, at, blue, 0.11, 0.34);
     this.stage.brand = 'spark';
     this.stage.nature.shock(at);
     this.stage.blast(at, { radius: 4.8, strength: 9.5, breakRadius: 1.7, maxBreak: 8, damage: 60, fx: 0.9, color: c, burn: 1.8, trees: 1.6, smoke: false });
     this.fx.bursts.ring(at.clone().setY(at.y + 0.15), UP, blue, 6, 0.4);
-    this.fx.glow.burst(at, 70, 12, c, 0.7, { gravity: -6, size: 0.07, drag: 0.5 });
+    this.fx.glow.burst(at, 70, 14, c, 0.7, { gravity: -8, size: 0.06, drag: 0.6, shape: STREAK });
     this.fx.sfx.thunder();
     if (first) { this.stage.hitStop(0.05); this.stage.world.setMood('#141c30', 0.72, 0.55); }
     // arcs leap to nearby enemies, or failing that, crackle across the rubble
@@ -609,7 +598,7 @@ export class Spellbook {
     for (let i = 0; i < 7; i++) {
       const d = Math.random() * Math.min(len, 60);
       const off = new THREE.Vector3().randomDirection().multiplyScalar(r * 1.3);
-      this.fx.glow.emit(p.copy(aim.origin).addScaledVector(aim.dir, d).add(off), off.multiplyScalar(1.5).addScaledVector(aim.dir, 25), i % 2 ? c : WHITE, 0.35, { size: 0.1, drag: 0.4 });
+      this.fx.glow.emit(p.copy(aim.origin).addScaledVector(aim.dir, d).add(off), off.multiplyScalar(1.5).addScaledVector(aim.dir, 25), i % 2 ? c : WHITE, 0.35, { size: 0.05, drag: 0.4, shape: STREAK });
     }
     if (len < 170) {
       this.fx.glow.emit(end, new THREE.Vector3(), WHITE, 0.08, { size: 0.5 * b.radius + 0.4, alpha: 0.5 });
@@ -647,7 +636,7 @@ export class Spellbook {
     const core = new THREE.Mesh(this.orbGeo, new THREE.MeshBasicMaterial({ color: '#05000a', fog: false }));
     const rim = new THREE.Mesh(this.orbGeo, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.5, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
     rim.scale.setScalar(1.25);
-    const disc = new THREE.Mesh(new THREE.RingGeometry(1.4, 3.2, 48), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.35, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    const disc = new THREE.Mesh(new THREE.RingGeometry(1.0, 3.2, 40, 2), energyMaterial('disc', c));
     disc.rotation.x = -Math.PI / 2 + 0.25;
     group.add(core, rim, disc);
     group.scale.setScalar(0.16);
@@ -689,7 +678,7 @@ export class Spellbook {
           const r = 3 + Math.random() * 8;
           const p = w.pos.clone().add(new THREE.Vector3(Math.cos(a) * r, (Math.random() - 0.5) * 4, Math.sin(a) * r));
           const v = w.pos.clone().sub(p).multiplyScalar(1.5).add(new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(5));
-          this.fx.glow.emit(p, v, n % 3 ? c : WHITE, 0.6, { size: 0.1, drag: 0 });
+          this.fx.glow.emit(p, v, n % 3 ? c : WHITE, 0.6, { size: 0.045, drag: 0, shape: STREAK });
         }
         if (Math.random() < dt * 5) this.fx.bursts.ring(w.pos, UP, c, 0.3, 0.5, 7 + Math.random() * 5);
         w.tick -= dt;
@@ -734,13 +723,13 @@ export class Spellbook {
     const side = new THREE.Vector3(-look.z, 0, look.x);
     const from = to.clone().addScaledVector(look, -140).addScaledVector(side, 90 * (Math.random() < 0.5 ? -1 : 1)).setY(300);
     const group = new THREE.Group();
-    const rock = new THREE.Mesh(this.rockGeo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
-    const shell = new THREE.Mesh(this.orbGeo, new THREE.MeshBasicMaterial({ color: '#ff7a2a', transparent: true, opacity: 0.55, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    const rock = new THREE.Mesh(this.rockGeo, energyMaterial('magma', '#ff6a14'));
+    const shell = new THREE.Mesh(this.orbGeo, energyMaterial('wrap', '#ff6a18', 1.1));
     shell.scale.setScalar(1.35);
     group.add(rock, shell);
     group.scale.setScalar(5.5);
     group.position.copy(from);
-    const marker = new THREE.Mesh(this.markerGeo, new THREE.MeshBasicMaterial({ color: COLOR.meteor, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    const marker = new THREE.Mesh(this.markerGeo, energyMaterial('zone', COLOR.meteor));
     marker.position.copy(to).setY(to.y + 0.3);
     marker.scale.setScalar(11);
     stage.scene.add(group, marker);
@@ -765,7 +754,9 @@ export class Spellbook {
       m.mesh.rotation.x += dt * 2.2;
       m.mesh.rotation.z += dt * 1.4;
       m.marker.rotation.y += dt * 2;
-      (m.marker.material as THREE.MeshBasicMaterial).opacity = 0.5 + 0.5 * Math.sin(this.time * (10 + 30 * k));
+      const mark = (m.marker.material as THREE.ShaderMaterial).uniforms;
+      mark.uK.value = 0.75 + 0.25 * Math.sin(this.time * (8 + 14 * k));
+      mark.uFrom.value.x = k * k;
       // a long burning tail
       const trail = prev.clone().sub(m.mesh.position);
       const gap = trail.length();
@@ -962,7 +953,7 @@ export class Spellbook {
         f.mesh.geometry.dispose();
         (f.mesh.material as THREE.Material).dispose();
         this.fans.splice(i, 1);
-      } else (f.mesh.material as THREE.MeshBasicMaterial).opacity = 0.4 * (1 - k) * (1 - k);
+      } else (f.mesh.material as THREE.ShaderMaterial).uniforms.uK.value = 0.75 * (1 - k) * (1 - k);
     }
   }
 
@@ -983,7 +974,7 @@ export class Spellbook {
     this.chargeOrb.visible = true;
     this.chargeOrb.position.copy(at);
     this.chargeOrb.scale.setScalar(size * (1 + Math.sin(this.time * 40) * 0.06));
-    (this.chargeOrb.material as THREE.MeshBasicMaterial).color.copy(c).lerp(WHITE, 0.3 + 0.4 * k);
+    (this.chargeOrb.material as THREE.ShaderMaterial).uniforms.uColor.value.copy(c).lerp(WHITE, 0.12 * k);
     for (let i = 0; i < 4; i++) {
       const off = new THREE.Vector3().randomDirection().multiplyScalar(size + 0.5 + k);
       this.fx.glow.emit(at.clone().add(off), off.multiplyScalar(-6), c, 0.16, { size: 0.07, drag: 0 });
@@ -1065,20 +1056,14 @@ function setBeamLength(g: THREE.BufferGeometry, len: number) {
 
 /** A lumpy rock with glowing cracks. */
 function meteorGeometry(): THREE.BufferGeometry {
-  const g = new THREE.IcosahedronGeometry(1, 2);
-  const pos = g.attributes.position;
-  const col = new Float32Array(pos.count * 3);
-  const dark = new THREE.Color('#2a1408'), hot = new THREE.Color('#ffb040');
-  const c = new THREE.Color();
-  const v = new THREE.Vector3();
+  const g = new THREE.IcosahedronGeometry(1, 9);
+  const pos = g.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
-    const n = Math.sin(v.x * 5.1) * Math.sin(v.y * 4.3 + 1) * Math.sin(v.z * 4.7 + 2);
-    v.multiplyScalar(1 + n * 0.22);
+    // big knuckles, with chips out of them
+    const n = Math.sin(v.x * 3.1 + 0.4) * Math.sin(v.y * 2.7 + 1) * Math.sin(v.z * 3.3 + 2), m = Math.abs(Math.sin(v.x * 7.3 + v.y * 3) * Math.sin(v.z * 6.7 - v.y * 4.1));
+    v.multiplyScalar(0.95 + n * 0.32 - m * 0.13);
     pos.setXYZ(i, v.x, v.y, v.z);
-    c.copy(dark).lerp(hot, THREE.MathUtils.smoothstep(-n, 0.05, 0.45));
-    col.set([c.r, c.g, c.b], i * 3);
   }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return g;
 }

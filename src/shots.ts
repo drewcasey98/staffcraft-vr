@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { energyMaterial } from './energy';
 import type { Wedge } from './slice';
 import type { Stage } from './stage';
 
@@ -43,7 +44,7 @@ export class Shots {
   private halves: Half[] = [];
   private words: Word[] = [];
   private wordMats = new Map<string, THREE.SpriteMaterial>();
-  private geo = new THREE.IcosahedronGeometry(1, 1);
+  private geo = new THREE.IcosahedronGeometry(1, 3);
   private halfGeo = new THREE.SphereGeometry(1, 10, 6, 0, Math.PI);
   /** How many shots the player has stopped this fight (for the score). */
   countered = 0;
@@ -72,8 +73,8 @@ export class Shots {
     this.add(from, v, g, o, time);
   }
 
-  private material(o: ShotOpts) {
-    return o.rock ? new THREE.MeshLambertMaterial({ color: '#6a5a4c', emissive: o.color, emissiveIntensity: 0.5, flatShading: true }) : new THREE.MeshBasicMaterial({ color: o.color, fog: false });
+  private material(o: ShotOpts, whole = true) {
+    return o.rock ? new THREE.MeshLambertMaterial({ color: '#6a5a4c', emissive: o.color, emissiveIntensity: 0.5, flatShading: true }) : o.arrow || whole === false ? new THREE.MeshBasicMaterial({ color: o.color, fog: false }) : energyMaterial('orb', o.color);
   }
 
   private add(from: THREE.Vector3, vel: THREE.Vector3, gravity: number, o: ShotOpts, eta: number) {
@@ -315,7 +316,7 @@ export class Shots {
       if (p.distanceTo(wedge.origin) > range || Math.abs(wedge.plane.distanceToPoint(p)) > s.o.size + 0.45 || !wedge.contains(p, s.o.size + 0.3)) continue;
       const c = new THREE.Color(s.o.color), fx = this.stage.fx;
       for (const sign of [1, -1]) {
-        const mesh = new THREE.Mesh(this.halfGeo, this.material(s.o));
+        const mesh = new THREE.Mesh(this.halfGeo, this.material(s.o, false));
         (mesh.material as THREE.Material).side = THREE.DoubleSide;
         (mesh.material as THREE.Material).transparent = true;
         mesh.position.copy(p).addScaledVector(wedge.normal, sign * s.o.size * 0.15);
@@ -535,8 +536,8 @@ function rollMaterial(color: string) {
         float wall = smoothstep(0.5, 0.55, vUv.y);
         float up = clamp((vUv.y - 0.5) * 2.0, 0.0, 1.0);
         float flick = n(vec2(vUv.x * 160.0, up * 3.0 - uTime * 7.0));
-        float a = mix(vUv.y * vUv.y * 1.6, smoothstep(1.0, 0.0, up + flick * 0.55 - 0.15) * 1.2, wall);
-        gl_FragColor = vec4(mix(uColor, vec3(1.0, 0.95, 0.85), wall * smoothstep(0.35, 0.0, up) * 0.7), a * uFade);
+        float a = mix(vUv.y * vUv.y * 1.6, (1.0 - smoothstep(0.0, 1.0, up + flick * 0.55 - 0.15)) * 1.2, wall);
+        gl_FragColor = vec4(mix(uColor, vec3(1.0, 0.95, 0.85), wall * (1.0 - smoothstep(0.0, 0.35, up)) * 0.7), a * uFade);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
