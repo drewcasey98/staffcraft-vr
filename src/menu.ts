@@ -18,7 +18,7 @@ import { MOVES, FIGHT, CONTROLS } from './help';
  * is chosen, with the button that starts it. This file decides what is on each
  * page and what each button does; how it looks and moves is in glass.ts.
  */
-export type MenuChoice = Mode | 'elements';
+export type MenuChoice = Mode | 'elements' | 'build';
 export type Page = 'play' | 'world' | 'powers' | 'town' | 'wardrobe' | 'progress' | 'guide' | 'settings' | 'results';
 export interface MenuActions {
   start(choice: MenuChoice): void;
@@ -72,11 +72,12 @@ export interface MenuState {
   music: number; sound: number; /** Null when there is nothing to hear. */ voice: number | null; snap: boolean; buzz: boolean;
 }
 
-const COLORS: Record<string, string> = { story: '#ffd98a', free: '#9fe39a', siege: '#ffb040', defend: '#7ae0c0', duel: '#d08aff', colossus: '#ff7a5a', trial: '#8fe0ff', elements: '#6fd0ff', haunt: '#7affd0', table: '#ffd98a' };
+const COLORS: Record<string, string> = { story: '#ffd98a', free: '#9fe39a', siege: '#ffb040', defend: '#7ae0c0', duel: '#d08aff', colossus: '#ff7a5a', trial: '#8fe0ff', elements: '#6fd0ff', haunt: '#7affd0', table: '#ffd98a', build: '#ffc8e0' };
 const EXTRA: Record<string, { name: string; blurb: string }> = {
   elements: { name: 'The Elements', blurb: 'Bend fire, water, earth and air. The village is yours, and nothing fights back.' },
   haunt: { name: 'Golems in the House', blurb: 'They dig up through your floor and hide behind your furniture.' },
   table: { name: 'Tabletop', blurb: 'A whole map, alive and tiny, on your real table. Lift towers into place, take off roofs, then step down into its streets.' },
+  build: { name: 'Build a Village', blurb: 'A box of houses, towers, walls and trees. Set them out on your table, walk the streets, then ring the bell and defend it.' },
 };
 const LONG: Partial<Record<string, string>> = {
   free: 'The village is yours, with every spell. Nothing fights back, and everything can be broken.',
@@ -179,7 +180,7 @@ export class Menu {
     this.glass.raise(big);
   }
   /** The pictures of the front page are sent for while the player is still looking around. */
-  warm() { this.glass.fetch(this.state.room ? ['haunt', 'table'] : TILES.map((t) => this.artOf(t))); }
+  warm() { this.glass.fetch(this.state.room ? ['haunt', 'table', 'build'] : TILES.map((t) => this.artOf(t))); }
 
   // ------------------------------------------------------------------ pressing
 
@@ -294,7 +295,7 @@ export class Menu {
     const p = PAGES.find((o) => o.id === this.page)!, total = s.stars.reduce((n, k) => n + (k ?? 0), 0);
     this.text('title', CL, TOP - 0.03, 1.44, 0.135, `${this.page}${s.works.coins}${total}`, (g, w) => {
       word(g, p.name, 0, 50, { size: 52, font: TITLE, weight: 400, space: 5, color: '#fff4dc', caps: true });
-      word(g, s.room && p.id === 'play' ? 'Two games for the room you are in' : p.note, 2, 82, { size: 22, color: PALE });
+      word(g, s.room && p.id === 'play' ? 'Three games for the room you are in' : p.note, 2, 82, { size: 22, color: PALE });
       if (!s.room) {
         const coins = num(s.works.coins);
         const x = w - word(g, coins, w, 46, { size: 30, weight: 600, color: AMBER, align: 'right' }) - 20;
@@ -407,8 +408,8 @@ export class Menu {
         } });
     };
     if (s.room) {
-      const h = (room - gap) / 2;
-      (['haunt', 'table'] as const).forEach((c, i) => tile(c, CX, top - h / 2 - i * (h + gap), 1.44, h, true));
+      const h = (room - gap * 2) / 3;
+      (['haunt', 'table', 'build'] as const).forEach((c, i) => tile(c, CX, top - h / 2 - i * (h + gap), 1.44, h, true));
     } else {
       const w = (1.44 - gap * 2) / 3, h = (room - gap * 2) / 3;
       TILES.forEach((c, i) => { const cell = i ? i + 1 : 0, col = cell % 3, row = Math.floor(cell / 3); tile(c, i ? CL + w / 2 + col * (w + gap) : CL + w + gap / 2, top - h / 2 - row * (h + gap), i ? w : w * 2 + gap, h, !i); });
@@ -420,7 +421,7 @@ export class Menu {
   /** Everything about the chosen way to play, and the button that starts it. */
   private details() {
     const s = this.state, c = this.mode, color = COLORS[c], best = this.scoreOf(c);
-    const place = REALMS.find((r) => r.id === (c === 'elements' ? s.where('free') : s.where(c, c === 'colossus' ? s.foe : c === 'duel' ? s.rival : undefined)))?.name ?? '';
+    const place = REALMS.find((r) => r.id === (c === 'build' ? 'own' : c === 'elements' ? s.where('free') : s.where(c, c === 'colossus' ? s.foe : c === 'duel' ? s.rival : undefined)))?.name ?? '';
     const m = MISSIONS[s.mission], foe = s.foes[s.foe], rival = s.rivals[s.rival], t = TRIALS[s.trial];
     const name = c === 'story' ? m.name : c === 'colossus' ? foe?.name ?? '' : c === 'duel' ? rival?.name ?? '' : c === 'trial' ? t.name : nameOf(c);
     const over = c === 'story' ? `Chapter ${Math.floor(s.mission / 3) + 1}, part ${(s.mission % 3) + 1}` : s.room ? 'In your own room' : ['colossus', 'duel', 'trial'].includes(c) ? `${nameOf(c)}  ·  ${place}` : place;
@@ -479,8 +480,10 @@ export class Menu {
   // ------------------------------------------------------------------ world
 
   private world() {
-    const s = this.state, gap = 0.024, top = TOP - 0.18, w = (1.44 - gap) / 2, h = (top - BOT - 0.04 - gap) / 2;
-    REALMS.forEach((r, i) => this.add({ id: `place:${r.id}`, u: CL + w / 2 + (i % 2) * (w + gap), v: top - h / 2 - Math.floor(i / 2) * (h + gap), w, h, tap: true, on: this.place === r.id, art: `map-${r.id}`, shade: 0.6, fill: TILE, accent: r.color, lift: this.place === r.id ? 0.045 : 0.03, radius: 0.018, key: `${s.map === r.id}${this.place === r.id}`,
+    const s = this.state, gap = 0.024, top = TOP - 0.18, w = (1.44 - gap) / 2, rows = Math.ceil(REALMS.length / 2), h = (top - BOT - 0.04 - gap * (rows - 1)) / rows;
+    // an odd one out has the last row to itself
+    const wide = (i: number) => i === REALMS.length - 1 && i % 2 === 0;
+    REALMS.forEach((r, i) => this.add({ id: `place:${r.id}`, u: wide(i) ? CL + w + gap / 2 : CL + w / 2 + (i % 2) * (w + gap), v: top - h / 2 - Math.floor(i / 2) * (h + gap), w: wide(i) ? w * 2 + gap : w, h, tap: true, on: this.place === r.id, art: `map-${r.id}`, shade: 0.6, fill: TILE, accent: r.color, lift: this.place === r.id ? 0.045 : 0.03, radius: 0.018, key: `${s.map === r.id}${this.place === r.id}`,
       paint: (g, pw, ph) => {
         word(g, r.name, 24, ph - 54, { size: 40, font: TITLE, weight: 400, color: '#ffffff', max: pw - 48 });
         word(g, r.note, 24, ph - 22, { size: 22, color: this.place === r.id ? r.color : '#c4cce2', max: pw - 48 });

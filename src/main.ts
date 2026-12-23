@@ -15,6 +15,7 @@ import { Terrain } from './terrain';
 import { World } from './world';
 import { Mount } from './mount';
 import { Tabletop } from './tabletop';
+import { own } from './kit';
 import { Outposts } from './outposts';
 import { TOWER_Y, Tower } from './tower';
 import { SKIES, Weather } from './weather';
@@ -174,6 +175,7 @@ async function start() {
   const room = new Room(stage, player, atlas);
   const posts = new Outposts(stage, horde, atlas, player);
   const table = new Tabletop(stage, player, horde, posts, atlas);
+  if (land.now.id === 'own') table.shop.sow();
   table.shelter = (at, real, least) => boundary.shelter(at, real, least);
   table.onAlone = (on) => { scenery.hidden = on; };
   posts.onNote = (title, sub) => ui.say(title, sub, '#ffd98a', 2.6);
@@ -229,6 +231,7 @@ async function start() {
     for (const t of world.trees) physics.addTree(t);
     wilds.reset();
     if (touched) folk.resettle();
+    if (land.now.id === 'own') table.shop.mow();
     if (table.on) { if (!table.small) table.trim(); } else if (roomMode) clearSite();
     fx.clearMarks();
     fx.sfx.restore();
@@ -278,6 +281,7 @@ async function start() {
     terrain.pushToPhysics();
     physics.sink(land.now.isles);
     world.grow(next.keepouts);
+    if (id === 'own') table.shop.sow();
     for (const t of world.trees) physics.addTree(t);
     dress();
     nature.restore();
@@ -289,7 +293,9 @@ async function start() {
     renderer.shadowMap.needsUpdate = true;
   };
   /** Where a kind of game is played: on the map that was picked, unless it needs Emberfall. */
-  const mapFor = (mode: Mode): RealmId => (mode === 'table' ? game.tableMap : ROOM_PAGE || roomMode || game.homeOnly(mode, realm(map)) ? 'emberfall' : map);
+  /** A village is being built on the table: that is the land, and nobody comes. */
+  let crafting = false;
+  const mapFor = (mode: Mode): RealmId => (crafting && mode === 'free' ? 'own' : mode === 'table' ? game.tableMap : ROOM_PAGE || roomMode || game.homeOnly(mode, realm(map)) ? 'emberfall' : map);
   /** Building a map takes a moment, and in a headset a picture that stops is unpleasant: the view goes dark first. */
   const veil = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 8), new THREE.MeshBasicMaterial({ color: '#05060a', side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
   veil.renderOrder = 1000; veil.visible = false; veil.frustumCulled = false;
@@ -434,6 +440,21 @@ async function start() {
   /** Starts whatever was picked on the menu. */
   const begin = (choice: MenuChoice) => {
     locomotion.haven = false;
+    crafting = choice === 'build';
+    if (!crafting) table.shop.close();
+    if (choice === 'build') {
+      if (!roomMode) { begin('free'); return; }
+      const go = () => {
+        setLoadout(WIZARD, false);
+        horde.den = null;
+        game.start('free');
+        if (!table.on) { room.clear(); table.begin(camera.position, camera.rotation.reorder('YXZ').y); }
+        table.shop.open();
+        ui.say('Build your village', 'Pinch a house from the row and set it down where you like', '#ffc8e0', 5);
+      };
+      if (land.now.id !== 'own') journeyTo(go); else go();
+      return;
+    }
     if (choice === 'elements') {
       setLoadout(ELEMENTS, false);
       const go = () => { game.start('free'); ui.say('The Elements', 'Fire, water, earth and air', '#5fd0ff', 2.6); equipGroup(gi); };
@@ -444,6 +465,14 @@ async function start() {
       setLoadout(choice === 'free' ? WIZARD : battlePowers === 'elements' ? ELEMENTS : WIZARD, false);
       if (mapFor(choice) !== land.now.id) journeyTo(() => game.start(choice)); else game.start(choice);
     }
+  };
+  table.shop.onNote = (title, sub) => ui.say(title, sub, '#ffc8e0', 3);
+  table.shop.onRing = () => { if (!own.houses.length) { table.shop.onNote('Nobody lives here yet', 'Build a house first'); return; } game.tableMap = 'own'; begin('table'); };
+  table.shop.onChange = () => {
+    village.buildings.splice(0, Infinity, ...own.houses);
+    folk.settle(village.buildings);
+    weather.lay(village.lamps);
+    renderer.shadowMap.needsUpdate = true;
   };
   const wardrobe = new Wardrobe();
   const music = new Music(fx.sfx), voices = new Voices(scene, camera, fx.sfx);
@@ -466,7 +495,7 @@ async function start() {
     rebuild: () => { rebuild(); ui.hide(); },
     turn: (snap) => { locomotion.snapTurn = snap; try { localStorage.setItem('staffcraft.turn', snap ? '1' : '0'); } catch { /* private browsing */ } pushMenu(); },
     buzz: (on) => { buzz = on; try { localStorage.setItem('staffcraft.buzz', on ? '1' : '0'); } catch { /* private browsing */ } pushMenu(); },
-    pick: (row, index) => { game.choose(row, index); pushMenu(); },
+    pick: (row, index) => { game.choose(row as Mode, index); pushMenu(); },
     dragon: () => callDragon(),
     table: (id) => { game.tableMap = realm(id).id; try { localStorage.setItem('staffcraft.table', game.tableMap); } catch { /* private browsing */ } pushMenu(); },
     build: (id) => { const ok = game.works.buy(id); if (ok) { wardrobe.check(game.done); pushMenu(); } return ok; },
@@ -806,6 +835,7 @@ async function start() {
   pushMenu();
   // start outside the gate, looking up the road at the village and the mountains behind it
   locomotion.place(...land.now.spawn);
+  if (land.now.id === 'own') clearOfHouses({ x: land.now.spawn[0], z: land.now.spawn[1] }); // there may be a house on that spot
 
   // --- moves made with the whole body
   const body = new BodyMoves();
@@ -890,7 +920,7 @@ async function start() {
       ui.usingHands = xr.rightIsHand;
       if (locomotion.flying) tips.done[1] = true;
       if (wheel.isOpen) tips.done[2] = true;
-      if (!ui.open && showMenuIn <= 0 && !game.playing && !cinema.titles) {
+      if (!ui.open && showMenuIn <= 0 && !game.playing && !cinema.titles && locomotion.enabled) {
         tips.t -= realDt;
         if (tips.t <= 0) {
           let k = -1;
@@ -1101,7 +1131,7 @@ async function start() {
   if (import.meta.env.DEV) {
     Object.assign(window, {
       __game: {
-        music, boons, folk,
+        music, boons, folk, begin, own,
         THREE, scene, physics, spells, bending, camera, player, renderer, fx, locomotion, ring, wheel, openWheel, deskWheel, xr, frame, rebuild, SPELLS, MOVES, stage, horde, game, ui, hud, terrain, world, village, boundary, room, Room,
         selectSpell: (i: number) => { setLoadout(WIZARD, false); equip(0, i); },
         equip, equipGroup, cycle, casting,

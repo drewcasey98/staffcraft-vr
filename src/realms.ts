@@ -4,9 +4,10 @@ import { Builder, col, gate, house, rand, ROW, vary, windmill, Y_AXIS, type Hous
 import { land, type Paint, type Realm, type RealmId } from './realm';
 import { PLAY_RADIUS, SIZE, valleyHills, valleyShape, valleyShore } from './terrain';
 import { battlements, bridge, drum, dwelling, flag, shaft } from './town';
+import { BROOK, buildOwn } from './kit';
 import { buildVillage, PLAZAS, raise, ROADS, waters } from './village';
 
-/** The four maps: the shape of each, its colours, and what is built there. */
+/** The maps: the shape of each, its colours, and what is built there. */
 const H = Math.PI / 2, HALF = SIZE / 2;
 const smooth = THREE.MathUtils.smoothstep, lerp = THREE.MathUtils.lerp;
 const turnY = (a: number) => new THREE.Quaternion().setFromAxisAngle(Y_AXIS, a);
@@ -418,7 +419,30 @@ const SKYWARD: Realm = {
   },
 };
 
-export const REALMS: Realm[] = [EMBERFALL, CINDER, FROST, SKYWARD];
+// ------------------------------------------------------------------ the player's own village
+
+const brook = (x: number, z: number) => along(x, z, BROOK) - 2.1 - 0.3 * Math.sin(z * 0.4 + x * 0.2);
+const KNOLL = { x: -20, z: -18, r: 7, up: 2.6 };
+/** Level ground to build on, with a brook along one side and a low hill behind. */
+function ownShape(x: number, z: number) {
+  const d = Math.hypot(x, z);
+  let h = smooth(d, 34, 60) * (0.8 + 1.4 * roll(x, z));
+  h += KNOLL.up * (1 - smooth(Math.hypot(x - KNOLL.x, z - KNOLL.z), KNOLL.r, KNOLL.r + 7));
+  h *= rim(x, z, 116);
+  const s = brook(x, z);
+  h = lerp(h, Math.min(h, -0.1), 1 - smooth(s, 0.8, 4));
+  const c = 1 - smooth(s, -1.8, 1.1);
+  return lerp(h, -2.2, c * c * (3 - 2 * c));
+}
+const OWN: Realm = {
+  ...EMBERFALL, id: 'own', name: 'Your Own Village', note: 'Whatever you have built on the table, at its full size', color: '#ffc8e0', arrive: 'You built this',
+  spawn: [0, 30, 0], stand: [0, 12, 0], shape: ownShape, shore: brook,
+  roads: [{ ax: 0, az: 98, bx: 0, bz: 6, w: 3.2 }, { ax: 0, az: -6, bx: 0, bz: -30, w: 2.6 }, { ax: -30, az: 3, bx: 62, bz: 3, w: 2.6 }], plazas: [{ x: 0, z: 0, r: 8 }],
+  build: (ph) => buildOwn(ph, ownShape),
+  growth: { ...EMBERFALL.growth, count: 330, mid: 0 }, table: { x: 0, z: 0, r: 33, heart: [0, 0] },
+};
+
+export const REALMS: Realm[] = [EMBERFALL, CINDER, FROST, SKYWARD, OWN];
 export const realm = (id: string | null): Realm => REALMS.find((r) => r.id === id) ?? EMBERFALL;
 /** Makes this the map that everything reads from. What stands on it has to be built again afterwards. */
 export function settle(id: RealmId) { land.now = realm(id); }

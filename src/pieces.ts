@@ -174,7 +174,7 @@ class Pool {
   /** Sculpted pieces are costly to draw, so their pools keep no empty slots in the middle, and know where they reach. */
   private readonly worn: (Piece | null)[] | null;
 
-  constructor(scene: THREE.Scene, private readonly shared: THREE.BufferGeometry, material: THREE.Material, readonly cap: number, readonly sphere: THREE.Sphere | null, readonly shape: string | null = null) {
+  constructor(scene: THREE.Object3D, private readonly shared: THREE.BufferGeometry, material: THREE.Material, readonly cap: number, readonly sphere: THREE.Sphere | null, readonly shape: string | null = null) {
     const box = shared;
     const geo = new THREE.BufferGeometry();
     geo.setIndex(box.index);
@@ -371,6 +371,7 @@ export class Physics {
     this.pan = this.world.createCollider(RAPIER.ColliderDesc.cuboid(H + 300, 0.5, H + 300).setTranslation(0, -8.2, 0).setFriction(0.9), this.groundBody);
 
     const box = new THREE.BoxGeometry(1, 1, 1), material = pieceMaterial(atlas), sculpted = sculptMaterial(atlas);
+    this.barePool = (to, cap, shape) => (shape ? new Pool(to, shapeGeometry(shape), sculpted, cap, null, shape) : new Pool(to, box, material, cap, null));
     this.makePool = (cap, sphere, shape) => { const pool = shape ? new Pool(scene, shapeGeometry(shape), sculpted, cap, null, shape) : new Pool(scene, box, material, cap, sphere); this.pools.push(pool); return pool; };
     this.main = this.makePool(CAP, null);
     this.mesh = this.main.mesh;
@@ -415,6 +416,8 @@ export class Physics {
 
   // ---------------------------------------------------------------- making and removing pieces
 
+  /** The number the next structure will have. */
+  get upcoming() { return this.nextStructure; }
   newStructure() { if (this.lift) this.raised.set(this.nextStructure, this.lift); return this.nextStructure++; }
 
   /** The flat land outside the map, and the floor under it all. Over floating islands both are far below. */
@@ -446,7 +449,7 @@ export class Physics {
   }
 
   /** ...until here, when they are shared out between the blocks of the map that will draw them. */
-  finishVillage() {
+  finishVillage(only?: Set<number>) {
     const blocks = new Map<string, Piece[]>();
     for (const p of this.waiting!) {
       const key = `${Math.floor(p.pos.x / SECTOR + 0.5)},${Math.floor(p.pos.z / SECTOR + 0.5)}`;
@@ -464,7 +467,7 @@ export class Physics {
       pool.homeRadius = sphere.radius;
       pool.flush();
     }
-    this.buildSupports();
+    this.buildSupports(only);
   }
 
   private makeCollider(p: Piece, body?: RAPIER.RigidBody) {
@@ -632,6 +635,35 @@ export class Physics {
     for (let i = this.pieces.length - 1; i >= 0; i--) if (set.has(this.pieces[i])) this.pieces.splice(i, 1);
     this.flush();
   }
+
+  /** Takes whole structures of the village away for good, with the blocks they were drawn in where nothing else was. */
+  demolish(structures: number[]) {
+    const list = structures.flatMap((s) => [...this.members(s)]), pools = new Set(list.map((p) => p.pool));
+    this.discard(list);
+    for (const s of structures) { this.raised.delete(s); this.sturdy.delete(s); }
+    for (const [k, r] of this.roofs) if (structures.includes(r.structure)) this.roofs.delete(k);
+    this.pools = this.pools.filter((q) => { if (!pools.has(q) || !q.sphere || q.free.length < q.high) return true; q.dispose(); return false; });
+  }
+
+  /** A model of something built, to be looked at and carried about: drawn like the thing itself, and nothing more than that. */
+  model(specs: PieceSpec[]) {
+    const g = new THREE.Group(), kinds = new Map<string, PieceSpec[]>();
+    for (const s of specs) { const k = s.shape ?? ''; let l = kinds.get(k); if (!l) kinds.set(k, (l = [])); l.push(s); }
+    for (const [shape, list] of kinds) {
+      const pool = this.barePool(g, list.length, shape || undefined);
+      for (const s of list) {
+        const p = {
+          pos: s.p, quat: s.q ?? IDENTITY, size: s.size, radius: s.size.length() / 2, tile: s.tile, fit: !!s.fit, glow: s.glow ?? 0, tint: s.tint ?? WHITE, uvOff: s.uvOff ?? new THREE.Vector3(), window: false,
+          ember: s.ember ? s.ember.getHex(THREE.LinearSRGBColorSpace) : 0, emberK: s.emberK ?? 0, grain: Math.round((s.grain ?? 1) * 8), index: -1, pool: null,
+        } as unknown as Piece;
+        pool.take(p); pool.write(p, this.tmpM);
+      }
+      pool.flush();
+      pool.mesh.frustumCulled = false;
+    }
+    return g;
+  }
+  private barePool!: (to: THREE.Object3D, cap: number, shape?: string) => Pool;
 
   private unbucket(p: Piece) {
     const list = p.bucket?.list, i = list ? list.indexOf(p) : -1;

@@ -29,7 +29,7 @@ export const MODES: { id: Mode; name: string; blurb: string }[] = [
 
 /** The bosses: where each one appears, where you stand, and what to know about it. */
 /** What is played in each place when nobody is fighting. */
-const CALM: Record<string, string> = { emberfall: 'valley', cinder: 'ashes', frost: 'pass', isles: 'skies' };
+const CALM: Record<string, string> = { emberfall: 'valley', cinder: 'ashes', frost: 'pass', isles: 'skies', own: 'valley' };
 export const BOSSES: { id: BossKind; name: string; blurb: string; color: string; intro: string; hp: number; at: [number, number]; you: [number, number, number]; end: string }[] = [
   { id: 'colossus', name: 'Colossus', blurb: 'Break its armor, take its arms, find the core.', color: '#ff5a3a', intro: 'Something is waking under the castle green', hp: 4200, at: [-1, -57], you: [-8, -32, -0.27], end: 'The Colossus falls' },
   { id: 'serpent', name: 'Lake Serpent', blurb: 'Always soaked: lightning. The gem is on its brow.', color: '#4fc8ff', intro: 'The lake is moving', hp: 3900, at: [-39, 66], you: [-18.2, 51, 2.2], end: 'The lake is still' },

@@ -98,12 +98,90 @@ export function waters({ ph, keepouts }: Town) {
   }
 }
 
+const cream = col('#fff3d6'), white = col('#ffffff'), slate = col('#6f7684'), straw = col('#fff0c0');
+
+export function inn(t: Town, x: number, z: number, yaw: number) {
+  const { b } = house(t.ph, t.keepouts, x, z, yaw, {
+    w: 9.6, d: 7, rows: 3, wall: TILE.stone, wallTint: white, post: TILE.stone, upper: { rows: 3, wall: TILE.timber, tint: cream }, roof: TILE.roof, roofTint: col('#8f3a2a'), chimney: true, pitch: 0.75,
+  });
+  // a hanging sign and a lantern by the door
+  b.box(1.5, 2.55, 3.95, 0.1, 0.1, 0.9, TILE.metal);
+  b.box(1.5, 2.1, 4.2, 0.08, 0.7, 0.9, TILE.cloth, { tint: col('#d8b040'), density: 0.4 });
+  b.lantern(-1.3, 2.2, 3.74, 0.44);
+  t.building('inn', b, 9);
+}
+
+export function chapel(t: Town, x: number, z: number, yaw: number) {
+  const stone = col('#f4f1ea');
+  const { b } = house(t.ph, t.keepouts, x, z, yaw, { w: 10.4, d: 6.6, rows: 4, wall: TILE.stone, wallTint: stone, post: TILE.stone, roof: TILE.roof, roofTint: slate, pitch: 0.95, noDoor: true, noFrontWindows: true });
+  // the tower stands at the +x end (which faces south after rotation)
+  const tx = 5.2 + 1.75, tw = 3.2, th = 0.4;
+  const rows = 10;
+  b.wall(tx + tw / 2, tw / 2 - 0.2, tx + tw / 2, -tw / 2 + 0.2, 0, rows, TILE.stone, { thick: th, tint: stone, openings: [{ at: (tw - 0.4) / 2, w: 1.3, r0: 0, r1: 1, fill: 'door' }, { at: (tw - 0.4) / 2, w: 1, r0: 7, r1: 8, fill: 'window' }] });
+  b.wall(tx - tw / 2 + 0.2, tw / 2, tx + tw / 2 - 0.2, tw / 2, 0, rows, TILE.stone, { thick: th, tint: stone, openings: [{ at: (tw - 0.4) / 2, w: 0.9, r0: 7, r1: 8, fill: 'window' }] });
+  b.wall(tx + tw / 2 - 0.2, -tw / 2, tx - tw / 2 + 0.2, -tw / 2, 0, rows, TILE.stone, { thick: th, tint: stone, openings: [{ at: (tw - 0.4) / 2, w: 0.9, r0: 7, r1: 8, fill: 'window' }] });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(tx + sx * (tw / 2), (rows * ROW) / 2, sz * (tw / 2), 0.46, rows * ROW, 0.46, TILE.stone);
+  b.box(tx, rows * ROW + 0.1, 0, tw + 0.9, 0.2, tw + 0.9, TILE.stone, { tint: col('#d8d4cc') });
+  const tip = b.spire(tx, 0, rows * ROW + 0.2, tw + 0.5, 4.6, slate);
+  b.box(tx, tip + 0.5, 0, 0.1, 1.0, 0.1, TILE.metal);
+  b.box(tx, tip + 0.75, 0, 0.5, 0.1, 0.1, TILE.metal);
+  b.clear(3.2, tx, 0);
+  t.building('chapel', b, 14);
+}
+
+export function barn(t: Town, x: number, z: number, yaw: number) {
+  const { b } = house(t.ph, t.keepouts, x, z, yaw, { w: 8.4, d: 6.4, rows: 4, wall: TILE.planks, wallTint: col('#c9764a'), roof: TILE.thatch, roofTint: straw, doorW: 2.4, pitch: 0.8, noFrontWindows: true });
+  t.building('barn', b, 7);
+}
+
+export function smithy(t: Town, x: number, z: number, yaw: number) {
+  const b = new Builder(t.ph, x, z, yaw, t.keepouts).clear(4.2);
+  const w = 5.6, d = 4.4, hw = w / 2, hd = d / 2;
+  b.wall(hw, -hd, -hw, -hd, 0, 3, TILE.stone, {});
+  b.wall(-hw, -hd + 0.18, -hw, hd, 0, 3, TILE.stone, {});
+  b.wall(hw, hd, hw, -hd + 0.18, 0, 3, TILE.stone, {});
+  for (const sx of [-1, 1]) b.box(sx * hw, 1.35, hd + 0.2, 0.3, 2.7, 0.3, TILE.beam);
+  b.box(0, 2.84, hd + 0.2, w + 0.3, 0.28, 0.3, TILE.beam);
+  const gh = (hd + THICK / 2) * Math.tan(0.6) - 0.04;
+  b.gable(-hw, -hd - 0.15, -hw, hd + 0.15, 2.7, gh, TILE.stone, col('#ffffff'));
+  b.gable(hw, hd + 0.15, hw, -hd - 0.15, 2.7, gh, TILE.stone, col('#ffffff'));
+  b.roof(w + 0.9, d, 2.98, 0.6, TILE.roof, col('#5a5048'));
+  // forge, chimney, anvil, water trough
+  b.box(-1.4, 0.45, -1.3, 1.4, 0.9, 1.2, TILE.brick);
+  b.box(-1.4, 0.97, -1.3, 1.0, 0.14, 0.8, TILE.lava, { glow: 1.4 });
+  b.box(0.9, 0.3, 0.2, 0.5, 0.6, 0.5, TILE.beam);
+  b.box(0.9, 0.72, 0.2, 0.8, 0.24, 0.3, TILE.metal, { density: 4 });
+  b.box(1.9, 0.3, -1.4, 0.7, 0.6, 1.4, TILE.planks);
+  t.building('smithy', b, 5);
+}
+
+export function watchtower(t: Town, x: number, z: number, yaw: number) {
+  const b = new Builder(t.ph, x, z, yaw, t.keepouts).clear(3.4);
+  const w = 3.4, hw = w / 2, rows = 10, th = 0.45;
+  const slit = (r: number): Opening => ({ at: (w - 0.46) / 2, w: 0.5, r0: r, r1: r, fill: 'none' });
+  b.wall(-hw + 0.23, hw, hw - 0.23, hw, 0, rows, TILE.stone, { thick: th, openings: [{ at: (w - 0.46) / 2, w: 1.1, r0: 0, r1: 1, fill: 'door' }, slit(6)] });
+  b.wall(hw - 0.23, -hw, -hw + 0.23, -hw, 0, rows, TILE.stone, { thick: th, openings: [slit(4), slit(8)] });
+  b.wall(-hw, -hw + 0.23, -hw, hw - 0.23, 0, rows, TILE.stone, { thick: th, openings: [slit(3), slit(7)] });
+  b.wall(hw, hw - 0.23, hw, -hw + 0.23, 0, rows, TILE.stone, { thick: th, openings: [slit(5)] });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * hw, (rows * ROW) / 2, sz * hw, 0.5, rows * ROW, 0.5, TILE.stone);
+  // a platform that overhangs, with battlements
+  const top = rows * ROW;
+  for (let i = 0; i < 4; i++) b.box(-1.8 + i * 1.2, top + 0.09, 0, 1.19, 0.18, 4.8, TILE.planks);
+  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) {
+    b.box(-1.8 + i * 1.2, top + 0.18 + 0.4, s * 2.2, 0.7, 0.8, 0.4, TILE.stone);
+    if (i > 0 && i < 3) b.box(s * 2.2, top + 0.18 + 0.4, -1.8 + i * 1.2, 0.4, 0.8, 0.7, TILE.stone);
+  }
+  b.box(0, top + 0.18 + 1.6, 0, 0.12, 3.2, 0.12, TILE.beam);
+  b.box(0.62, top + 0.18 + 2.75, 0, 1.1, 0.7, 0.05, TILE.cloth, { tint: col('#c8382c'), density: 0.3 });
+  t.building('watchtower', b, 12);
+}
+
 export const buildVillage = (ph: Physics) => raise(ph, (town) => {
   const { keepouts, props } = town;
   const H = Math.PI / 2;
 
-  const cream = col('#fff3d6'), white = col('#ffffff'), rose = col('#ffc2b4'), sage = col('#cfeac0'), ochre = col('#ffd98a'), sky = col('#c4def6'), apricot = col('#ffc890');
-  const red = col('#c8432a'), rust = col('#b85c2c'), blue = col('#3f6fae'), green = col('#4f9050'), slate = col('#6f7684'), plum = col('#93486f'), straw = col('#fff0c0'), teal = col('#2f8f8a'), navy = col('#35508a'), wine = col('#a63a3a'), forest = col('#3f7a48');
+  const rose = col('#ffc2b4'), sage = col('#cfeac0'), ochre = col('#ffd98a'), sky = col('#c4def6'), apricot = col('#ffc890');
+  const red = col('#c8432a'), rust = col('#b85c2c'), blue = col('#3f6fae'), green = col('#4f9050'), plum = col('#93486f'), teal = col('#2f8f8a'), navy = col('#35508a'), wine = col('#a63a3a'), forest = col('#3f7a48');
 
   // ---- cottages
   const cottages: [number, number, number, Partial<HouseOpts>][] = [
@@ -123,68 +201,21 @@ export const buildVillage = (ph: Physics) => raise(ph, (town) => {
   }
 
   // ---- the inn: stone below, timber above
-  {
-    const { b } = house(ph, keepouts, -15.5, -2.5, H, {
-      w: 9.6, d: 7, rows: 3, wall: TILE.stone, wallTint: white, post: TILE.stone, upper: { rows: 3, wall: TILE.timber, tint: cream }, roof: TILE.roof, roofTint: col('#8f3a2a'), chimney: true, pitch: 0.75,
-    });
-    // a hanging sign and a lantern by the door
-    b.box(1.5, 2.55, 3.95, 0.1, 0.1, 0.9, TILE.metal);
-    b.box(1.5, 2.1, 4.2, 0.08, 0.7, 0.9, TILE.cloth, { tint: col('#d8b040'), density: 0.4 });
-    b.lantern(-1.3, 2.2, 3.74, 0.44);
-    town.building('inn', b, 9);
-    props.barrel(-10.6, 1.4); props.barrel(-10.4, 2.2); props.crates(-10.8, -6.6, 0.3); props.bench(-10.9, -4.2, H);
-  }
+  inn(town, -15.5, -2.5, H);
+  props.barrel(-10.6, 1.4); props.barrel(-10.4, 2.2); props.crates(-10.8, -6.6, 0.3); props.bench(-10.9, -4.2, H);
 
   // ---- the chapel, with its bell tower facing the plaza
-  {
-    const stone = col('#f4f1ea');
-    const { b } = house(ph, keepouts, 0, -25.5, -H, { w: 10.4, d: 6.6, rows: 4, wall: TILE.stone, wallTint: stone, post: TILE.stone, roof: TILE.roof, roofTint: slate, pitch: 0.95, noDoor: true, noFrontWindows: true });
-    // the tower stands at the +x end (which faces south after rotation)
-    const tx = 5.2 + 1.75, tw = 3.2, th = 0.4;
-    const rows = 10;
-    b.wall(tx + tw / 2, tw / 2 - 0.2, tx + tw / 2, -tw / 2 + 0.2, 0, rows, TILE.stone, { thick: th, tint: stone, openings: [{ at: (tw - 0.4) / 2, w: 1.3, r0: 0, r1: 1, fill: 'door' }, { at: (tw - 0.4) / 2, w: 1, r0: 7, r1: 8, fill: 'window' }] });
-    b.wall(tx - tw / 2 + 0.2, tw / 2, tx + tw / 2 - 0.2, tw / 2, 0, rows, TILE.stone, { thick: th, tint: stone, openings: [{ at: (tw - 0.4) / 2, w: 0.9, r0: 7, r1: 8, fill: 'window' }] });
-    b.wall(tx + tw / 2 - 0.2, -tw / 2, tx - tw / 2 + 0.2, -tw / 2, 0, rows, TILE.stone, { thick: th, tint: stone, openings: [{ at: (tw - 0.4) / 2, w: 0.9, r0: 7, r1: 8, fill: 'window' }] });
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(tx + sx * (tw / 2), (rows * ROW) / 2, sz * (tw / 2), 0.46, rows * ROW, 0.46, TILE.stone);
-    b.box(tx, rows * ROW + 0.1, 0, tw + 0.9, 0.2, tw + 0.9, TILE.stone, { tint: col('#d8d4cc') });
-    const tip = b.spire(tx, 0, rows * ROW + 0.2, tw + 0.5, 4.6, slate);
-    b.box(tx, tip + 0.5, 0, 0.1, 1.0, 0.1, TILE.metal);
-    b.box(tx, tip + 0.75, 0, 0.5, 0.1, 0.1, TILE.metal);
-    b.clear(3.2, tx, 0);
-    town.building('chapel', b, 14);
-  }
+  chapel(town, 0, -25.5, -H);
 
   // ---- the barn
-  {
-    const { b } = house(ph, keepouts, -28, 5.5, H, { w: 8.4, d: 6.4, rows: 4, wall: TILE.planks, wallTint: col('#c9764a'), roof: TILE.thatch, roofTint: straw, doorW: 2.4, pitch: 0.8, noFrontWindows: true });
-    props.hay(-22.8, 9.2, 0.3, 2); props.hay(-22.5, 10.6, 1.2); props.hay(-23.6, 1.2, -0.2, 2); props.cart(-21.5, 6.8, 0.25);
-    props.fence(-33, 11, -23, 11); props.fence(-23, 11, -23, 19); props.fence(-23, 19, -33, 19); props.fence(-33, 19, -33, 11);
-    props.hay(-28, 15, 0.6); props.hay(-30, 13.5, 1.9);
-    town.building('barn', b, 7);
-  }
+  barn(town, -28, 5.5, H);
+  props.hay(-22.8, 9.2, 0.3, 2); props.hay(-22.5, 10.6, 1.2); props.hay(-23.6, 1.2, -0.2, 2); props.cart(-21.5, 6.8, 0.25);
+  props.fence(-33, 11, -23, 11); props.fence(-23, 11, -23, 19); props.fence(-23, 19, -33, 19); props.fence(-33, 19, -33, 11);
+  props.hay(-28, 15, 0.6); props.hay(-30, 13.5, 1.9);
 
   // ---- the smithy: three walls, open to the street, with a glowing forge
-  {
-    const b = new Builder(ph, 24.5, 5, -H, keepouts).clear(4.2);
-    const w = 5.6, d = 4.4, hw = w / 2, hd = d / 2;
-    b.wall(hw, -hd, -hw, -hd, 0, 3, TILE.stone, {});
-    b.wall(-hw, -hd + 0.18, -hw, hd, 0, 3, TILE.stone, {});
-    b.wall(hw, hd, hw, -hd + 0.18, 0, 3, TILE.stone, {});
-    for (const sx of [-1, 1]) b.box(sx * hw, 1.35, hd + 0.2, 0.3, 2.7, 0.3, TILE.beam);
-    b.box(0, 2.84, hd + 0.2, w + 0.3, 0.28, 0.3, TILE.beam);
-    const gh = (hd + THICK / 2) * Math.tan(0.6) - 0.04;
-    b.gable(-hw, -hd - 0.15, -hw, hd + 0.15, 2.7, gh, TILE.stone, col('#ffffff'));
-    b.gable(hw, hd + 0.15, hw, -hd - 0.15, 2.7, gh, TILE.stone, col('#ffffff'));
-    b.roof(w + 0.9, d, 2.98, 0.6, TILE.roof, col('#5a5048'));
-    // forge, chimney, anvil, water trough
-    b.box(-1.4, 0.45, -1.3, 1.4, 0.9, 1.2, TILE.brick);
-    b.box(-1.4, 0.97, -1.3, 1.0, 0.14, 0.8, TILE.lava, { glow: 1.4 });
-    b.box(0.9, 0.3, 0.2, 0.5, 0.6, 0.5, TILE.beam);
-    b.box(0.9, 0.72, 0.2, 0.8, 0.24, 0.3, TILE.metal, { density: 4 });
-    b.box(1.9, 0.3, -1.4, 0.7, 0.6, 1.4, TILE.planks);
-    town.building('smithy', b, 5);
-    props.crates(21.2, 8.6, 0.2); props.barrel(21.0, 1.6);
-  }
+  smithy(town, 24.5, 5, -H);
+  props.crates(21.2, 8.6, 0.2); props.barrel(21.0, 1.6);
 
   // ---- the windmill
   {
@@ -193,27 +224,8 @@ export const buildVillage = (ph: Physics) => raise(ph, (town) => {
   }
 
   // ---- the watchtower
-  {
-    const b = new Builder(ph, -22, -28, 0.6, keepouts).clear(3.4);
-    const w = 3.4, hw = w / 2, rows = 10, th = 0.45;
-    const slit = (r: number): Opening => ({ at: (w - 0.46) / 2, w: 0.5, r0: r, r1: r, fill: 'none' });
-    b.wall(-hw + 0.23, hw, hw - 0.23, hw, 0, rows, TILE.stone, { thick: th, openings: [{ at: (w - 0.46) / 2, w: 1.1, r0: 0, r1: 1, fill: 'door' }, slit(6)] });
-    b.wall(hw - 0.23, -hw, -hw + 0.23, -hw, 0, rows, TILE.stone, { thick: th, openings: [slit(4), slit(8)] });
-    b.wall(-hw, -hw + 0.23, -hw, hw - 0.23, 0, rows, TILE.stone, { thick: th, openings: [slit(3), slit(7)] });
-    b.wall(hw, hw - 0.23, hw, -hw + 0.23, 0, rows, TILE.stone, { thick: th, openings: [slit(5)] });
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * hw, (rows * ROW) / 2, sz * hw, 0.5, rows * ROW, 0.5, TILE.stone);
-    // a platform that overhangs, with battlements
-    const top = rows * ROW;
-    for (let i = 0; i < 4; i++) b.box(-1.8 + i * 1.2, top + 0.09, 0, 1.19, 0.18, 4.8, TILE.planks);
-    for (let i = 0; i < 4; i++) for (const s of [-1, 1]) {
-      b.box(-1.8 + i * 1.2, top + 0.18 + 0.4, s * 2.2, 0.7, 0.8, 0.4, TILE.stone);
-      if (i > 0 && i < 3) b.box(s * 2.2, top + 0.18 + 0.4, -1.8 + i * 1.2, 0.4, 0.8, 0.7, TILE.stone);
-    }
-    b.box(0, top + 0.18 + 1.6, 0, 0.12, 3.2, 0.12, TILE.beam);
-    b.box(0.62, top + 0.18 + 2.75, 0, 1.1, 0.7, 0.05, TILE.cloth, { tint: col('#c8382c'), density: 0.3 });
-    town.building('watchtower', b, 12);
-    props.woodpile(-18.4, -26.5, 0.9);
-  }
+  watchtower(town, -22, -28, 0.6);
+  props.woodpile(-18.4, -26.5, 0.9);
 
   // ---- the town gate and the south wall
   gate(town, 0, 31, [23, 23], [red, blue]);

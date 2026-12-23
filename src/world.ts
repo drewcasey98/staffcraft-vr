@@ -750,6 +750,19 @@ export class World {
     this.scene.add(mesh);
     return mesh;
   }
+  /** Bushes, stones and reeds go from under whatever is built there. */
+  tidy(at: THREE.Vector3, r: number) { for (const s of this.scatters) s.clear(at, r); }
+  /** One more tree, of a kind that grows here. */
+  plant(x: number, z: number, turn: number, dice: number) {
+    const want = land.now.growth, species = dice % 7 < 4 ? 0 : dice % 7 < 5 ? 3 : dice % 7 < 6 ? 2 : 1, scale = 1 + (dice % 10) * 0.05;
+    const t: Tree = { x, y: this.terrain.height(x, z) - 0.05, z, scale, rot: turn, species, alive: true, index: 0, height: TREES[want.kinds[species]].height * scale };
+    this.trees.push(t);
+    this.treesDirty = true;
+    return t;
+  }
+  uproot(t: Tree) { const i = this.trees.indexOf(t); if (i >= 0) this.trees.splice(i, 1); this.treesDirty = true; }
+  /** What a tree is drawn with, for one in somebody's hand. */
+  treeModel(species: number) { const m = new THREE.Mesh(this.treeGeos[species], this.treeMat); m.castShadow = true; return m; }
   /** A tree stands somewhere it did not before. */
   replant() { this.treesDirty = true; }
   /** One that is standing in nobody's hand any more topples over, about `axis`. */

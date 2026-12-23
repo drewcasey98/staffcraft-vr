@@ -538,9 +538,9 @@ export class Outposts {
   tuck(on: boolean) { if (on === this.tucked) return; this.tucked = on; if (on) for (const l of this.labels) l.visible = false; }
 
   /** A place along the edge of the table, `k` stands along: in the land, and for a sign in front of it in the play space. */
-  beside(k: number, B: Bench) {
+  beside(k: number, B: Bench, out = 0.058) {
     const r = B.real + AWAY, a = this.turn + (k - 3) * (APART / r), y = B.at.y + 0.002, put = (far: number, up: number) => new THREE.Vector3(B.at.x + Math.sin(a) * (r + far), y + up, B.at.z + Math.cos(a) * (r + far));
-    return { at: B.player.localToWorld(put(0, 0)), label: put(0.058, 0.012), turn: a, face: B.player.rotation.y + a };
+    return { at: B.player.localToWorld(put(0, 0)), label: put(out, 0.012), turn: a, face: B.player.rotation.y + a };
   }
 
   private layOut(dt: number, B: Bench, points: (THREE.Vector3 | null)[], head: THREE.Vector3) {
