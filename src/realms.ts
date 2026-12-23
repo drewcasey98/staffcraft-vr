@@ -188,7 +188,9 @@ function frostShape(x: number, z: number) {
   const flat = Math.min(outside(x, z, [-27, 27, 2, 62]), outside(x, z, [-60, 50, -72, -56]));
   let h = smooth(flat, 0.5, 9) * (0.5 + 0.8 * roll(x, z));
   // the walls of the pass: a slope, a cliff, a ledge, and the crest
-  const wall = 6 * smooth(d, 40, 53) + 13 * smooth(d, 51, 58) + 15 * smooth(d, 66, 78) + 9 * smooth(d, 80, 100);
+  // the crest breaks where the tower stands, and between it and the village, so that each can see the other
+  const t = Math.min(1, Math.max(0, (x * -88 + z * 98) / 17348)), saddle = smooth(Math.hypot(x + 88 * t, z - 98 * t), 15, 38);
+  const wall = 6 * smooth(d, 40, 53) + 13 * smooth(d, 51, 58) + (15 * smooth(d, 66, 78) + 9 * smooth(d, 80, 100)) * saddle;
   h += wall * (1 + 0.1 * Math.sin(z * 0.09 + side * 0.04) + 0.05 * Math.sin(z * 0.41) * Math.sin(side * 0.3)) * rim(x, z, 112);
   h *= rim(x, z, 122);
   return lerp(h, -0.35, 1 - smooth(tarn(x, z), -0.6, 1.6));

@@ -112,6 +112,9 @@ export function softLights() {
 
 // ---------------------------------------------------------------- the map of heights
 
+/** Roofs that are not made of pieces: indoors it is dark. */
+export const ROOFS: { x: number; z: number; r: number; y: number }[] = [];
+
 export class Shade {
   /** Tops of what stands, trees left out, and with them. */
   private solid = new Float32Array(RES * RES);
@@ -174,6 +177,7 @@ export class Shade {
     const cx = ((b.x0 + b.x1 + 1) / 2) * TEXEL - HALF, cz = ((b.z0 + b.z1 + 1) / 2) * TEXEL - HALF, r = Math.hypot(b.x1 - b.x0 + 1, b.z1 - b.z0 + 1) * TEXEL / 2 + 8;
     const all = r > 60 ? this.physics.pieces : this.physics.around(cx, cz, r);
     for (const p of all) if (stands(p)) this.stamp(p, b);
+    for (const o of ROOFS) for (let j = b.z0; j <= b.z1; j++) for (let i = b.x0; i <= b.x1; i++) if (Math.hypot((i + 0.5) * TEXEL - HALF - o.x, (j + 0.5) * TEXEL - HALF - o.z) < o.r) solid[j * RES + i] = o.y;
     for (let j = b.z0; j <= b.z1; j++) leafy.set(solid.subarray(j * RES + b.x0, j * RES + b.x1 + 1), j * RES + b.x0);
     for (const t of this.world.trees) {
       if (!t.alive) continue;

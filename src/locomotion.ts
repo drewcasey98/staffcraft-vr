@@ -50,6 +50,10 @@ export class Locomotion {
   private forceLift = false;
   private carried = false;
   private ferry: { vel: THREE.Vector3; grip: number; cost: number; drift: boolean } | null = null;
+  /** Somewhere outside the meadow that the player may stand (the tower). */
+  haven = false;
+  /** How far out they are allowed: farther than usual for someone who has just jumped from there, until they are back inside. */
+  private leash = 0;
   private snapLatch = false;
   private vel = new THREE.Vector3();
   private vy = 0;
@@ -289,7 +293,8 @@ export class Locomotion {
 
     // stay inside the meadow
     const r = Math.hypot(this.head.x, this.head.z);
-    const max = PLAY_RADIUS - 1;
+    if (this.haven) this.leash = r;
+    const max = this.leash = Math.max(PLAY_RADIUS - 1, Math.min(this.leash, r));
     if (r > max) {
       this.player.position.x -= (this.head.x / r) * (r - max);
       this.player.position.z -= (this.head.z / r) * (r - max);

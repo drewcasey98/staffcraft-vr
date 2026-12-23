@@ -3,6 +3,7 @@ import { skins } from './atlas';
 import type { Stage } from './stage';
 import type { Piece } from './pieces';
 import { land } from './realm';
+import { ROOFS } from './light';
 
 /**
  * The hour and the weather. Both change what powers do: rain puts fires out
@@ -37,7 +38,7 @@ export class Weather {
   private wet = 0;
   private night = 0;
   private mesh: THREE.Mesh;
-  private u = { uTime: { value: 0 }, uAt: { value: new THREE.Vector3() }, uSlant: { value: new THREE.Vector2() }, uAmount: { value: 0 }, uCover: { value: 0 }, uLight: { value: 1 }, uFlake: { value: 0 }, uTint: { value: new THREE.Color('#b8ccdf') } };
+  private u = { uTime: { value: 0 }, uAt: { value: new THREE.Vector3() }, uSlant: { value: new THREE.Vector2() }, uAmount: { value: 0 }, uCover: { value: 0 }, uRoof: { value: new THREE.Vector4(0, 0, 0, 0) }, uLight: { value: 1 }, uFlake: { value: 0 }, uTint: { value: new THREE.Color('#b8ccdf') } };
   private strikeT = 4;
   private answerT = 0;
   private soakT = 0;
@@ -63,7 +64,7 @@ export class Weather {
     this.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: this.u,
       vertexShader: /* glsl */ `
-        attribute vec4 seed; uniform float uTime; uniform vec3 uAt; uniform vec2 uSlant; uniform float uAmount; uniform float uCover; uniform float uFlake;
+        attribute vec4 seed; uniform float uTime; uniform vec3 uAt; uniform vec2 uSlant; uniform float uAmount; uniform float uCover; uniform vec4 uRoof; uniform float uFlake;
         varying float vA;
         void main() {
           float speed = mix(11.0 + seed.w * 5.0, 1.1 + seed.w * 0.9, uFlake);
@@ -75,6 +76,7 @@ export class Weather {
           vec3 side = normalize(cross(fall, p - cameraPosition));
           float away = length(p.xz - uAt.xz);
           vA = step(seed.w, uAmount) * smoothstep(0.5, 2.0, away) * (1.0 - smoothstep(8.0, 11.0, away)) * smoothstep(uCover - 0.5, uCover + 0.5, away + 0.01) * (1.0 - position.y * 0.8 * (1.0 - uFlake));
+          if (p.y < uRoof.w && length(p.xz - uRoof.xy) < uRoof.z) vA = 0.0;
           float fat = 0.009 + seed.x * 0.012 + away * 0.001;
           p += uFlake > 0.5 ? side * position.x * fat + vec3(0.0, 1.0, 0.0) * (position.y * 2.0 - 1.0) * fat : side * position.x * (0.0035 + away * 0.0009) - fall * position.y * (0.38 + seed.w * 0.25);
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
@@ -226,10 +228,14 @@ export class Weather {
       this.u.uSlant.value.set(nature.breeze.x * 0.05, nature.breeze.z * 0.05);
       this.u.uLight.value = stage.world.daylight;
       if ((this.coverT -= realDt) <= 0) { this.coverT = 0.3; this.u.uCover.value = stage.physics.raycast(this.v.copy(head).setY(head.y + 0.3), new THREE.Vector3(0, 1, 0), 14) ? 2.6 : 0; }
+      // a standing roof keeps the whole of its room dry
+      const roof = ROOFS.find((r) => Math.hypot(r.x - head.x, r.z - head.z) < 20 && head.y < r.y + 4);
+      this.u.uRoof.value.set(roof?.x ?? 0, roof?.z ?? 0, roof?.r ?? 0, roof?.y ?? 0);
       if (!flake && Math.random() < realDt * 40 * this.wet) {
         const a = Math.random() * 6.283, r = 1.5 + Math.random() * 8;
         this.v.set(head.x + Math.cos(a) * r, 0, head.z + Math.sin(a) * r);
-        this.v.y = Math.max(stage.ground(this.v.x, this.v.z), stage.terrain.waterDepth(this.v.x, this.v.z) > 0 ? stage.terrain.waterLevel : -99) + 0.05;
+        if (roof && Math.hypot(roof.x - this.v.x, roof.z - this.v.z) < roof.r) this.v.setScalar(-500);
+        else this.v.y = Math.max(stage.ground(this.v.x, this.v.z), stage.terrain.waterDepth(this.v.x, this.v.z) > 0 ? stage.terrain.waterLevel : -99) + 0.05;
         fx.smoke.emit(this.v, new THREE.Vector3(0, 0.7, 0), this.c.set('#dfeaf4'), 0.22, { size: 0.09, grow: 1.6, alpha: 0.3, drag: 1 });
       }
       // everyone out in it is soaked

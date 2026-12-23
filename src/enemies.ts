@@ -123,7 +123,9 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   private burnT = 0;
   /** Seconds before the same combination can go off on it again. */
   private spent = 0;
-  protected parts: Part[] = [];
+  parts: Part[] = [];
+  /** Takes up its stance without doing anything (to be looked at). */
+  sit() { this.pose(0.02); }
   readonly plates = new Map<string, Plate>();
   protected readonly bones: Bone[] = [];
   /** The plates that hide the weak point. */
@@ -622,7 +624,7 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
     }
     const lim = PLAY_RADIUS + 8;
     const r = Math.hypot(this.root.x, this.root.z);
-    if (r > lim) { this.root.x *= lim / r; this.root.z *= lim / r; }
+    if (r > lim && this.kind !== 'board') { this.root.x *= lim / r; this.root.z *= lim / r; }
     this.pose(dt);
   }
 

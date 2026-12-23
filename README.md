@@ -59,6 +59,15 @@ The World page of the menu takes you somewhere else (`src/realms.ts`). Free Play
 - **The Frostgate Pass**: snow is water wherever you stand. Avalanches roll down one wall of the pass and flatten whatever is in the way.
 - **The Skyward Isles**: columns of rising air lift you for free. Knock golems over the edge. If you fall, the wind sets you back down.
 
+### The wizard's tower
+
+Home, on a needle of rock over the lake. Choose **Your tower** in the menu, or go there from the results of a battle.
+
+- **The map table** has a model of every land. Touch or point at a glass orb to change which one, then point at a place on the model and pinch or pull the trigger to stand there.
+- **Trophies** of every boss and master you have beaten, with your hardest difficulty and best score. The rest are shadows until you win them.
+- **The Book of Deeds** keeps your story stars, trial medals and best scores.
+- **The balcony** has targets that drift in the air and come back when broken, and a plank to leap from.
+
 ### Weather
 
 Choose the sky on the World page of the menu, or leave it always changing. It is not only for show (`src/weather.ts`):
@@ -252,9 +261,10 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/elements.ts` | The four elements: forty moves built from a dozen shapes (bolt, stream, wave, wall...) |
 | `src/abilities.ts` | The two loadouts (spells and elements) the ring can carry |
 | `src/shapes.ts` | The sculpted pieces enemies are made of (`shapes.bin`, made by `npm run sculpt`) |
-| `tools/clay.ts`, `tools/bodies.ts`, `tools/beasts.ts` | How those pieces are sculpted: the tools, the people and stone folk, the creatures |
+| `tools/clay.ts`, `tools/bodies.ts`, `tools/beasts.ts`, `tools/tower.ts` | How those pieces are sculpted: the tools, the people and stone folk, the creatures, everything in the tower |
 | `src/folk.ts` | Rivals, masters and archers: one body, different clothes |
 | `src/cinema.ts` | The title sequence and the name cards. The entrances themselves are the `enter` methods of the bosses, masters and rival |
+| `src/tower.ts` | The wizard's tower: the room, trophies, the Book of Deeds, the map table, the targets off the balcony |
 | `src/tally.ts` | Counts what happens in a battle and photographs its best moments for the results screen |
 | `src/enemies.ts` | What every enemy shares (a body of pieces, armor plates, limbs, reeling) and the golems |
 | `src/squad.ts` | Archers, shield carriers, burrowers, harriers, and the brain that times them |

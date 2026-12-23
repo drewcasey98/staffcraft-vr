@@ -39,6 +39,8 @@ export interface MenuActions {
   turn(snap: boolean): void;
   buzz(on: boolean): void;
   close(): void;
+  /** Home, to the tower. */
+  tower(): void;
   /** What the menu sounds and feels like. */
   feel(what: 'grade' | 'over' | 'press' | 'page' | 'open' | 'close' | 'start' | 'no'): void;
 }
@@ -178,6 +180,7 @@ export class Menu {
     switch (what) {
       case 'tab': case 'goto': feel = 'page'; this.page = arg as Page; this.lay(true); break;
       case 'close': case 'resume': a.close(); return true;
+      case 'tower': a.feel('start'); a.tower(); return true;
       case 'mode': this.mode = arg as MenuChoice; try { localStorage.setItem('staffcraft.mode', arg); } catch { /* private browsing */ } this.lay(false); break;
       case 'go': a.feel('start'); if (!arg) this.settle(); a.start((arg || this.mode) as MenuChoice); return true;
       case 'mission': this.state.mission = n; this.choice(); break;
@@ -266,12 +269,13 @@ export class Menu {
       g.fillStyle = g.strokeStyle = AMBER; icon(g, 'fire', 24); g.restore();
       word(g, 'Staffcraft', w / 2, 128, { size: 27, font: TITLE, weight: 400, space: 3, color: '#ffe9c4', align: 'center', caps: true, max: w });
     });
-    const each = 0.108;
+    const each = 0.096;
     pages.forEach((p, i) => this.add({
-      id: `tab:${p.id}`, u: LX, v: TOP - 0.235 - each / 2 - i * (each + 0.008), w: 0.3, h: each, tap: true, on: this.page === p.id, fill: this.page === p.id ? ['#2b2f4a', 0.96] : ['#141d38', 0.7], lift: this.page === p.id ? 0.04 : 0.02, key: p.id + (this.page === p.id),
+      id: `tab:${p.id}`, u: LX, v: TOP - 0.225 - each / 2 - i * (each + 0.006), w: 0.3, h: each, tap: true, on: this.page === p.id, fill: this.page === p.id ? ['#2b2f4a', 0.96] : ['#141d38', 0.7], lift: this.page === p.id ? 0.04 : 0.02, key: p.id + (this.page === p.id),
       paint: (g, _w, h) => { const c = this.page === p.id ? AMBER : '#c6cfe6'; g.save(); g.translate(38, h / 2); g.fillStyle = g.strokeStyle = c; sign(g, p.id, 15); g.restore(); word(g, p.name, 72, h / 2 + 9, { size: 26, weight: this.page === p.id ? 600 : 500, color: c }); },
     }));
     this.plain('close', s.fighting ? 'Resume' : 'Back to the game', LX - 0.15, BOT + 0.03, 0.3, 0.085);
+    if (!s.room && !s.fighting) this.plain('tower', 'Your tower', LX - 0.15, BOT + 0.125, 0.3, 0.085);
     const p = PAGES.find((o) => o.id === this.page)!, total = s.stars.reduce((n, k) => n + (k ?? 0), 0);
     this.text('title', CL, TOP - 0.03, 1.44, 0.135, `${this.page}${s.works.coins}${total}`, (g, w) => {
       word(g, p.name, 0, 50, { size: 52, font: TITLE, weight: 400, space: 5, color: '#fff4dc', caps: true });
@@ -357,7 +361,7 @@ export class Menu {
     const go = 0.66, low = -0.5;
     this.add({ id: `go:${r.mode}`, u: 0, v: low, w: go, h: 0.12, tap: true, fill: GOLD, accent: '#fff0c0', lift: 0.045, radius: 0.018, key: r.again, paint: (g, w, h) => { word(g, r.again, w / 2, h / 2 + 13, { size: 36, font: TITLE, weight: 400, space: 4, color: '#241503', align: 'center', caps: true, max: w - 40 }); } });
     this.plain('tab:play', 'Choose another battle', -go / 2 - 0.022 - 0.5, low - 0.045, 0.5, 0.09);
-    this.plain('close', this.state.room ? 'Back to the room' : 'Back to the village', go / 2 + 0.022, low - 0.045, 0.5, 0.09);
+    this.plain(this.state.room ? 'close' : 'tower', this.state.room ? 'Back to the room' : 'To your tower', go / 2 + 0.022, low - 0.045, 0.5, 0.09);
   }
 
   // ------------------------------------------------------------------ play

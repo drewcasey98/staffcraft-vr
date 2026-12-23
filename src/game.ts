@@ -175,6 +175,7 @@ export class Game {
       return this.works.bar(e, folk.prey(e.root, e.kind === 'golem'));
     };
     try { this.best = JSON.parse(localStorage.getItem('staffcraft.best') ?? '{}'); } catch { this.best = {}; }
+    try { this.feats = JSON.parse(localStorage.getItem('staffcraft.feats') ?? 'null') ?? this.recall(); } catch { this.feats = {}; }
     try {
       const saved = JSON.parse(localStorage.getItem('staffcraft.difficulty') ?? '{}');
       for (const k of Object.keys(this.difficulty)) if (Number.isInteger(saved[k]) && DIFFICULTY[saved[k]]) this.difficulty[k] = saved[k];
@@ -404,6 +405,28 @@ export class Game {
     t.end();
   }
 
+  /** Who has been beaten, and at what difficulty (an index into DIFFICULTY). */
+  feats: Record<string, number> = {};
+  private feat(who: string) {
+    this.feats[who] = Math.max(this.feats[who] ?? -1, this.difficulty[this.mode] ?? 1);
+    try { localStorage.setItem('staffcraft.feats', JSON.stringify(this.feats)); } catch { /* private browsing */ }
+  }
+
+  /** Before wins were written down: who must have been beaten, going by scores (a lost fight never comes to this much) and by how far the story got. */
+  private recall() {
+    const f: Record<string, number> = {};
+    for (const [key, score] of Object.entries(this.best)) if (score >= 2000 && !['siege', 'town', 'haunt', 'table'].includes(key)) f[key === 'duel' ? 'rival' : key] = 1;
+    MISSIONS.forEach((m, i) => { if (this.saga.stars[i] && (m.goal.do === 'boss' || m.goal.do === 'duel')) f[m.goal.who] ??= 1; });
+    return f;
+  }
+
+  /** Everything won so far, for the walls of the tower. */
+  get deeds() {
+    const beaten: Record<string, string | null> = {};
+    for (const [who, level] of Object.entries(this.feats)) beaten[who] = `Beaten on ${DIFFICULTY[level]?.name ?? 'Normal'}`;
+    return { beaten, best: { ...this.best, rival: this.best.duel ?? 0 }, stars: MISSIONS.map((_, i) => this.saga.stars[i]), medals: this.trials.medals, trials: TRIALS.map((t) => t.name), chapters: AREAS };
+  }
+
   /** How well a fight against one enemy went, out of 100: health kept, time taken, hits taken and blows turned aside. */
   private duelled(par: number) {
     const t = this.stage.tally, on = (x: number) => Math.max(0, Math.min(1, x));
@@ -489,6 +512,7 @@ export class Game {
     if (burst) { const at = e.pos.clone(); this.stage.after(0.14, () => this.stage.blast(at, { radius: this.mode === 'haunt' ? 1.5 : 5.5, strength: this.mode === 'haunt' ? 3 : 9, damage: 35 * burst, breakRadius: this.mode === 'haunt' ? 0.4 : 1, maxBreak: 5, fx: this.mode === 'haunt' ? 0.5 : 1.4, color: new THREE.Color('#ff8a4a') })); }
     const known = e === this.boss ? (NAMED[e.kind] ?? '') : '';
     this.stage.tally.felled(e.pos, known || null, e.height);
+    if (known && !(e.kind === 'rival' && this.round < 3)) this.feat(e.kind);
     if (e === this.boss) this.boss = null;
     this.hooks.fell(e.kind);
   }

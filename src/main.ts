@@ -15,6 +15,7 @@ import { Terrain } from './terrain';
 import { World } from './world';
 import { Mount } from './mount';
 import { Tabletop } from './tabletop';
+import { TOWER_Y, Tower } from './tower';
 import { SKIES, Weather } from './weather';
 import { Meadow, Water } from './field';
 import { Nature } from './nature';
@@ -122,7 +123,10 @@ async function start() {
   try { if (!ROOM_PAGE) map = realm(localStorage.getItem('staffcraft.map')).id; } catch { /* private browsing */ }
   settle(map);
   physics.sink(land.now.isles);
+  // nothing grows on or against the tower
+  const TOWER_YARD = { x: -88, z: 98, radius: 9 };
   const village = land.now.build(physics);
+  village.keepouts.push(TOWER_YARD);
   const terrain = new Terrain(scene, village.keepouts);
   let shade: Shade | null = null;
   terrain.onChange = (tile, heights, cells, size, x, z) => { physics.setGround(tile, heights, cells, size, x, z); shade?.ground(x, z, size / 2 + 1); };
@@ -145,7 +149,7 @@ async function start() {
   stage.boons = boons;
   const horde = new Horde(stage);
   const guide = new AimGuide(scene, physics, fx.segs);
-  const locomotion = new Locomotion(player, camera, physics, (x, z) => terrain.height(x, z), () => fx.sfx.jump(),
+  const locomotion = new Locomotion(player, camera, physics, (x, z) => (tower.on ? stage.ground(x, z) : terrain.height(x, z)), () => fx.sfx.jump(),
     (x, y, z) => Math.max(terrain.frozen(x, z) * (y - terrain.height(x, z) < 0.4 ? 1 : 0), bending.ride.icy(x, y, z) ? 1 : 0));
   try {
     locomotion.snapTurn = localStorage.getItem('staffcraft.turn') === '1';
@@ -160,6 +164,7 @@ async function start() {
   player.add(boundary.group);
   const room = new Room(stage, player, atlas);
   const table = new Tabletop(stage, player, horde);
+  const tower = new Tower(stage, horde, atlas);
   const wilds = new Wilds(stage, horde, locomotion);
   wilds.onNote = (title, sub, color) => ui.say(title, sub, color, 2.6);
   wilds.reset();
@@ -214,9 +219,9 @@ async function start() {
   };
 
   /** After a rebuild: if a house now stands where the player is, step them out onto open ground. */
-  const clearOfHouses = () => {
+  const clearOfHouses = (f: { x: number; z: number } = stage.feet) => {
     if (roomMode || locomotion.flying) return;
-    const f = stage.feet, down = new THREE.Vector3(0, -1, 0);
+    const down = new THREE.Vector3(0, -1, 0);
     const blocked = (x: number, z: number) => {
       const g = terrain.height(x, z);
       const hit = physics.raycast(new THREE.Vector3(x, g + 30, z), down, 29.6);
@@ -248,6 +253,7 @@ async function start() {
     terrain.restore();
     settle(id);
     const next = land.now.build(physics);
+    next.keepouts.push(TOWER_YARD);
     Object.assign(village, { update: next.update, restore: next.restore, keepouts: next.keepouts, lamps: next.lamps });
     village.buildings.splice(0, Infinity, ...next.buildings);
     terrain.lay(next.keepouts);
@@ -273,13 +279,47 @@ async function start() {
   let journey: { go: () => void; t: number; gone: boolean } | null = null;
   /** `wait`: seconds before setting off, in which another choice can still be made. */
   const journeyTo = (go: () => void, wait = 0) => { if (!journey || journey.gone || journey.t < 0) journey = { go, t: -wait, gone: false }; };
+  /** Home, to the tower, whatever was going on. */
+  const goHome = () => {
+    if (roomMode || ROOM_PAGE) return;
+    journeyTo(() => {
+      casting.end();
+      setLoadout(battlePowers === 'elements' ? ELEMENTS : WIZARD, false);
+      game.start('free');
+      tower.enter(land.now.id, game.deeds);
+      locomotion.haven = true;
+      const d = tower.door;
+      locomotion.place(d.x, d.z, d.yaw);
+    });
+  };
+  tower.onLeap = () => { locomotion.haven = false; ui.say(land.now.name, 'Point flame at the ground to fly', land.now.color, 2.6); };
+  tower.onTravel = (to, x, z) => {
+    map = to;
+    try { localStorage.setItem('staffcraft.map', map); } catch { /* private browsing */ }
+    journeyTo(() => {
+      tower.leave(); locomotion.haven = false;
+      game.start('free');
+      // where they pointed, or the nearest dry and level ground to it
+      const r = land.now, safe = (x: number, z: number) => terrain.open(x, z) && r.shore(x, z) > 1.2 && Math.hypot(x, z) < 98;
+      let at: [number, number] | null = null;
+      for (let d = 0; d < 60 && !at; d += 2) for (let k = 0, n = d ? 14 : 1; k < n && !at; k++) { const a = (k / n) * Math.PI * 2 + d, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; if (safe(px, pz)) at = [px, pz]; }
+      at ??= [0, 9];
+      locomotion.place(at[0], at[1], Math.atan2(at[0], at[1])); clearOfHouses({ x: at[0], z: at[1] });
+      ui.say(r.name, r.arrive, r.color, 3.2);
+    });
+  };
   const onJourney = (dt: number) => {
     if (!journey) return;
     journey.t += dt;
     const k = journey.gone ? 1 - (journey.t - 0.15) / 0.7 : journey.t / 0.25;
     veil.visible = k > 0;
     veil.material.opacity = THREE.MathUtils.clamp(k, 0, 1);
-    if (!journey.gone && k > 1.2) { journey.go(); journey.gone = true; journey.t = 0; }
+    if (!journey.gone && k > 1.2) {
+      const j = journey;
+      j.gone = true; j.t = 0; j.go();
+      // one journey can lead straight on to another: stay in the dark until that one is done too
+      if (journey !== j) journey.t = 0.25;
+    }
     else if (journey.gone && k <= 0) { journey = null; veil.visible = false; }
   };
 
@@ -368,28 +408,36 @@ async function start() {
   terrain.onBurn = (c, r, strength) => nature.ignite(c, r * 0.85, Math.min(1, strength + 0.15));
   nature.onWind = (w) => { const l = Math.hypot(w.x, w.z), k = l > 0.01 ? Math.min(0.3, l * 0.035) / l : 0; meadow.wind.set(w.x * k, w.z * k, Math.min(3, l * 0.5)); };
 
+  /** Starts whatever was picked on the menu. */
+  const begin = (choice: MenuChoice) => {
+    locomotion.haven = false;
+    if (choice === 'elements') {
+      setLoadout(ELEMENTS, false);
+      const go = () => { game.start('free'); ui.say('The Elements', 'Fire, water, earth and air', '#5fd0ff', 2.6); equipGroup(gi); };
+      if (mapFor('free') !== land.now.id) journeyTo(go); else go();
+    } else {
+      // from the table back to the room itself
+      if (roomMode && choice !== 'table' && table.on) { table.end(); enterRoom(); roomNext = choice; return; }
+      setLoadout(choice === 'free' ? WIZARD : battlePowers === 'elements' ? ELEMENTS : WIZARD, false);
+      if (mapFor(choice) !== land.now.id) journeyTo(() => game.start(choice)); else game.start(choice);
+    }
+  };
   const music = new Music(fx.sfx);
   const ui = new UI(scene, camera, {
     start: (choice) => {
       ui.hide();
-      if (choice === 'elements') {
-        setLoadout(ELEMENTS, false);
-        const go = () => { game.start('free'); ui.say('The Elements', 'Fire, water, earth and air', '#5fd0ff', 2.6); equipGroup(gi); };
-        if (mapFor('free') !== land.now.id) journeyTo(go); else go();
-      } else {
-        // from the table back to the room itself
-        if (roomMode && choice !== 'table' && table.on) { table.end(); enterRoom(); roomNext = choice; return; }
-        setLoadout(choice === 'free' ? WIZARD : battlePowers === 'elements' ? ELEMENTS : WIZARD, false);
-        if (mapFor(choice) !== land.now.id) journeyTo(() => game.start(choice)); else game.start(choice);
-      }
+      // out of the tower and into it, with a moment of dark between
+      if (tower.on) { journeyTo(() => { tower.leave(); begin(choice); }); return; }
+      begin(choice);
     },
+    tower: () => { ui.hide(); goHome(); },
     map: (id) => {
       map = realm(id).id;
       try { localStorage.setItem('staffcraft.map', map); } catch { /* private browsing */ }
       // straight there, unless a fight is on: then it is for the next one
       if (game.playing) { pushMenu(); return; }
       ui.hide();
-      journeyTo(() => { const { name, arrive, color } = realm(map); game.start('free'); ui.say(name, arrive, color, 3.2); });
+      journeyTo(() => { const { name, arrive, color } = realm(map); tower.leave(); locomotion.haven = false; game.start('free'); ui.say(name, arrive, color, 3.2); });
     },
     rebuild: () => { rebuild(); ui.hide(); },
     turn: (snap) => { locomotion.snapTurn = snap; try { localStorage.setItem('staffcraft.turn', snap ? '1' : '0'); } catch { /* private browsing */ } pushMenu(); },
@@ -454,13 +502,13 @@ async function start() {
   // --- VR input
   boons.onPick = (b) => { game.picked(b); };
   const xr = new XRInput(renderer, player, scene, camera, {
-    castBegin: (aim) => { if (cinema.skip()) return; if (ui.open) { ui.click(); } else if (!boons.click()) casting.begin(aim); },
+    castBegin: (aim) => { if (cinema.skip()) return; if (ui.open) { ui.click(); } else if (!boons.click() && !tower.click()) casting.begin(aim); },
     castEnd: () => casting.end(),
     palmPush: (aim) => { if (!ui.open && loadout === WIZARD && !bending.canShove(aim.dir)) spells.palmPush(aim); },
     cycleSpell: (step) => { cycle(step); xr.haptic(0.3, 30); },
     menu: () => { if (!cinema.skip()) toggleMenu(); },
     teleport: (target) => { tips.done[0] = true; if (mount.riding) return; bending.ride.drop(); locomotion.dashTo(target); },
-    groundY: (x, z) => terrain.height(x, z),
+    groundY: (x, z) => (tower.on ? stage.ground(x, z) : terrain.height(x, z)),
   });
   stage.onHaptic = (s, ms) => xr.haptic(s, ms);
   xr.feels = () => buzz;
@@ -639,7 +687,7 @@ async function start() {
   document.addEventListener('mousedown', (e) => {
     if (!desktopActive || e.button !== 0) return;
     if (cinema.skip()) return;
-    if (ui.open) { ui.click(); } else if (!boons.click()) casting.begin(desktopAim());
+    if (ui.open) { ui.click(); } else if (!boons.click() && !tower.click()) casting.begin(desktopAim());
   });
   document.addEventListener('mouseup', (e) => { if (desktopActive && e.button === 0) casting.end(); });
   document.addEventListener('wheel', (e) => { if (desktopActive) equip(gi, ii + Math.sign(e.deltaY), 'power', Math.sign(e.deltaY)); });
@@ -718,6 +766,7 @@ async function start() {
   const dustColor = new THREE.Color('#d8c8a8');
   const rubbleColor = new THREE.Color();
 
+  let testTips: (() => (THREE.Vector3 | null)[]) | null = null; // fingertips at the tower's table
   let testHands: (() => (THREE.Vector3 | null)[]) | null = null; // and move them
   let testFlat: (() => (THREE.Vector3 | null)[]) | null = null;
   let testTable: (() => [(THREE.Vector3 | null)[], (THREE.Vector3 | null)[], boolean, boolean]) | null = null; // and reach into the tabletop
@@ -827,6 +876,7 @@ async function start() {
     const aim = aimOverride !== undefined ? aimOverride : inVR ? xr.aim() : desktopActive ? desktopAim() : null;
     const bend = !!power().move;
     boons.point(ui.open ? null : aim);
+    if (tower.on && !ui.open) tower.point(casting.held ? null : aim, casting.held ? [] : testTips ? testTips() : inVR ? [xr.pokeTip()] : []);
     boons.update(realDt, worldDt);
     if (ui.open) {
       ui.point(aim, inVR);
@@ -841,7 +891,7 @@ async function start() {
       bending.update(dt, bend ? aim : null, left);
       // the laser hides while a beam or tether is already showing the line
       const holding = bend ? bending.holding : spells.holding;
-      guide.update(realDt, holding ? null : aim, powerColor, camera, bend ? bending.area : spells.area, bend || !spells.beaming);
+      guide.update(realDt, holding || tower.busy ? null : aim, powerColor, camera, bend ? bending.area : spells.area, bend || !spells.beaming);
     }
     room.update(stage.head, hands);
     if (table.on && !ui.open) { const [palms, points, l, r] = testTable ? testTable() : [hands, inVR ? xr.pinchPoints() : [null, null], xr.leftPinch, xr.rightPinch] as const; table.update(realDt, dt, [...palms], [...points], l, r, testFlat ? testFlat() : inVR ? xr.flatHands() : undefined, camera.position); }
@@ -862,6 +912,8 @@ async function start() {
     if (titan.ready && !giantWas && !ui.open && giantTold < (game.playing ? 4 : 1)) { giantTold++; ui.say('Giant form is ready', inVR ? 'Hold both arms up to the sky' : 'Press B', '#ffd98a', 3); fx.sfx.charge(0.6); }
     giantWas = titan.ready;
     folk.update(worldDt, horde.list);
+    tower.show(!roomMode && !table.on);
+    tower.update(ui.open ? 0 : realDt, worldDt);
     weather.indoors = roomMode;
     weather.update(worldDt, realDt);
     nature.update(worldDt);
@@ -920,7 +972,7 @@ async function start() {
     });
 
     // --- shadows are only redrawn when something that casts one has moved
-    const moved = world.follow(here().x, here().z);
+    const moved = world.follow(here().x, here().z, tower.on ? TOWER_Y : 0);
     if (moved || physics.awake > 0 || world.animating || frameNo % 30 === 0) renderer.shadowMap.needsUpdate = true;
 
     // --- status readouts
@@ -975,7 +1027,7 @@ async function start() {
         setRoomMode: (on: boolean) => { if (on) { roomMode = true; enterRoom(); } else leaveRoom(); },
         setLook: (y: number, p: number) => { yaw = y; pitch = p; },
         setQuality: (q: number) => { quality = q; applyQuality(); },
-        cinema, snap, pushMenu, titan, weather, mount, table, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
+        cinema, snap, tower, goHome, setTips: (f: typeof testTips) => { testTips = f; }, pushMenu, titan, weather, mount, table, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
         setGrips: (f: (() => Aim | null) | null) => { testGrips = f; },
         meadow, water, nature, body, bodyMove, wilds, scenery, land, travel, setMap: (id: RealmId) => { map = id; },
       },

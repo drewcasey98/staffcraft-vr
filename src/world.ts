@@ -888,15 +888,15 @@ export class World {
    * Keeps the shadows centred on the player (in coarse steps, so they don't shimmer).
    * Returns true when the shadow map needs redrawing.
    */
-  follow(x: number, z: number): boolean {
+  follow(x: number, z: number, y = 0): boolean {
     // the ring of detail moves with the player too, in steps
     const moved = Math.hypot(x - this.treesAt.x, z - this.treesAt.y) > 5;
     if (moved) { this.treesAt.set(x, z); for (const s of this.scatters) s.show(x, z); }
     if (moved || this.treesDirty) this.layoutTrees();
     const tx = Math.round(x / 6) * 6, tz = Math.round(z / 6) * 6;
     const t = this.sun.target.position;
-    if (t.x === tx && t.z === tz && t.y === 0) return false;
-    t.set(tx, 0, tz);
+    if (t.x === tx && t.z === tz && t.y === y) return false;
+    t.set(tx, y, tz);
     this.sun.position.copy(this.sunDir).multiplyScalar(120).add(t);
     this.sun.target.updateMatrixWorld();
     return true;

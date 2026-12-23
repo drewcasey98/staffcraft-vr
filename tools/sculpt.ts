@@ -1,5 +1,5 @@
 /**
- * Sculpts every enemy and packs the result into `src/shapes.bin` and `src/shapes.json`.
+ * Sculpts every enemy, and the wizard's tower, and packs the result into `src/shapes.bin` and `src/shapes.json`.
  *
  *   node tools/sculpt.ts            everything
  *   node tools/sculpt.ts golem      only shapes whose name starts with "golem" (the rest are kept as they are)
@@ -11,6 +11,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
 import { finish, net, type F, type Mesh, type V } from './clay.ts';
 import { BODIES } from './bodies.ts';
+import { TOWER } from './tower.ts';
 
 export interface Shape { f: F; hot?: F; tris: number; cells?: number; crease?: number; lo?: V; hi?: V; /** A limb that is seen from everywhere is better kept even. */ even?: boolean }
 interface Entry { at: V; size: V; v: number; n: number; i: number; k: number }
@@ -53,7 +54,7 @@ const old: Record<string, Entry> = existsSync(JSON_) ? JSON.parse(readFileSync(J
 const oldBin = existsSync(BIN) ? readFileSync(BIN) : Buffer.alloc(0);
 const vs: Buffer[] = [], out: Record<string, Entry> = {};
 let at = 0, tris = 0;
-for (const [name, make] of Object.entries(BODIES)) {
+for (const [name, make] of Object.entries({ ...BODIES, ...TOWER })) {
   let vb: Buffer, ib: Buffer, e: Omit<Entry, 'v' | 'i'>;
   const was = old[name];
   if (was && only && !only.split(',').some((o) => name.startsWith(o))) {
