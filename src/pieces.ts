@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { pieceMaterial, TILE, TILE_M } from './atlas';
+import { pieceMaterial, sculptMaterial, skins, TILE, TILE_M } from './atlas';
+import { loadShapes, shapeGeometry } from './shapes';
 import type { Wedge } from './slice';
 import type { Tree } from './world';
 import { SIZE as LAND } from './terrain';
@@ -65,6 +66,13 @@ export interface Piece {
   locked: boolean;
   pending: boolean;
   lower: boolean; // the still-standing half of a cut piece
+  /** What it looks like, when that is not a box (shapes.ts). To everything that touches it, it is still one. */
+  shape: string | null;
+  /** The fire in its seams: a colour packed into one number, and how bright. */
+  ember: number;
+  emberK: number;
+  /** How fine its texture is, in eighths (sculpted pieces only). */
+  grain: number;
 }
 
 export interface PieceSpec {
@@ -86,6 +94,11 @@ export interface PieceSpec {
   window?: boolean;
   /** Can't be knocked loose, broken or cut (the real floor). */
   locked?: boolean;
+  shape?: string;
+  ember?: THREE.Color;
+  emberK?: number;
+  /** How fine the texture is on a sculpted piece (1: as on a wall). */
+  grain?: number;
 }
 
 export interface Impact { point: THREE.Vector3; strength: number }
@@ -133,7 +146,7 @@ class Bucket {
     return t0 <= t1 ? t0 : -1;
   }
 }
-const TMP = new THREE.Vector3();
+const TMP = new THREE.Vector3(), LO = new THREE.Vector3(), HI = new THREE.Vector3();
 const NEAR = 24; // metres around the player where everything is solid
 
 /** One draw call's worth of pieces. */
@@ -149,11 +162,14 @@ class Pool {
   private hi = -1;
   private attrs = false;
   private colors = false;
+  /** Sculpted pieces are costly to draw, so their pools keep no empty slots in the middle, and know where they reach. */
+  private readonly worn: (Piece | null)[] | null;
 
-  constructor(scene: THREE.Scene, box: THREE.BufferGeometry, material: THREE.Material, readonly cap: number, readonly sphere: THREE.Sphere | null) {
+  constructor(scene: THREE.Scene, private readonly shared: THREE.BufferGeometry, material: THREE.Material, readonly cap: number, readonly sphere: THREE.Sphere | null, readonly shape: string | null = null) {
+    const box = shared;
     const geo = new THREE.BufferGeometry();
     geo.setIndex(box.index);
-    for (const name of ['position', 'normal', 'uv']) geo.setAttribute(name, box.attributes[name]);
+    for (const name in box.attributes) geo.setAttribute(name, box.attributes[name]);
     this.aTile = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
     this.aUvOff = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
     geo.setAttribute('aTile', this.aTile);
@@ -166,22 +182,44 @@ class Pool {
     this.mesh.castShadow = this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = !!sphere;
     this.mesh.boundingSphere = sphere;
+    this.worn = shape ? [] : null;
+    if (shape) { this.mesh.boundingSphere = new THREE.Sphere(); this.mesh.frustumCulled = true; }
     scene.add(this.mesh);
   }
 
   /** Give a piece a slot here. */
   take(p: Piece) {
     p.pool = this;
-    p.index = this.free.length ? this.free.pop()! : Math.min(this.high++, this.cap - 1);
-    this.aTile.setXYZ(p.index, p.tile, p.fit ? 1 : 0, p.window ? -1 : p.glow);
-    this.aUvOff.setXYZ(p.index, p.uvOff.x, p.uvOff.y, p.uvOff.z);
+    if (this.worn) {
+      let i = this.worn.findIndex((q) => !q);
+      if (i < 0) i = this.worn.length;
+      this.worn[p.index = i] = p;
+      this.aTile.setXYZ(i, p.tile + 64 * p.grain, p.uvOff.x, p.glow);
+      this.aUvOff.setXYZ(i, p.uvOff.y, p.ember, p.emberK);
+    } else {
+      p.index = this.free.length ? this.free.pop()! : Math.min(this.high++, this.cap - 1);
+      this.aTile.setXYZ(p.index, p.tile, p.fit ? 1 : 0, p.window ? -1 : p.glow);
+      this.aUvOff.setXYZ(p.index, p.uvOff.x, p.uvOff.y, p.uvOff.z);
+    }
     this.mesh.setColorAt(p.index, p.tint);
     this.attrs = this.colors = true;
     if (p.index >= this.mesh.count) this.mesh.count = p.index + 1;
   }
 
-  get full() { return this.free.length === 0 && this.high >= this.cap; }
+  get full() { return this.worn ? this.worn.length >= this.cap && this.worn.every((q) => q) : this.free.length === 0 && this.high >= this.cap; }
 
+  /** The piece is gone: its slot can be used again. */
+  release(p: Piece) {
+    if (!this.worn) { this.free.push(p.index); return; }
+    this.worn[p.index] = null;
+    while (this.worn.length && !this.worn[this.worn.length - 1]) this.worn.pop();
+    this.mesh.count = this.worn.length;
+    this.mesh.visible = this.worn.length > 0;
+    this.moved = true;
+  }
+  private moved = false;
+
+  setEmber(p: Piece) { this.aUvOff.setY(p.index, p.ember); this.aUvOff.setZ(p.index, p.emberK); this.attrs = true; }
   setGlow(p: Piece, glow: number) { this.aTile.setZ(p.index, glow); this.attrs = true; }
   setTint(p: Piece, color: THREE.Color) { this.mesh.setColorAt(p.index, color); this.colors = true; }
 
@@ -203,7 +241,7 @@ class Pool {
     const g = this.mesh.geometry;
     this.mesh.removeFromParent();
     // the box itself is shared with every other pool
-    for (const name of ['position', 'normal', 'uv']) g.deleteAttribute(name);
+    for (const name in this.shared.attributes) g.deleteAttribute(name);
     g.setIndex(null);
     g.dispose();
     this.mesh.dispose();
@@ -211,6 +249,15 @@ class Pool {
 
   /** Sends changed instance data to the GPU. */
   flush() {
+    if (this.worn && (this.hi >= 0 || this.moved)) {
+      this.moved = false;
+      this.mesh.visible = this.worn.length > 0;
+      const s = this.mesh.boundingSphere!, lo = LO.setScalar(1e9), hi = HI.setScalar(-1e9);
+      let r = 0;
+      for (const p of this.worn) if (p) { lo.min(p.pos); hi.max(p.pos); r = Math.max(r, p.radius); }
+      s.center.addVectors(lo, hi).multiplyScalar(0.5);
+      s.radius = hi.distanceTo(lo) / 2 + r;
+    }
     if (this.hi >= 0) {
       this.mesh.instanceMatrix.addUpdateRange(this.lo * 16, (this.hi - this.lo + 1) * 16);
       this.mesh.instanceMatrix.needsUpdate = true;
@@ -249,14 +296,32 @@ export class Physics {
   private nextStructure = 0;
   private pools: Pool[] = [];
   private main!: Pool;
-  /** Boxes that are only looked at: drawn like every other piece, but nothing can touch them. The owner moves them and calls `flush`. */
-  puppet(specs: { size: THREE.Vector3; tile: number; tint: THREE.Color; glow?: number }[]) {
-    const pool = this.makePool(specs.length, null), list = specs.map((s) => ({ ...s, pos: new THREE.Vector3(0, -80, 0), quat: new THREE.Quaternion(), glow: s.glow ?? 0, fit: false, window: false, uvOff: new THREE.Vector3(Math.random(), Math.random(), Math.random()), radius: s.size.length() / 2, pool: null, index: -1 }) as unknown as Piece);
-    for (const p of list) { pool.take(p); pool.write(p, this.tmpM); }
-    return { list, mesh: pool.mesh, move: () => { for (const p of list) pool.write(p, this.tmpM); pool.flush(); } };
+  /** Pieces that are only looked at: drawn like every other, but nothing can touch them. The owner moves them and calls `move`. */
+  puppet(specs: { size: THREE.Vector3; tile: number; tint: THREE.Color; glow?: number; shape?: string }[]) {
+    const boxes = specs.filter((s) => !s.shape).length, pool = boxes ? this.makePool(boxes, null) : null;
+    const list = specs.map((s) => ({
+      ...s, pos: new THREE.Vector3(0, -80, 0), quat: new THREE.Quaternion(), glow: s.glow ?? 0, fit: false, window: false, uvOff: new THREE.Vector3(Math.random(), Math.random(), Math.random()),
+      radius: s.size.length() / 2, pool: null, index: -1, shape: s.shape ?? null, ember: 0, emberK: 0, grain: 8,
+    }) as unknown as Piece);
+    for (const p of list) (p.shape ? this.poolFor(p.shape) : pool!).take(p);
+    const pools = new Set(list.map((p) => p.pool!));
+    const move = () => { for (const p of list) p.pool!.write(p, this.tmpM); for (const q of pools) q.flush(); };
+    /** Sent far below the world when nobody should see it (its shapes share their draw calls with everything else). */
+    const hide = () => { for (const p of list) p.pos.set(0, -80, 0); for (const p of list) p.pool!.hide(p); for (const q of pools) q.flush(); };
+    move();
+    return { list, move, hide };
   }
 
-  private makePool!: (cap: number, sphere: THREE.Sphere | null) => Pool;
+  private makePool!: (cap: number, sphere: THREE.Sphere | null, shape?: string) => Pool;
+  private shaped = new Map<string, Pool[]>();
+  /** Somewhere to draw one more piece of this shape. */
+  private poolFor(shape: string) {
+    let list = this.shaped.get(shape);
+    if (!list) this.shaped.set(shape, (list = []));
+    let pool = list.find((q) => !q.full);
+    if (!pool) list.push((pool = this.makePool(shape === 'chunk' ? 256 : 32, null, shape)));
+    return pool;
+  }
   /** Pieces of the village under construction, waiting for `finishVillage` to hand them to a block of the map. */
   private waiting: Piece[] | null = null;
   /** Standing pieces by where they stand, so powers only look at what is near them. */
@@ -283,7 +348,7 @@ export class Physics {
   private ez = new THREE.Vector3();
 
   async init(scene: THREE.Scene, atlas: THREE.DataArrayTexture) {
-    await RAPIER.init();
+    await Promise.all([RAPIER.init(), loadShapes()]);
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.events = new RAPIER.EventQueue(true);
 
@@ -296,8 +361,8 @@ export class Physics {
     }
     this.pan = this.world.createCollider(RAPIER.ColliderDesc.cuboid(H + 300, 0.5, H + 300).setTranslation(0, -8.2, 0).setFriction(0.9), this.groundBody);
 
-    const box = new THREE.BoxGeometry(1, 1, 1), material = pieceMaterial(atlas);
-    this.makePool = (cap, sphere) => { const pool = new Pool(scene, box, material, cap, sphere); this.pools.push(pool); return pool; };
+    const box = new THREE.BoxGeometry(1, 1, 1), material = pieceMaterial(atlas), sculpted = sculptMaterial(atlas);
+    this.makePool = (cap, sphere, shape) => { const pool = shape ? new Pool(scene, shapeGeometry(shape), sculpted, cap, null, shape) : new Pool(scene, box, material, cap, sphere); this.pools.push(pool); return pool; };
     this.main = this.makePool(CAP, null);
     this.mesh = this.main.mesh;
 
@@ -548,7 +613,7 @@ export class Physics {
       this.unbucket(p);
       this.disturbed.delete(p);
       this.dropBody(p);
-      p.pool?.free.push(p.index);
+      p.pool?.release(p);
       this.byStructure.delete(p.structure);
     }
     for (let i = this.pieces.length - 1; i >= 0; i--) if (set.has(this.pieces[i])) this.pieces.splice(i, 1);
@@ -572,9 +637,10 @@ export class Physics {
     const piece: Piece = {
       body: null!, collider: null, pool: null, index: -1, bucket: null, size, radius: size.length() * 0.5, pos: s.p.clone(), quat: q.clone(), mass, density,
       tile: s.tile, fit: !!s.fit, glow: s.glow ?? 0, tint: s.tint ?? WHITE, uvOff: s.uvOff ?? new THREE.Vector3(),
-      home: { p: s.p.clone(), q: q.clone() }, kind, frag: s.frag ?? Math.max(size.x, size.y, size.z) < 0.5, temp, gone: false,
+      home: { p: s.p.clone(), q: q.clone() }, kind, frag: s.frag ?? (Math.max(size.x, size.y, size.z) < 0.5 || (!!s.shape && (s.tile === TILE.cloth || s.tile === TILE.steel))), temp, gone: false,
       supports: [], dependents: [], nSupports: 0, grounded: false, structure: s.structure ?? -1, owner: s.owner ?? null,
       born: this.time, thrown: -99, pending: false, lower: false, window: !!s.window, windowHome: !!s.window && !temp, locked: !!s.locked,
+      shape: s.shape ?? null, ember: s.ember ? s.ember.getHex(THREE.LinearSRGBColorSpace) : 0, emberK: s.emberK ?? 0, grain: Math.round((s.grain ?? 1) * 8),
     };
     if (kind !== 'fixed') this.makeBody(piece, kind === 'kinematic');
     this.live.add(piece);
@@ -591,7 +657,7 @@ export class Physics {
       this.shelve(piece);
     }
     if (later) later.push(piece);
-    else { this.main.take(piece); this.write(piece); }
+    else { (piece.shape ? this.poolFor(piece.shape) : this.main).take(piece); this.write(piece); }
     return piece;
   }
 
@@ -634,7 +700,7 @@ export class Physics {
     if (p.temp) {
       this.unbucket(p);
       if (p.kind === 'dynamic' && !p.owner) this.tempCount--;
-      p.pool?.free.push(p.index);
+      p.pool?.release(p);
       if (p.lower) for (const s of p.supports) { const i = s.dependents.indexOf(p); if (i >= 0) s.dependents.splice(i, 1); }
     } else {
       this.disturbed.add(p);
@@ -774,7 +840,8 @@ export class Physics {
     const { tile, fit } = plainTile(p);
     const out: Piece[] = [];
     const origin = p.pos.clone(), q = p.quat.clone();
-    const spec = { tint: p.tint, density: p.density, uvOff: p.uvOff, fit, tile };
+    // a body of stone comes apart into stones, a wall into blocks
+    const spec = { tint: p.tint, density: p.density, uvOff: p.uvOff, fit, tile, shape: p.shape ? 'chunk' : undefined, ember: p.ember, emberK: p.emberK * 0.6, grain: p.grain };
     this.remove(p);
     for (let i = 0; i < n[0]; i++) for (let j = 0; j < n[1]; j++) for (let k = 0; k < n[2]; k++) {
       const lo = [bounds[0][i], bounds[1][j], bounds[2][k]];
@@ -782,9 +849,10 @@ export class Physics {
       const local = new THREE.Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2);
       const f = this.add({
         p: origin.clone().add(local.clone().applyQuaternion(q)), q, size: new THREE.Vector3(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]),
-        tile: spec.tile, fit: false, tint: spec.tint, density: spec.density, kind: 'dynamic', temp: true,
+        tile: spec.tile, fit: false, tint: spec.tint, density: spec.density, kind: 'dynamic', temp: true, shape: spec.shape, emberK: spec.emberK, grain: spec.grain / 8,
         uvOff: spec.fit ? new THREE.Vector3(Math.random(), Math.random(), Math.random()) : spec.uvOff.clone().addScaledVector(local, 1 / TILE_M),
       });
+      if (spec.shape) { f.ember = spec.ember; f.pool!.setEmber(f); }
       const spin = new THREE.Vector3().crossVectors(w, local.applyQuaternion(q));
       f.body.setLinvel({ x: lv.x + spin.x, y: lv.y + spin.y, z: lv.z + spin.z }, true);
       f.body.setAngvel(av, true);
@@ -798,6 +866,8 @@ export class Physics {
   /** Enemy parts are moved by hand, not by forces. */
   /** How brightly a piece glows. */
   setGlow(p: Piece, glow: number) { p.glow = glow; p.pool?.setGlow(p, glow); }
+  /** How hot its seams are. */
+  setEmber(p: Piece, k: number, color?: THREE.Color) { p.emberK = k; if (color) p.ember = color.getHex(THREE.LinearSRGBColorSpace); if (p.shape) p.pool?.setEmber(p); }
 
   moveKinematic(p: Piece, pos: THREE.Vector3, quat: THREE.Quaternion) {
     if (p.gone || p.kind !== 'kinematic') return;
@@ -823,6 +893,7 @@ export class Physics {
   stack(top: Piece, below: Piece) { top.supports.push(below); top.nSupports++; below.dependents.push(top); }
 
   step(dt: number) {
+    skins.uBeat.value = this.time;
     this.impacts.length = 0;
     this.shatters.length = 0;
     this.collapses.length = 0;
@@ -873,7 +944,7 @@ export class Physics {
         if (this.impacts.length < 6 && accel > 150) this.impacts.push({ point: piece.pos.clone(), strength: Math.min(accel / BREAK_ACCEL, 2) });
         if (piece.kind === 'fixed') {
           if (accel > RELEASE_ACCEL && toRelease.length < 12) toRelease.push(piece);
-        } else if (piece.kind === 'dynamic' && !piece.frag && accel > BREAK_ACCEL && toBreak.length < 4 && !toBreak.includes(piece)) toBreak.push(piece);
+        } else if (piece.kind === 'dynamic' && !piece.frag && accel > (piece.shape ? BREAK_ACCEL * 2.2 : BREAK_ACCEL) && toBreak.length < 4 && !toBreak.includes(piece)) toBreak.push(piece);
       }
     });
     for (const p of toRelease) this.release(p);

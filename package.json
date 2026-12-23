@@ -1,13 +1,14 @@
 {
   "name": "staffcraft-vr",
-  "version": "5.12.0",
+  "version": "5.13.0",
   "private": true,
   "type": "module",
   "description": "A VR wizard game for Meta Quest, playable in the Quest browser (WebXR).",
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
-    "preview": "vite preview --host"
+    "preview": "vite preview --host",
+    "sculpt": "node tools/sculpt.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

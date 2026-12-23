@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Horde, type PartDef } from './enemies';
+import { Horde, part, type PartDef } from './enemies';
 import { Boss, onGround, type Move } from './boss';
 import { PLAY_RADIUS } from './terrain';
 import { TILE } from './atlas';
@@ -9,6 +9,7 @@ import { TILE } from './atlas';
  * brings the lake with it: the water rises while it fights, which slows nobody
  * down but makes lightning a very good idea.
  */
+type V3 = [number, number, number];
 const SEG = 21; // body segments behind the head
 const GAP = 2.15; // metres between them
 const HEAD = SEG, JAW = SEG + 1;
@@ -16,40 +17,26 @@ const AQUA = new THREE.Color('#5fd0ff'), FOAM = new THREE.Color('#e6fbff');
 const Z = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0);
 
 function parts(): PartDef[] {
-  const out: PartDef[] = [], S = TILE.scales, zero: [number, number, number] = [0, 0, 0];
-  const add = (bone: number, size: [number, number, number], offset: [number, number, number], tile: number, tint: string, o: Partial<PartDef> = {}) => out.push({ size, offset, tile, tint, bone, pivot: zero, swing: 'none', ...o });
+  const out: PartDef[] = [], S = TILE.scales, H = TILE.hide, B = TILE.bone, zero: V3 = [0, 0, 0], GOLD = '#e8d6a0', FIN = '#ff8a5a', DEEP = '#2f8f94';
+  const add = (bone: number, shape: string, tile: number, tint: string, o: Parameters<typeof part>[4] = {}) => out.push(part(shape, 'none', zero, tile, { bone, tint, bright: tile === S ? 1.6 : tile === H ? 1.3 : 1, ...o }));
   for (let i = 0; i < SEG; i++) {
-    const k = i / (SEG - 1), w = (i < 5 ? 0.72 + i * 0.045 : 0.92 * (1 - ((i - 5) / (SEG - 5)) ** 1.6 * 0.8)), len = 0.86;
-    const top = i % 2 ? '#3fae9e' : '#4cc2b0';
-    add(i, [w, w * 0.8, len], [0, 0, 0], S, top, { bright: 1.55 });
-    add(i, [w * 0.72, w * 0.2, len * 0.98], [0, -w * 0.42, 0], TILE.hide, '#ffeec8');
-    for (const s of [-1, 1]) add(i, [w * 0.16, w * 0.72, len * 1.12], [s * w * 0.5, w * 0.04, -0.06], S, '#2f8f94', { rot: [0, s * 0.12, s * 0.3], bright: 1.55 });
-    if (i > 0) add(i, [0.05, w * (0.75 - k * 0.3), 0.5], [0, w * 0.68, -0.12], TILE.hide, '#ff8a5a', { rot: [-0.6, 0, 0], bright: 1.2 });
-    if (i === 4 || i === 8 || i === 12) {
-      const id = `back${i}`;
-      add(i, [w * 1.08, 0.12, 0.8], [0, w * 0.46, 0.05], TILE.plate, '#e8d6a0', { plate: id, rot: [0.12, 0, 0] });
-      for (const s of [-1, 1]) { add(i, [0.12, w * 0.6, 0.76], [s * w * 0.62, w * 0.12, 0.05], TILE.plate, '#e8d6a0', { plate: id, rot: [0, 0, s * 0.3] }); add(i, [0.1, 0.42, 0.12], [s * w * 0.4, w * 0.72, 0], TILE.bone, '#fff2d8', { plate: id, rot: [-0.3, 0, -s * 0.5] }); }
-    }
+    const k = i / (SEG - 1), w = i < 5 ? 0.76 + i * 0.045 : 0.96 * (1 - ((i - 5) / (SEG - 5)) ** 1.6 * 0.8);
+    add(i, 'wyrm.joint', S, i % 2 ? '#3fae9e' : '#4cc2b0', { by: [w, w, 0.92] });
+    if (i > 0) add(i, 'wyrm.fin', H, FIN, { by: [1.1, w * (1.25 - k * 0.4), 1.15], move: [0, w * 0.34, -0.1] });
+    if (i === 4 || i === 8 || i === 12) add(i, 'wyrm.shell', TILE.steel, GOLD, { plate: `back${i}`, by: [w * 0.98, w * 0.98, 0.95], move: [0, 0.02, 0.05] });
   }
-  // tail fluke
-  for (const s of [-1, 1]) add(0 + SEG - 1, [0.5, 0.05, 0.8], [s * 0.26, 0, -0.6], TILE.hide, '#ff8a5a', { rot: [0, s * 0.6, 0], bright: 1.2 });
+  for (const s of [-1, 1]) add(SEG - 1, s < 0 ? '~wyrm.frill' : 'wyrm.frill', H, FIN, { move: [0, 0, -0.4], rot: [0, s * 0.9, 0], by: 1.1 });
   // the head
-  add(HEAD, [0.86, 0.46, 0.9], [0, 0.06, 0], S, '#4cc2b0', { bright: 1.55 });
-  add(HEAD, [0.6, 0.3, 0.8], [0, 0.0, 0.72], S, '#4cc2b0', { rot: [0.1, 0, 0], bright: 1.55 });
-  add(HEAD, [0.44, 0.14, 0.5], [0, 0.17, 0.78], S, '#2f8f94', { rot: [0.22, 0, 0], bright: 1.55 });
-  add(HEAD, [0.3, 0.3, 0.16], [0, 0.32, 0.36], TILE.glow, '#7ff0ff', { glow: 1.8, core: true, rot: [-0.9, 0, 0.785] });
-  add(HEAD, [0.5, 0.12, 0.62], [0, 0.4, 0.26], TILE.plate, '#e8d6a0', { plate: 'crest', rot: [0.35, 0, 0] });
-  add(HEAD, [0.12, 0.5, 0.2], [0, 0.62, 0.02], TILE.bone, '#fff2d8', { plate: 'crest', rot: [-0.7, 0, 0] });
+  add(HEAD, 'wyrm.head', S, '#4cc2b0'); add(JAW, 'wyrm.jaw', S, DEEP); add(JAW, 'tongue', TILE.cloth, '#ff5a5a', { move: [0, 0.07, 0.1], by: [1.3, 0.9, 1.1] });
+  out.push({ shape: 'gem', size: [0.3, 0.32, 0.18], pivot: zero, offset: [0, 0.31, 0.42], tile: TILE.glow, tint: '#7ff0ff', glow: 1.8, swing: 'none', bone: HEAD, core: true, rot: [-0.9, 0, 0] });
+  add(HEAD, 'wyrm.crest', TILE.steel, GOLD, { plate: 'crest', move: [0, 0, 0.02] });
   for (const s of [-1, 1]) {
-    add(HEAD, [0.2, 0.1, 0.24], [s * 0.34, 0.24, 0.42], TILE.glow, '#ffe070', { glow: 2, rot: [0.1, s * 0.5, s * 0.35] });
-    add(HEAD, [0.3, 0.1, 0.4], [s * 0.34, 0.33, 0.38], S, '#1f6a78', { rot: [0.15, s * 0.3, -s * 0.35] });
-    add(HEAD, [0.14, 0.14, 0.8], [s * 0.36, 0.42, -0.6], TILE.bone, '#fff2d8', { rot: [0.35, -s * 0.25, 0] });
-    for (let k = 0; k < 3; k++) add(HEAD, [0.05, 0.7 - k * 0.12, 0.44], [s * (0.52 + k * 0.04), 0.1 - k * 0.2, -0.3], TILE.hide, '#ff8a5a', { rot: [-0.2, s * 0.7, -s * (0.9 + k * 0.5)], bright: 1.2 });
-    for (let k = 0; k < 3; k++) add(HEAD, [0.07, 0.2, 0.07], [s * 0.25, -0.2, 0.52 + k * 0.22], TILE.bone, '#ffffff', { rot: [0.1, 0, 0] });
-    for (let k = 0; k < 2; k++) add(JAW, [0.06, 0.18, 0.06], [s * 0.2, 0.14, 0.62 + k * 0.28], TILE.bone, '#ffffff');
+    const m = s < 0 ? '~' : '';
+    out.push({ shape: 'eye', size: [0.12, 0.1, 0.21], pivot: zero, offset: [s * 0.342, 0.23, 0.42], tile: TILE.glow, tint: '#ffe070', glow: 2, swing: 'none', bone: HEAD, rot: [0, -s * 0.12, s * 0.35] });
+    for (let k = 0; k < 3; k++) add(HEAD, `${m}wyrm.frill`, H, FIN, { move: [s * 0.32, 0.12 - k * 0.12, -0.16], rot: [0, s * 0.65, s * (0.5 - k * 0.55)], by: 1 - k * 0.14 });
+    for (let k = 0; k < 4; k++) add(HEAD, 'fang', B, '#ffffff', { by: k === 3 ? 1.5 : 0.95, move: [s * (0.27 - k * 0.032), -0.17 - (k === 3 ? 0.05 : 0), 0.42 + k * 0.19] });
+    for (let k = 0; k < 3; k++) add(JAW, 'fang', B, '#ffffff', { by: 0.9, move: [s * (0.2 - k * 0.026), 0.12, 0.45 + k * 0.22], rot: [Math.PI, 0, 0] });
   }
-  add(JAW, [0.5, 0.13, 1.0], [0, 0, 0.5], S, '#2f8f94', { bright: 1.55 });
-  add(JAW, [0.36, 0.06, 0.8], [0, 0.08, 0.46], TILE.cloth, '#ff5a5a');
   return out;
 }
 

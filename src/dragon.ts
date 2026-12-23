@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Horde, type PartDef, type Swing } from './enemies';
+import { Horde, part, type PartDef, type Swing } from './enemies';
 import { Boss, onGround, type Move } from './boss';
 import { PLAY_RADIUS } from './terrain';
 import { TILE } from './atlas';
@@ -15,49 +15,42 @@ export const BONES = 20, TAIL_BONES = TAILS;
 const VOLT = new THREE.Color('#b8a0ff'), WHITE = new THREE.Color('#f4eeff'), DEEP = new THREE.Color('#5a3fd8');
 const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0), Zed = new THREE.Vector3(0, 0, 1);
 const O = new THREE.Vector3();
+type V3 = [number, number, number];
 
 export function dragonParts(): PartDef[] {
-  const out: PartDef[] = [], S = TILE.scales, H = TILE.hide, zero: [number, number, number] = [0, 0, 0];
-  const add = (bone: number, size: [number, number, number], offset: [number, number, number], tile: number, tint: string, o: Partial<PartDef> = {}) => out.push({ size, offset, tile, tint, bone, pivot: zero, swing: 'none', bright: tile === S ? 2.1 : tile === H ? 1.6 : 1, ...o });
-  const SKIN = '#9aa2ec', DARK = '#7078c4', BELLY = '#d8d0f0', FIN = '#8f7af0', GOLD = '#e8d6a0';
-  // body
-  add(0, [1.1, 1.0, 1.5], [0, 0, 0.3], S, SKIN); add(0, [0.86, 0.82, 1.2], [0, -0.02, -0.95], S, SKIN);
-  add(0, [0.8, 0.2, 1.4], [0, -0.5, 0.3], H, BELLY); add(0, [0.62, 0.18, 1.1], [0, -0.42, -0.9], H, BELLY);
-  for (const s of [-1, 1]) { add(0, [0.3, 0.8, 1.0], [s * 0.58, 0.1, 0.45], S, DARK, { rot: [0, 0, s * 0.25] }); add(0, [0.26, 0.6, 0.8], [s * 0.44, 0.02, -0.95], S, DARK, { rot: [0, 0, s * 0.25] }); }
-  for (let k = 0; k < 5; k++) add(0, [0.07, 0.5 - k * 0.04, 0.34], [0, 0.66 - k * 0.05, 0.8 - k * 0.5], TILE.bone, '#fff2d8', { rot: [-0.5, 0, 0] });
-  add(0, [0.4, 0.4, 0.16], [0, -0.28, 1.08], TILE.glow, '#c8a0ff', { glow: 1.8, core: true, rot: [0.5, 0, 0.785] });
-  for (const s of [-1, 1]) { add(0, [0.52, 0.62, 0.14], [s * 0.27, -0.24, 1.18], TILE.plate, GOLD, { plate: 'breast', rot: [0.45, s * 0.4, 0] }); add(0, [0.1, 0.4, 0.12], [s * 0.3, 0.12, 1.24], TILE.plate, '#ffc050', { plate: 'breast', rot: [0.2, s * 0.4, s * 0.4] }); }
-  // neck
-  for (let i = 0; i < 4; i++) { const w = 0.62 - i * 0.05; add(NECK + i, [w, w, 0.62], zero, S, SKIN); add(NECK + i, [w * 0.7, 0.14, 0.6], [0, -w * 0.5, 0], H, BELLY); add(NECK + i, [0.06, 0.4, 0.26], [0, w * 0.6, -0.05], TILE.bone, '#fff2d8', { rot: [-0.5, 0, 0] }); }
+  const out: PartDef[] = [], S = TILE.scales, H = TILE.hide, B = TILE.bone, zero: V3 = [0, 0, 0];
+  const add = (bone: number, shape: string, tile: number, tint: string, o: Parameters<typeof part>[4] = {}) => out.push(part(shape, o.swing ?? 'none', zero, tile, { bone, tint, bright: tile === S ? 2.1 : tile === H ? 1.6 : 1, ...o }));
+  const glow = (bone: number, shape: string, size: V3, offset: V3, tint: string, o: Partial<PartDef> = {}) => out.push({ shape, size, offset, bone, tint, tile: TILE.glow, pivot: zero, swing: 'none', glow: 1.8, ...o });
+  const SKIN = '#9aa2ec', DARK = '#7078c4', BELLY = '#d8d0f0', FIN = '#8f7af0', GOLD = '#e8d6a0', IVORY = '#fff2d8';
+  add(0, 'drake.body', S, SKIN); add(0, 'drake.belly', H, BELLY, { by: [1, 1.02, 1.01] });
+  for (let k = 0; k < 6; k++) add(0, 'spike', B, IVORY, { by: [0.32, 0.52 - Math.abs(k - 1.5) * 0.06, 0.5], move: [0, 0.68 - k * 0.055, 0.85 - k * 0.42], rot: [-0.6, 0, 0] });
+  glow(0, 'gem', [0.34, 0.38, 0.2], [0, -0.26, 1.08], '#c8a0ff', { core: true, rot: [0.5, 0, 0] });
+  for (const s of [-1, 1]) add(0, s < 0 ? '~iron.breast' : 'iron.breast', TILE.steel, GOLD, { plate: 'breast', by: [1.12, 0.95, 1.1], move: [0, -0.48, 0.66], rot: [0.42, 0, 0] });
+  for (let i = 0; i < 4; i++) { const w = 1.02 - i * 0.085; add(NECK + i, 'drake.neck', S, i % 2 ? DARK : SKIN, { by: [w, w, 0.72] }); }
   // head
-  add(HEAD, [0.62, 0.42, 0.66], [0, 0.04, 0.1], S, SKIN); add(HEAD, [0.42, 0.28, 0.66], [0, -0.02, 0.66], S, SKIN, { rot: [0.08, 0, 0] });
-  add(HEAD, [0.14, 0.26, 0.2], [0, 0.18, 0.86], TILE.bone, '#fff2d8', { rot: [-0.5, 0, 0] });
-  add(HEAD, [0.5, 0.12, 0.6], [0, 0.29, 0.12], TILE.plate, GOLD, { plate: 'crown', rot: [0.15, 0, 0] });
+  add(HEAD, 'drake.head', S, SKIN); add(JAW, 'drake.jaw', S, DARK); add(JAW, 'tongue', TILE.cloth, '#ff5a6a', { move: [0, 0.05, 0.02], by: [1, 0.7, 0.92] });
+  add(HEAD, 'spike', B, IVORY, { by: [0.4, 0.3, 0.6], move: [0, 0.22, 0.84], rot: [-0.5, 0, 0] });
+  add(HEAD, 'iron.greave', TILE.steel, GOLD, { plate: 'crown', by: [1.02, 0.9, 0.6], move: [0, 0.22, 0.24], rot: [-1.45, 0, 0] });
   for (const s of [-1, 1]) {
-    add(HEAD, [0.12, 0.08, 0.18], [s * 0.26, 0.14, 0.4], TILE.glow, '#fff0a0', { glow: 2, rot: [0, s * 0.4, s * 0.4] });
-    add(HEAD, [0.12, 0.12, 0.8], [s * 0.24, 0.34, -0.5], TILE.bone, '#fff2d8', { plate: 'crown', rot: [0.45, -s * 0.2, 0] });
-    add(HEAD, [0.08, 0.08, 0.5], [s * 0.33, 0.6, -1.02], TILE.bone, '#ffffff', { plate: 'crown', rot: [0.1, -s * 0.1, 0] });
-    add(HEAD, [0.05, 0.4, 0.4], [s * 0.36, 0.0, -0.2], H, FIN, { rot: [0, s * 0.7, -s * 0.8] });
-    for (let k = 0; k < 3; k++) { add(HEAD, [0.05, 0.16, 0.05], [s * 0.17, -0.18, 0.5 + k * 0.17], TILE.bone, '#ffffff'); if (k < 2) add(JAW, [0.05, 0.14, 0.05], [s * 0.14, 0.1, 0.5 + k * 0.2], TILE.bone, '#ffffff'); }
+    const m = s < 0 ? '~' : '';
+    glow(HEAD, 'eye', [0.09, 0.07, 0.15], [s * 0.228, 0.125, 0.335], '#fff0a0', { glow: 2, rot: [0, -s * 0.12, s * 0.3] });
+    add(HEAD, `${m}horn`, B, IVORY, { plate: 'crown', by: [0.75, 1.7, 1.5], move: [s * 0.13, 0.22, -0.12], rot: [-1.15, 0, 0] });
+    add(HEAD, `${m}drake.frill`, H, FIN, { move: [s * 0.2, 0.0, -0.12], rot: [0, s * 0.5, s * 0.15] });
+    add(HEAD, `${m}drake.frill`, H, FIN, { move: [s * 0.18, -0.06, -0.1], rot: [0, s * 0.55, -s * 0.55], by: 0.8 });
+    for (let k = 0; k < 4; k++) { add(HEAD, 'fang', B, '#ffffff', { by: k === 3 ? 1.05 : 0.7, move: [s * (0.185 - k * 0.027), -0.15 - (k === 3 ? 0.03 : 0), 0.4 + k * 0.155] }); if (k < 3) add(JAW, 'fang', B, '#ffffff', { by: k === 2 ? 0.95 : 0.65, move: [s * (0.125 - k * 0.022), 0.09, 0.42 + k * 0.17], rot: [Math.PI, 0, 0] }); }
   }
-  add(JAW, [0.36, 0.1, 0.78], [0, 0, 0.42], S, DARK); add(JAW, [0.24, 0.05, 0.6], [0, 0.06, 0.38], TILE.cloth, '#ff5a6a');
   // tail, with a blade at the end
-  for (let i = 0; i < TAILS; i++) { const w = 0.62 * (1 - i / (TAILS + 1.5)); add(TAIL + i, [w, w * 0.9, 0.78], zero, S, i % 2 ? DARK : SKIN); add(TAIL + i, [0.05, 0.34 - i * 0.03, 0.24], [0, w * 0.55, 0], TILE.bone, '#fff2d8', { rot: [-0.5, 0, 0] }); }
-  for (const s of [-1, 1]) add(TAIL + TAILS - 1, [0.6, 0.05, 0.7], [s * 0.26, 0, -0.55], H, FIN, { rot: [0, -s * 0.5, 0] });
-  // wings: an arm of bone, and skin stretched between the fingers
+  for (let i = 0; i < TAILS; i++) { const w = 1 - i / (TAILS + 1.5); add(TAIL + i, 'drake.neck', S, i % 2 ? DARK : SKIN, { by: [w, w, 0.88] }); }
+  add(TAIL + TAILS - 1, 'drake.blade', B, '#e8e0ff', { move: [0, 0, -0.1] });
+  // wings: an arm with muscle on it, long fingers, and skin stretched between them
   for (const s of [-1, 1]) {
-    const a = s < 0 ? WING : WING + 2, sw: Swing = s < 0 ? 'armL' : 'armR';
-    add(a, [2.3, 0.2, 0.22], [s * 1.15, 0.02, 0.35], S, DARK, { swing: sw });
-    for (let k = 0; k < 3; k++) add(a, [0.78, 0.05, 1.9 - k * 0.12], [s * (0.42 + k * 0.76), -0.02, -0.55], H, FIN, { swing: sw, rot: [0, 0, s * (k - 1) * 0.05] });
-    for (let k = 1; k < 3; k++) add(a, [0.08, 0.1, 1.9], [s * (0.04 + k * 0.76), 0.02, -0.52], TILE.bone, '#d8cce8', { swing: sw });
-    add(a + 1, [2.0, 0.14, 0.16], [s * 1.0, 0.02, 0.3], S, DARK, { swing: sw, rot: [0, s * 0.16, 0] });
-    for (let k = 0; k < 3; k++) add(a + 1, [0.72, 0.045, 1.7 - k * 0.42], [s * (0.36 + k * 0.66), -0.02, -0.5 + k * 0.1], H, FIN, { swing: sw });
-    for (let k = 0; k < 3; k++) add(a + 1, [0.07, 0.09, 1.75 - k * 0.42], [s * (0.02 + k * 0.67), 0.02, -0.48 + k * 0.1], TILE.bone, '#d8cce8', { swing: sw });
-    add(a + 1, [0.1, 0.1, 0.4], [s * 0.05, 0.08, 0.5], TILE.bone, '#ffffff', { swing: sw, rot: [-0.3, 0, 0] });
+    const m = s < 0 ? '~' : '', a = s < 0 ? WING : WING + 2, swing: Swing = s < 0 ? 'armL' : 'armR';
+    add(a, `${m}drake.arm`, S, DARK, { swing }); add(a, `${m}drake.web`, H, FIN, { swing });
+    add(a + 1, `${m}drake.hand`, S, DARK, { swing }); add(a + 1, `${m}drake.tip`, H, FIN, { swing });
     // legs
     const l = s < 0 ? LEG : LEG + 1;
-    add(l, [0.34, 0.8, 0.5], [0, -0.3, 0], S, SKIN); add(l, [0.2, 0.6, 0.22], [0, -0.85, 0.12], S, DARK, { rot: [0.5, 0, 0] });
-    for (let k = -1; k < 2; k++) add(l, [0.09, 0.1, 0.42], [k * 0.13, -1.12, 0.16], TILE.bone, '#fff2d8', { rot: [0.3, k * 0.3, 0] });
+    add(l, `${m}drake.leg`, S, SKIN);
+    for (let k = -1; k < 2; k++) add(l, 'talon', B, IVORY, { move: [k * 0.15, -1.15, 0.4], rot: [0.1, k * 0.15, 0], by: 1.05 });
   }
   return out;
 }

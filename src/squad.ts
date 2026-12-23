@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { Enemy, golemParts, Horde, type Bone, type PartDef } from './enemies';
+import { Enemy, golemParts, Horde, part, type Bone, type PartDef } from './enemies';
+import { archerParts } from './folk';
 import type { HitKind, Piece } from './pieces';
 import { PLAY_RADIUS } from './terrain';
 import { TILE } from './atlas';
@@ -103,26 +104,8 @@ function perch(horde: Horde, near: THREE.Vector3, tries: number): THREE.Vector3 
 
 // ------------------------------------------------------------------ archers
 
+type V3 = [number, number, number];
 const CRIMSON = '#c0392f', ARROW = '#3dff7a';
-const ARCHER_PARTS: PartDef[] = [
-  { size: [0.17, 0.84, 0.2], pivot: [-0.14, 0.8, 0], offset: [0, -0.4, 0], tile: TILE.golem, bright: 1.6, swing: 'legL' },
-  { size: [0.17, 0.84, 0.2], pivot: [0.14, 0.8, 0], offset: [0, -0.4, 0], tile: TILE.golem, bright: 1.6, swing: 'legR' },
-  { size: [0.46, 0.66, 0.3], pivot: [0, 0.8, 0], offset: [0, 0.36, 0], tile: TILE.golem, bright: 1.6, swing: 'none' },
-  { size: [0.5, 0.34, 0.34], pivot: [0, 0.8, 0], offset: [0, 0.08, 0], tile: TILE.cloth, tint: CRIMSON, swing: 'none' },
-  { size: [0.16, 0.16, 0.08], pivot: [0, 0.8, 0], offset: [0, 0.46, 0.17], tile: TILE.glow, tint: ARROW, glow: 1.4, swing: 'none', core: true, rot: [0, 0, 0.785] },
-  { size: [0.34, 0.3, 0.32], pivot: [0, 1.52, 0], offset: [0, 0.14, 0], tile: TILE.glow, tint: '#120a0a', swing: 'head' },
-  { size: [0.22, 0.05, 0.04], pivot: [0, 1.52, 0], offset: [0, 0.16, 0.17], tile: TILE.glow, tint: ARROW, glow: 1.7, swing: 'head' },
-  { size: [0.46, 0.1, 0.5], pivot: [0, 1.52, 0], offset: [0, 0.33, 0.01], tile: TILE.cloth, tint: CRIMSON, swing: 'head', rot: [0.14, 0, 0] },
-  { size: [0.44, 0.46, 0.1], pivot: [0, 1.52, 0], offset: [0, 0.12, -0.2], tile: TILE.cloth, tint: CRIMSON, swing: 'head', rot: [-0.12, 0, 0] },
-  { size: [0.4, 0.8, 0.06], pivot: [0, 1.42, 0], offset: [0, -0.42, -0.24], tile: TILE.cloth, tint: '#8e2a24', swing: 'none', rot: [0.18, 0, 0] },
-  { size: [0.15, 0.7, 0.17], pivot: [-0.32, 1.4, 0], offset: [0, -0.32, 0], tile: TILE.golem, bright: 1.6, swing: 'armL' },
-  { size: [0.15, 0.7, 0.17], pivot: [0.32, 1.4, 0], offset: [0, -0.32, 0], tile: TILE.golem, bright: 1.6, swing: 'armR' },
-  // the bow, held out in the left hand (it hangs along the arm, so it stands upright when the arm is raised)
-  { size: [0.08, 0.1, 0.62], pivot: [-0.32, 1.4, 0], offset: [0, -0.68, 0], tile: TILE.beam, bright: 1.9, swing: 'armL' },
-  { size: [0.06, 0.08, 0.6], pivot: [-0.32, 1.4, 0], offset: [0, -0.56, 0.5], tile: TILE.beam, bright: 1.9, swing: 'armL', rot: [-0.5, 0, 0] },
-  { size: [0.06, 0.08, 0.6], pivot: [-0.32, 1.4, 0], offset: [0, -0.56, -0.5], tile: TILE.beam, bright: 1.9, swing: 'armL', rot: [0.5, 0, 0] },
-  { size: [0.2, 0.56, 0.16], pivot: [0, 0.8, 0], offset: [0.12, 0.5, -0.3], tile: TILE.beam, bright: 1.5, swing: 'none', rot: [0, 0, -0.35] },
-];
 const LIME = new THREE.Color(ARROW);
 
 export class Archer extends Enemy {
@@ -139,10 +122,11 @@ export class Archer extends Enemy {
   private down = new THREE.Vector3(0, -1, 0);
 
   constructor(horde: Horde, x: number, z: number) {
-    super(horde, 'archer', 1.3, 70, ARCHER_PARTS, x, z, 130, 9999);
+    super(horde, 'archer', 1.3, 70, archerParts(CRIMSON, ARROW), x, z, 130, 9999);
     this.brain = brainOf(horde);
     this.seen = this.brain.calls.volley;
     this.radius = 0.85;
+    this.stiff.elbowL = 0; // the bow arm stays straight
     this.leapTo(perch(horde, this.root, 60));
   }
 
@@ -252,21 +236,14 @@ export class Archer extends Enemy {
 
 const BRASS = '#e0b050';
 function guardParts(): PartDef[] {
-  const shield: PartDef[] = [
-    { size: [1.12, 1.62, 0.12], pivot: [0, 0.2, 0], offset: [0, 0.82, 0.72], tile: TILE.plate, tint: '#8f9db4', bright: 1.3, swing: 'none', plate: 'shield' },
-    { size: [1.24, 0.12, 0.18], pivot: [0, 0.2, 0], offset: [0, 1.62, 0.72], tile: TILE.plate, tint: BRASS, swing: 'none', plate: 'shield' },
-    { size: [1.24, 0.12, 0.18], pivot: [0, 0.2, 0], offset: [0, 0.03, 0.72], tile: TILE.plate, tint: BRASS, swing: 'none', plate: 'shield' },
-    { size: [0.46, 0.46, 0.14], pivot: [0, 0.2, 0], offset: [0, 0.86, 0.79], tile: TILE.plate, tint: BRASS, swing: 'none', plate: 'shield', rot: [0, 0, 0.785] },
-    { size: [0.2, 0.2, 0.08], pivot: [0, 0.2, 0], offset: [0, 0.86, 0.88], tile: TILE.glow, tint: '#ff7a4a', glow: 1.2, swing: 'none', plate: 'shield', rot: [0, 0, 0.785] },
-  ];
+  const GREY = '#a8b6cc', M = TILE.steel;
   const body = golemParts('#ff7a4a', false);
-  body.push(
-    { size: [0.5, 0.22, 0.48], pivot: [0, 1.66, 0], offset: [0, 0.42, 0.02], tile: TILE.plate, tint: '#8f9db4', bright: 1.3, swing: 'head' },
-    { size: [0.08, 0.2, 0.52], pivot: [0, 1.66, 0], offset: [0, 0.6, 0], tile: TILE.cloth, tint: CRIMSON, swing: 'head' },
-    { size: [0.44, 0.2, 0.44], pivot: [-0.68, 1.56, 0], offset: [0, 0.1, 0], tile: TILE.plate, tint: BRASS, swing: 'armL' },
-    { size: [0.44, 0.2, 0.44], pivot: [0.68, 1.56, 0], offset: [0, 0.1, 0], tile: TILE.plate, tint: BRASS, swing: 'armR' },
-  );
-  return [...body, ...shield];
+  body.push(part('iron.helm', 'head', [0, 1.66, 0], M, { tint: GREY, bright: 1.2, by: 1.06 }), part('iron.belt', 'hips', [0, 0.8, 0], M, { tint: BRASS, by: 1.02 }));
+  for (const s of [-1, 1]) body.push(part(s < 0 ? '~iron.pauldron' : 'iron.pauldron', s < 0 ? 'armL' : 'armR', [s * 0.68, 1.56, 0], M, { tint: s < 0 ? GREY : BRASS, bright: 1.15, by: 0.72 }));
+  return [...body,
+    part('shield', 'none', [0, 0.2, 0], M, { tint: GREY, bright: 1.25, plate: 'shield', by: [1.06, 1.12, 1.1], move: [0, 0.72, 0.74] }),
+    { shape: 'gem', size: [0.17, 0.2, 0.1], pivot: [0, 0.2, 0], offset: [0, 0.855, 0.9], tile: TILE.glow, tint: '#ff7a4a', glow: 1.3, swing: 'none', plate: 'shield' },
+  ];
 }
 
 export class Guard extends Enemy {
@@ -361,21 +338,21 @@ export class Guard extends Enemy {
 // ------------------------------------------------------------------ burrowers
 
 const AMBER = '#ff9a14';
-const BURROW_PARTS: PartDef[] = [
-  // a low plated body with a fin of stone down its back: the fin is all that shows when it digs
-  { size: [0.9, 0.62, 1.3], pivot: [0, 0.3, 0], offset: [0, 0.32, -0.1], tile: TILE.hide, tint: '#a07850', bright: 1.5, swing: 'none' },
-  { size: [0.76, 0.5, 0.6], pivot: [0, 0.3, 0], offset: [0, 0.26, 0.78], tile: TILE.hide, tint: '#a07850', bright: 1.5, swing: 'none' },
-  { size: [0.44, 0.34, 0.5], pivot: [0, 0.3, 0], offset: [0, 0.2, 1.22], tile: TILE.stone, bright: 1.3, swing: 'none' },
-  { size: [0.22, 0.2, 0.46], pivot: [0, 0.3, 0], offset: [0, 0.18, 1.58], tile: TILE.bone, bright: 1.3, swing: 'none', rot: [0, 0, 0.785] },
-  { size: [0.12, 0.1, 0.06], pivot: [0, 0.3, 0], offset: [-0.26, 0.42, 1.08], tile: TILE.glow, tint: AMBER, glow: 1.6, swing: 'none' },
-  { size: [0.12, 0.1, 0.06], pivot: [0, 0.3, 0], offset: [0.26, 0.42, 1.08], tile: TILE.glow, tint: AMBER, glow: 1.6, swing: 'none' },
-  { size: [0.5, 0.2, 0.5], pivot: [0, 0.3, 0], offset: [0, 0.0, -0.1], tile: TILE.glow, tint: AMBER, glow: 1.1, swing: 'none', core: true },
-  ...[-0.62, -0.2, 0.25, 0.68].map((z, i): PartDef => ({ size: [0.14, 0.5 - Math.abs(i - 1.4) * 0.09, 0.42], pivot: [0, 0.3, 0], offset: [0, 0.76, z], tile: TILE.stone, bright: 1.4, swing: 'none', rot: [-0.5, 0, 0] })),
-  { size: [0.24, 0.24, 0.8], pivot: [-0.52, 0.42, 0.5], offset: [-0.06, -0.1, 0.3], tile: TILE.hide, tint: '#8a6644', bright: 1.5, swing: 'armL' },
-  { size: [0.24, 0.24, 0.8], pivot: [0.52, 0.42, 0.5], offset: [0.06, -0.1, 0.3], tile: TILE.hide, tint: '#8a6644', bright: 1.5, swing: 'armR' },
-  ...[-1, 1].flatMap((s) => [-0.14, 0.04, 0.22].map((x): PartDef => ({ size: [0.1, 0.12, 0.5], pivot: [s * 0.52, 0.42, 0.5], offset: [s * 0.02 + x - 0.04, -0.16, 0.86], tile: TILE.bone, bright: 1.4, swing: s < 0 ? 'armL' : 'armR', rot: [0.2, 0, 0] }))),
-  { size: [0.34, 0.3, 0.7], pivot: [0, 0.3, 0], offset: [0, 0.2, -0.98], tile: TILE.hide, tint: '#8a6644', bright: 1.5, swing: 'none', rot: [0.2, 0, 0] },
-];
+const BURROW_PARTS: PartDef[] = (() => {
+  const at: V3 = [0, 0, 0], H = TILE.hide, FUR = { tint: '#a07850', bright: 1.5 }, out: PartDef[] = [
+    part('mole.body', 'none', at, H, FUR), part('mole.head', 'none', at, H, FUR),
+    part('mole.drill', 'none', at, TILE.steel, { tint: '#e8c890', move: [0, 0.18, 1.34], by: [1.1, 1.1, 1] }),
+    { shape: 'gem', size: [0.36, 0.24, 0.4], pivot: at, offset: [0, 0.03, -0.1], tile: TILE.glow, tint: AMBER, glow: 1.1, swing: 'none', core: true },
+  ];
+  // slabs of rock it has been wearing so long that they are part of it
+  [-0.72, -0.34, 0.06, 0.46].forEach((z, i) => out.push(part('golem.shard', 'none', at, TILE.golem, { bright: 1.5, ember: AMBER, heat: 0.7, by: [0.82 - Math.abs(i - 2) * 0.12, 0.8, 0.62], move: [0, 0.66 - Math.abs(i - 2) * 0.09, z], rot: [-0.32, i * 0.4, 0] })));
+  for (const s of [-1, 1]) {
+    const m = s < 0 ? '~' : '', arm = s < 0 ? 'armL' : 'armR', p: V3 = [s * 0.5, 0.36, 0.5];
+    out.push(part(`${m}mole.arm`, arm, p, H, { tint: '#8a6644', bright: 1.5 }), { shape: 'eye', size: [0.09, 0.07, 0.08], pivot: at, offset: [s * 0.215, 0.345, 1.09], tile: TILE.glow, tint: AMBER, glow: 1.7, swing: 'none' });
+    for (const x of [-0.13, -0.02, 0.09, 0.19]) out.push(part('mole.claw', arm, p, TILE.bone, { bright: 1.3, move: [s * x, -0.1, 0.7], rot: [0.1, s * (x - 0.03) * 1.2, 0] }));
+  }
+  return out;
+})();
 
 export class Burrower extends Enemy {
   private state: 'under' | 'mark' | 'burst' | 'up' | 'dig' = 'under';
@@ -506,25 +483,19 @@ const DIRT = new THREE.Color('#9a7f60');
 // ------------------------------------------------------------------ harriers
 
 const VEIN = '#28b4ff';
-const HARRIER_PARTS: PartDef[] = [
-  { size: [0.5, 0.42, 1.0], pivot: [0, 0, 0], offset: [0, 0, 0], tile: TILE.golem, bright: 1.7, swing: 'none', bone: 0 },
-  { size: [0.24, 0.24, 0.3], pivot: [0, 0, 0], offset: [0, -0.2, 0.1], tile: TILE.glow, tint: VEIN, glow: 1.3, swing: 'none', core: true, bone: 0 },
-  { size: [0.34, 0.3, 0.4], pivot: [0, 0, 0], offset: [0, 0.1, 0.66], tile: TILE.golem, bright: 1.7, swing: 'none', bone: 0 },
-  { size: [0.16, 0.14, 0.36], pivot: [0, 0, 0], offset: [0, 0.04, 0.96], tile: TILE.bone, bright: 1.3, swing: 'none', bone: 0, rot: [0.25, 0, 0] },
-  { size: [0.4, 0.06, 0.08], pivot: [0, 0, 0], offset: [0, 0.18, 0.84], tile: TILE.glow, tint: VEIN, glow: 1.6, swing: 'none', bone: 0 },
-  { size: [0.1, 0.34, 0.12], pivot: [0, 0, 0], offset: [-0.14, 0.34, 0.52], tile: TILE.bone, bright: 1.3, swing: 'none', bone: 0, rot: [-0.6, 0, 0.2] },
-  { size: [0.1, 0.34, 0.12], pivot: [0, 0, 0], offset: [0.14, 0.34, 0.52], tile: TILE.bone, bright: 1.3, swing: 'none', bone: 0, rot: [-0.6, 0, -0.2] },
-  { size: [0.22, 0.16, 0.8], pivot: [0, 0, 0], offset: [0, 0.02, -0.86], tile: TILE.golem, bright: 1.7, swing: 'none', bone: 0 },
-  { size: [0.6, 0.06, 0.42], pivot: [0, 0, 0], offset: [0, 0.02, -1.3], tile: TILE.hide, tint: '#4a6a92', bright: 1.5, swing: 'none', bone: 0 },
-  { size: [0.12, 0.4, 0.14], pivot: [0, 0, 0], offset: [-0.16, -0.34, -0.1], tile: TILE.bone, bright: 1.3, swing: 'none', bone: 0, rot: [0.4, 0, 0] },
-  { size: [0.12, 0.4, 0.14], pivot: [0, 0, 0], offset: [0.16, -0.34, -0.1], tile: TILE.bone, bright: 1.3, swing: 'none', bone: 0, rot: [0.4, 0, 0] },
-  ...[-1, 1].flatMap((s): PartDef[] => [
-    { size: [0.95, 0.1, 0.14], pivot: [0, 0, 0], offset: [s * 0.48, 0.03, 0.26], tile: TILE.bone, bright: 1.3, swing: 'none', bone: s < 0 ? 1 : 3 },
-    { size: [0.92, 0.05, 0.66], pivot: [0, 0, 0], offset: [s * 0.46, 0, -0.08], tile: TILE.hide, tint: '#4a6a92', bright: 1.5, swing: 'none', bone: s < 0 ? 1 : 3 },
-    { size: [1.0, 0.08, 0.12], pivot: [0, 0, 0], offset: [s * 0.5, 0.02, 0.2], tile: TILE.bone, bright: 1.3, swing: 'none', bone: s < 0 ? 2 : 4, rot: [0, s * 0.25, 0] },
-    { size: [0.9, 0.05, 0.5], pivot: [0, 0, 0], offset: [s * 0.45, 0, -0.1], tile: TILE.hide, tint: '#5b80ae', bright: 1.5, swing: 'none', bone: s < 0 ? 2 : 4, rot: [0, s * 0.2, 0] },
-  ]),
-];
+const HARRIER_PARTS: PartDef[] = (() => {
+  const at: V3 = [0, 0, 0], out: PartDef[] = [], WING = '#5b80ae', S = { bright: 1.7, ember: VEIN, heat: 0.8 };
+  const add = (bone: number, shape: string, tile: number, o: Parameters<typeof part>[4] = {}) => out.push(part(shape, 'none', at, tile, { bone, ...o }));
+  add(0, 'bat.body', TILE.golem, S); add(0, 'bat.head', TILE.golem, S); add(0, 'bat.fan', TILE.hide, { tint: WING, bright: 1.5 });
+  out.push({ shape: 'gem', size: [0.2, 0.16, 0.24], pivot: at, offset: [0, -0.21, 0.16], tile: TILE.glow, tint: VEIN, glow: 1.4, swing: 'none', core: true, bone: 0 });
+  for (const s of [-1, 1]) {
+    const m = s < 0 ? '~' : '', w = s < 0 ? 1 : 3;
+    out.push({ shape: 'eye', size: [0.055, 0.045, 0.085], pivot: at, offset: [s * 0.118, 0.147, 0.8], tile: TILE.glow, tint: VEIN, glow: 1.9, swing: 'none', bone: 0, rot: [0, -s * 0.25, s * 0.3] });
+    add(0, `${m}bat.leg`, TILE.golem, { bright: 1.7, move: [s * 0.13, -0.1, -0.2], rot: [0.5, 0, s * 0.12] });
+    add(w, `${m}bat.wing`, TILE.hide, { tint: WING, bright: 1.5, by: [1, 1, 1.35] }); add(w + 1, `${m}bat.tip`, TILE.hide, { tint: WING, bright: 1.5, by: [1.05, 1, 1.35] });
+  }
+  return out;
+})();
 
 export class Harrier extends Enemy {
   private state: 'circle' | 'poise' | 'swoop' | 'climb' | 'fetch' | 'carry' = 'circle';

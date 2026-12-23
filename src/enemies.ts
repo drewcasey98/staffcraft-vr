@@ -5,13 +5,16 @@ import type { Stage, Target } from './stage';
 import { PLAY_RADIUS } from './terrain';
 import { TILE } from './atlas';
 import { Shots, type ShotOpts, type Thrower } from './shots';
+import { shapeBox } from './shapes';
 
 /**
  * The things that fight back. Every enemy is built from physics pieces that it
  * moves by hand while alive, so spells hit it like anything else, and when it
  * dies its body simply falls apart into rubble.
  */
-export type Swing = 'none' | 'legL' | 'legR' | 'armL' | 'armR' | 'head';
+export type Swing = 'none' | 'legL' | 'legR' | 'armL' | 'armR' | 'head' | 'hips' | 'kneeL' | 'kneeR' | 'elbowL' | 'elbowR' | 'cape';
+/** The limb a joint is part of: what is said about an arm goes for everything below the elbow too. */
+const LIMB: Record<Swing, Swing> = { none: 'none', legL: 'legL', legR: 'legR', armL: 'armL', armR: 'armR', head: 'head', hips: 'hips', kneeL: 'legL', kneeR: 'legR', elbowL: 'armL', elbowR: 'armR', cape: 'none' };
 type V3 = [number, number, number];
 export interface PartDef {
   size: V3; pivot: V3; offset: V3; tile: number; tint?: string; glow?: number; swing: Swing;
@@ -25,6 +28,19 @@ export interface PartDef {
   plate?: string;
   /** For bodies that aren't people (serpents, dragons): which bone it rides on, in place of a pivot and a swing. */
   bone?: number;
+  /** What it looks like (shapes.ts), when that is not a box. */
+  shape?: string;
+  /** For what hangs below an elbow or a knee: where that joint is, from the pivot of the whole limb. `offset` then counts from the joint. */
+  joint?: V3;
+  /** Fire in the seams: its colour, and how hot. */
+  ember?: string; heat?: number;
+}
+/** A sculpted piece, where its sculptor put it. `by` makes it bigger or smaller, `move` shifts it. */
+export function part(shape: string, swing: Swing, pivot: V3, tile: number, o: Partial<PartDef> & { by?: number | V3; move?: V3 } = {}): PartDef {
+  const { at, size } = shapeBox(shape), { by = 1, move = [0, 0, 0], ...rest } = o, k = typeof by === 'number' ? [by, by, by] : by;
+  at.set(at.x * k[0], at.y * k[1], at.z * k[2]);
+  if (o.rot) at.applyEuler(new THREE.Euler(...o.rot));
+  return { shape, swing, pivot, tile, size: [size.x * k[0], size.y * k[1], size.z * k[2]], offset: [at.x + move[0], at.y + move[1], at.z + move[2]], ...rest };
 }
 interface Part { piece: Piece; def: PartDef; tint: THREE.Color; turn: THREE.Quaternion | null }
 /** A piece of armour: soaks up hits until it cracks and flies off. */
@@ -40,57 +56,33 @@ const FROST = new THREE.Color('#9fe0ff');
 const HIP = 0.8; // of the unscaled body
 const HURT = new THREE.Color('#ff8a70');
 
-export function golemParts(eye: string, heavy: boolean): PartDef[] {
+/** The joints of a golem: knees and elbows, from the hip and the shoulder. */
+const KNEE: V3 = [0, -0.4, 0], ELBOW: V3 = [0, -0.46, 0];
+
+/** A body of fitted stone with fire in the joints. `kit` is how finely it was cut: "golem", or "titan" for the giants. */
+export function golemParts(eye: string, heavy: boolean, o: { kit?: string; tile?: number; bright?: number; heat?: number; shards?: boolean; tint?: string; glow?: number } = {}): PartDef[] {
+  const { kit = 'golem', tile = TILE.golem, bright = 1.5, heat = heavy ? 0.9 : 0.55, shards = heavy } = o;
+  const skin = { bright, ember: eye, heat, tint: o.tint, glow: o.glow }, hand = heavy ? 1.22 : 1;
   const parts: PartDef[] = [
-    { size: [0.36, 0.8, 0.38], pivot: [-0.25, 0.8, 0], offset: [0, -0.4, 0], tile: TILE.golem, swing: 'legL' },
-    { size: [0.36, 0.8, 0.38], pivot: [0.25, 0.8, 0], offset: [0, -0.4, 0], tile: TILE.golem, swing: 'legR' },
-    { size: [0.98, 0.86, 0.58], pivot: [0, 0.8, 0], offset: [0, 0.43, 0], tile: TILE.golem, swing: 'none' },
-    { size: [0.3, 0.3, 0.1], pivot: [0, 0.8, 0], offset: [0, 0.5, 0.31], tile: TILE.lava, tint: eye, glow: 1.5, swing: 'none', core: true },
-    { size: [0.44, 0.4, 0.42], pivot: [0, 1.66, 0], offset: [0, 0.2, 0.02], tile: TILE.golem, swing: 'head' },
-    { size: [0.3, 0.08, 0.06], pivot: [0, 1.66, 0], offset: [0, 0.24, 0.24], tile: TILE.glow, tint: eye, glow: 1.6, swing: 'head' },
-    { size: [0.3, 0.98, 0.34], pivot: [-0.68, 1.56, 0], offset: [0, -0.43, 0], tile: TILE.golem, swing: 'armL' },
-    { size: [0.3, 0.98, 0.34], pivot: [0.68, 1.56, 0], offset: [0, -0.43, 0], tile: TILE.golem, swing: 'armR' },
+    part(`${kit}.hips`, 'hips', [0, 0.8, 0], tile, skin),
+    part(`${kit}.torso`, 'none', [0, 0.8, 0], tile, skin),
+    { shape: 'gem', size: [0.25, 0.25, 0.2], pivot: [0, 0.8, 0], offset: [0, 0.5, 0.27], tile: TILE.glow, tint: eye, glow: 1.5, swing: 'none', core: true },
+    part(`${kit}.head`, 'head', [0, 1.66, 0], tile, skin),
   ];
-  if (heavy) {
+  for (const s of [-1, 1]) {
+    const L = s < 0 ? 'L' : 'R', m = s < 0 ? '~' : '', arm = `arm${L}` as Swing, elbow = `elbow${L}` as Swing, leg = `leg${L}` as Swing, knee = `knee${L}` as Swing;
     parts.push(
-      { size: [0.52, 0.3, 0.54], pivot: [-0.68, 1.56, 0], offset: [0, 0.16, 0], tile: TILE.stone, swing: 'armL' },
-      { size: [0.52, 0.3, 0.54], pivot: [0.68, 1.56, 0], offset: [0, 0.16, 0], tile: TILE.stone, swing: 'armR' },
-      { size: [0.4, 0.36, 0.42], pivot: [-0.68, 1.56, 0], offset: [0, -0.98, 0.02], tile: TILE.stone, swing: 'armL' },
-      { size: [0.4, 0.36, 0.42], pivot: [0.68, 1.56, 0], offset: [0, -0.98, 0.02], tile: TILE.stone, swing: 'armR' },
-      { size: [0.7, 0.3, 0.3], pivot: [0, 0.8, 0], offset: [0, 0.75, -0.42], tile: TILE.stone, swing: 'none' },
+      { shape: 'eye', size: [0.12, 0.05, 0.07], pivot: [0, 1.66, 0], offset: [s * 0.095, 0.245, 0.175], tile: TILE.glow, tint: eye, glow: 1.7, swing: 'head', rot: [0, s * 0.25, s * 0.14] },
+      part(`${m}${kit}.arm`, arm, [s * 0.68, 1.56, 0], tile, skin),
+      part(`${m}${kit}.fist`, elbow, [s * 0.68, 1.56, 0], tile, { ...skin, joint: ELBOW, by: hand }),
+      part(`${m}${kit}.thigh`, leg, [s * 0.25, 0.8, 0], tile, skin),
+      part(`${m}${kit}.shin`, knee, [s * 0.25, 0.8, 0], tile, { ...skin, joint: KNEE }),
     );
+    if (shards) parts.push(part(`${m}${kit}.shard`, arm, [s * 0.68, 1.56, 0], tile, { ...skin, heat: heat * 0.6, move: [s * 0.03, 0.17, 0], rot: [0, 0, -s * 0.28] }));
   }
-  for (const p of parts) if (p.tile === TILE.golem) p.bright = 1.5;
+  if (shards) parts.push(part(`${kit}.crag`, 'none', [0, 0.8, 0], tile, { ...skin, heat: heat * 0.6, move: [0, 0.82, -0.3], rot: [-0.5, 0, 0] }));
   return parts;
 }
-
-export const MAGE_PARTS: PartDef[] = [
-  // a layered robe that hangs in points, a deep hood, gold at the edges
-  { size: [0.56, 0.9, 0.44], pivot: [0, 0.2, 0], offset: [0, 0.45, 0], tile: TILE.cloth, tint: '#8a5ad0', swing: 'none' },
-  { size: [0.34, 0.86, 0.1], pivot: [0, 0.2, 0], offset: [-0.2, 0.36, 0.24], tile: TILE.cloth, tint: '#6a3cb0', swing: 'none', rot: [-0.16, 0.2, 0.1] },
-  { size: [0.34, 0.86, 0.1], pivot: [0, 0.2, 0], offset: [0.2, 0.36, 0.24], tile: TILE.cloth, tint: '#6a3cb0', swing: 'none', rot: [-0.16, -0.2, -0.1] },
-  { size: [0.74, 0.96, 0.1], pivot: [0, 0.2, 0], offset: [0, 0.36, -0.28], tile: TILE.cloth, tint: '#5a3298', swing: 'none', rot: [0.2, 0, 0] },
-  { size: [0.54, 0.62, 0.36], pivot: [0, 1.1, 0], offset: [0, 0.31, 0], tile: TILE.cloth, tint: '#9a68e0', swing: 'none' },
-  { size: [0.6, 0.08, 0.42], pivot: [0, 1.1, 0], offset: [0, 0.02, 0], tile: TILE.plate, tint: '#ffcf70', swing: 'none' },
-  { size: [0.24, 0.24, 0.08], pivot: [0, 1.1, 0], offset: [0, 0.34, 0.2], tile: TILE.glow, tint: '#d070ff', glow: 1.5, swing: 'none', core: true, rot: [0, 0, 0.785] },
-  { size: [0.34, 0.1, 0.5], pivot: [-0.4, 1.62, 0], offset: [0.02, 0.06, 0], tile: TILE.plate, tint: '#ffcf70', swing: 'none', rot: [0, 0, 0.35] },
-  { size: [0.34, 0.1, 0.5], pivot: [0.4, 1.62, 0], offset: [-0.02, 0.06, 0], tile: TILE.plate, tint: '#ffcf70', swing: 'none', rot: [0, 0, -0.35] },
-  { size: [0.3, 0.34, 0.3], pivot: [0, 1.72, 0], offset: [0, 0.18, 0], tile: TILE.glow, tint: '#120a1c', swing: 'head' },
-  { size: [0.24, 0.06, 0.04], pivot: [0, 1.72, 0], offset: [0, 0.2, 0.16], tile: TILE.glow, tint: '#ff70e0', glow: 1.6, swing: 'head' },
-  { size: [0.08, 0.46, 0.42], pivot: [0, 1.72, 0], offset: [-0.2, 0.2, 0.02], tile: TILE.cloth, tint: '#7a48c4', swing: 'head', rot: [0, 0, -0.12] },
-  { size: [0.08, 0.46, 0.42], pivot: [0, 1.72, 0], offset: [0.2, 0.2, 0.02], tile: TILE.cloth, tint: '#7a48c4', swing: 'head', rot: [0, 0, 0.12] },
-  { size: [0.44, 0.1, 0.48], pivot: [0, 1.72, 0], offset: [0, 0.43, 0.02], tile: TILE.cloth, tint: '#7a48c4', swing: 'head', rot: [0.12, 0, 0] },
-  { size: [0.28, 0.24, 0.26], pivot: [0, 1.72, 0], offset: [0, 0.54, -0.08], tile: TILE.cloth, tint: '#7a48c4', swing: 'head', rot: [-0.5, 0, 0] },
-  { size: [0.4, 0.44, 0.08], pivot: [0, 1.72, 0], offset: [0, 0.2, -0.2], tile: TILE.cloth, tint: '#6a3cb0', swing: 'head' },
-  { size: [0.18, 0.66, 0.2], pivot: [-0.4, 1.62, 0], offset: [0, -0.28, 0], tile: TILE.cloth, tint: '#9a68e0', swing: 'armL' },
-  { size: [0.26, 0.24, 0.3], pivot: [-0.4, 1.62, 0], offset: [0, -0.54, 0], tile: TILE.cloth, tint: '#6a3cb0', swing: 'armL' },
-  { size: [0.18, 0.66, 0.2], pivot: [0.4, 1.62, 0], offset: [0, -0.28, 0], tile: TILE.cloth, tint: '#9a68e0', swing: 'armR' },
-  { size: [0.26, 0.24, 0.3], pivot: [0.4, 1.62, 0], offset: [0, -0.54, 0], tile: TILE.cloth, tint: '#6a3cb0', swing: 'armR' },
-  { size: [0.07, 1.8, 0.07], pivot: [0.4, 1.62, 0], offset: [0.02, -0.5, 0.3], tile: TILE.beam, bright: 1.8, swing: 'armR' },
-  { size: [0.2, 0.2, 0.2], pivot: [0.4, 1.62, 0], offset: [0.02, 0.52, 0.3], tile: TILE.glow, tint: '#d070ff', glow: 1.6, swing: 'armR', rot: [0.6, 0.6, 0] },
-  { size: [0.05, 0.3, 0.05], pivot: [0.4, 1.62, 0], offset: [-0.12, 0.52, 0.3], tile: TILE.plate, tint: '#ffcf70', swing: 'armR', rot: [0, 0, 0.3] },
-  { size: [0.05, 0.3, 0.05], pivot: [0.4, 1.62, 0], offset: [0.16, 0.52, 0.3], tile: TILE.plate, tint: '#ffcf70', swing: 'armR', rot: [0, 0, -0.3] },
-];
 
 export type BossKind = 'colossus' | 'serpent' | 'dragon' | 'cinder';
 /** Enemies with a job in a squad (squad.ts). */
@@ -131,7 +123,14 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   protected limbs: Partial<Record<Swing, number>> = {};
   /** Leaning forward from the hips (radians). */
   protected lean = 0;
-  protected angles: Record<Swing, number> = { none: 0, legL: 0, legR: 0, armL: 0, armR: 0, head: 0 };
+  protected angles: Record<Swing, number> = { none: 0, legL: 0, legR: 0, armL: 0, armR: 0, head: 0, hips: 0, kneeL: 0, kneeR: 0, elbowL: 0, elbowR: 0, cape: 0 };
+  /** Elbows and knees that hold still at this angle instead of following the limb (an arm that holds a bow). */
+  protected stiff: Partial<Record<Swing, number>> = {};
+  /** How much its body gives when it moves and when it is hit (0: not at all). */
+  protected give = 1;
+  /** Where its body leans because of its own weight (x forward, z sideways), how fast that is changing, and how far the shoulders are turned. */
+  private readonly sway = { x: 0, z: 0, vx: 0, vz: 0, turn: 0, look: 0 };
+  private readonly was = { legL: 0, legR: 0, armL: 0, armR: 0, x: NaN, z: 0, speed: 0, side: 0 };
   protected lift = 0; // extra height (rising out of the ground, hovering)
   protected knock = new THREE.Vector3();
   protected flash = 0;
@@ -143,6 +142,7 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   private barShown = -1;
   private q = new THREE.Quaternion();
   private leanQ = new THREE.Quaternion();
+  private bend = new THREE.Euler();
   private pq = new THREE.Quaternion();
   private pp = new THREE.Vector3();
   private off = new THREE.Vector3();
@@ -156,7 +156,8 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
       const tint = new THREE.Color(def.tint ?? '#ffffff').multiplyScalar(def.bright ?? 1);
       const piece = ph.add({
         p: this.root.clone().setY(-50), size: new THREE.Vector3(def.size[0] * scale, def.size[1] * scale, def.size[2] * scale), tile: def.tile, fit: def.tile === TILE.plate, tint, glow: def.glow,
-        kind: 'kinematic', temp: true, owner: this, density: 2, uvOff: new THREE.Vector3(Math.random() * 3, Math.random() * 3, Math.random() * 3), frag: false,
+        shape: def.shape, ember: def.ember ? new THREE.Color(def.ember) : undefined, emberK: def.heat, grain: THREE.MathUtils.clamp(1.7 / scale ** 0.75, 0.5, 3.2),
+        kind: 'kinematic', temp: true, owner: this, density: 2, uvOff: new THREE.Vector3(Math.random() * 3, Math.random() * 3, Math.random() * 3), frag: def.tile === TILE.cloth || def.tile === TILE.steel, // cloth and iron come away whole
       });
       this.parts.push({ piece, def, tint: tint.clone(), turn: def.rot ? new THREE.Quaternion().setFromEuler(new THREE.Euler(...def.rot)) : null });
     }
@@ -199,7 +200,7 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
     if (ice) { this.bleed((this.react(20, 'impact')) * this.horde.might, 'impact', at); if (!this.alive) return; }
     for (const id of new Set(hit.map((p) => p.def.plate))) if (id && this.plates.has(id)) { guarded = true; this.crack(id, this.cutDamage * this.horde.might); }
     const more = this.prey;
-    for (const swing of new Set(hit.map((p) => p.def.swing))) if (this.limbs[swing] !== undefined) this.wound(swing, this.cutDamage * 1.2 * this.horde.might);
+    for (const swing of new Set(hit.map((p) => LIMB[p.def.swing]))) if (this.limbs[swing] !== undefined) this.wound(swing, this.cutDamage * 1.2 * this.horde.might);
     this.bleed(this.cutDamage * this.horde.might * more * (guarded ? 0.5 : 1) * (this.stun > 0 ? 2 : 1), 'cut', at);
   }
 
@@ -225,7 +226,7 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
     const plate = part?.def.plate;
     if (plate && this.plates.has(plate)) { this.crack(plate, amount); amount *= 0.35; }
     else if (part?.def.core) amount *= this.armored ? 2.6 : 1.6;
-    if (part && this.limbs[part.def.swing] !== undefined) this.wound(part.def.swing, amount);
+    if (part && this.limbs[LIMB[part.def.swing]] !== undefined) this.wound(LIMB[part.def.swing], amount);
     this.bleed(amount, kind, from);
   }
 
@@ -369,7 +370,7 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
 
   /** Damage to one limb. Its armour has to go first; then it can be taken off. */
   private wound(swing: Swing, amount: number) {
-    if (this.parts.some((p) => p.def.swing === swing && p.def.plate && this.plates.has(p.def.plate))) return;
+    if (this.parts.some((p) => LIMB[p.def.swing] === swing && p.def.plate && this.plates.has(p.def.plate))) return;
     this.limbs[swing]! -= amount;
     if (this.limbs[swing]! > 0) return;
     delete this.limbs[swing];
@@ -390,6 +391,7 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   private bleed(amount: number, kind: string, from?: THREE.Vector3) {
     this.hp -= amount;
     this.flash = 0.12;
+    if (from && kind !== 'burn') this.flinch(from, Math.min(amount, 70));
     if (from && (kind === 'blast' || kind === 'impact') && amount > 6) {
       // big hits shove it back
       this.off.subVectors(this.root, from).setY(0);
@@ -398,6 +400,14 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
     }
     if (this.hp <= 0) this.die(from);
     else this.hurt(amount, kind);
+  }
+
+  /** A blow rocks it: away from where it came, less the heavier it is. */
+  private flinch(from: THREE.Vector3, force: number) {
+    this.off.subVectors(this.root, from).setY(0).normalize();
+    const k = (this.give * force * 0.07) / Math.max(0.7, this.scale), s = Math.sin(this.yaw), c = Math.cos(this.yaw);
+    this.sway.vx += (this.off.x * s + this.off.z * c) * k;
+    this.sway.vz -= (this.off.x * c - this.off.z * s) * k;
   }
 
   /** Knocked off balance: drops whatever it was doing and hangs there, wide open. */
@@ -470,12 +480,12 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   protected shed(swing: Swing) {
     const ph = this.stage.physics;
     for (const part of this.parts) {
-      if (part.def.swing !== swing || part.piece.gone || part.piece.owner !== this) continue;
+      if (LIMB[part.def.swing] !== swing || part.piece.gone || part.piece.owner !== this) continue;
       ph.tint(part.piece, part.tint);
       ph.orphan(part.piece, new THREE.Vector3((Math.random() - 0.5) * 4, 3, (Math.random() - 0.5) * 4));
     }
-    for (const p of this.parts) if (p.def.swing === swing && p.def.plate) this.plates.delete(p.def.plate);
-    this.parts = this.parts.filter((p) => p.def.swing !== swing);
+    for (const p of this.parts) if (LIMB[p.def.swing] === swing && p.def.plate) this.plates.delete(p.def.plate);
+    this.parts = this.parts.filter((p) => LIMB[p.def.swing] !== swing);
   }
 
   protected has(swing: Swing) { return this.parts.some((p) => p.def.swing === swing); }
@@ -598,6 +608,44 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
     }
   }
 
+  /**
+   * What a body does without being told: knees and elbows bend as the limbs
+   * swing, the shoulders turn against the hips, the weight lags behind.
+   */
+  private limber(dt: number) {
+    const A = this.angles, S = this.sway, W = this.was, clamp = THREE.MathUtils.clamp;
+    if (dt <= 0 || this.frozen > 0) return;
+    const quick = Math.min(1, dt * 14), slow = Math.min(1, dt * 6);
+    const low = this.lift < -0.02 * this.scale && this.lift > -0.6 * this.scale;
+    for (const s of ['L', 'R'] as const) {
+      const leg = A[`leg${s}`], arm = A[`arm${s}`], lr = clamp((leg - W[`leg${s}`]) / dt, -9, 9), ar = clamp((arm - W[`arm${s}`]) / dt, -12, 12);
+      W[`leg${s}`] = leg; W[`arm${s}`] = arm;
+      // the leg that is coming forward is the one off the ground, so that knee folds
+      const knee = this.stiff[`knee${s}`] ?? 0.1 + Math.max(0, -lr) * 0.3 + Math.max(0, -leg) * (low ? 2 : 0.45);
+      // an arm folds as it is raised, and straightens as the blow comes down
+      const elbow = this.stiff[`elbow${s}`] ?? -(0.22 + 0.42 * clamp(-arm, 0, 1.4) + Math.max(0, -ar) * 0.05) * (ar > 5 ? 0.25 : 1);
+      A[`knee${s}`] += (clamp(knee, 0, 1.7) - A[`knee${s}`]) * quick;
+      A[`elbow${s}`] += (clamp(elbow, -1.6, 0.2) - A[`elbow${s}`]) * quick;
+    }
+    // how fast it is really going, forward and sideways
+    const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
+    if (!Number.isNaN(W.x)) {
+      const vx = clamp((this.root.x - W.x) / dt, -20, 20), vz = clamp((this.root.z - W.z) / dt, -20, 20);
+      W.speed += (vx * sin + vz * cos - W.speed) * slow; W.side += (vx * cos - vz * sin - W.side) * slow;
+    }
+    W.x = this.root.x; W.z = this.root.z;
+    const g = this.give / Math.sqrt(this.scale), stride = (A.legR - A.legL) * 0.5;
+    const wantX = clamp(W.speed * 0.035, -0.2, 0.2) * g, wantZ = (stride * 0.1 - clamp(W.side * 0.04, -0.2, 0.2)) * this.give;
+    // a spring: it overshoots a little when it stops, more slowly the bigger it is
+    const k = 90 / Math.max(0.5, this.scale), h = Math.min(dt, 0.033);
+    S.vx += ((wantX - S.x) * k - S.vx * Math.sqrt(k) * 0.9) * h; S.vz += ((wantZ - S.z) * k - S.vz * Math.sqrt(k) * 0.9) * h;
+    S.x = clamp(S.x + S.vx * h, -0.5, 0.5); S.z = clamp(S.z + S.vz * h, -0.4, 0.4);
+    S.turn += (stride * 0.32 * this.give - S.turn) * quick;
+    const dx = this.stage.head.x - this.root.x, dz = this.stage.head.z - this.root.z, at = Math.atan2(dx * cos - dz * sin, dx * sin + dz * cos);
+    S.look += ((this.stun > 0 || Math.abs(at) > 1.9 ? 0 : clamp(at, -0.75, 0.75)) - S.turn - S.look) * slow * 0.7;
+    A.cape += (clamp(0.08 + W.speed * 0.09 / Math.sqrt(this.scale), -0.1, 0.9) + Math.sin(this.time * 2.6) * 0.04 - A.cape) * slow;
+  }
+
   protected pose(dt: number) {
     const ph = this.stage.physics;
     this.q.setFromAxisAngle(UP, this.yaw);
@@ -607,7 +655,9 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
     const tintNow = flashing ? HURT : this.frozen > 0 ? FROST : null;
     const retint = tintNow !== this.tinted;
     this.tinted = tintNow;
-    this.leanQ.setFromAxisAngle(X, this.lean);
+    this.limber(dt);
+    this.leanQ.setFromEuler(this.bend.set(this.lean + this.sway.x, this.sway.turn, this.sway.z, 'XZY'));
+    const breath = Math.sin(this.time * 1.7) * 0.008 * this.give;
     const bare = this.bare;
     for (const { piece, def, tint, turn } of this.parts) {
       if (piece.gone || piece.owner !== this) continue;
@@ -619,10 +669,18 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
         this.pq.copy(bone.q);
         if (turn) this.pq.multiply(turn);
       } else {
-        const a = this.angles[def.swing];
-        this.pq.setFromAxisAngle(X, a);
-        this.off.set(def.offset[0], def.offset[1], def.offset[2]).applyQuaternion(this.pq).add(this.pp.set(def.pivot[0], def.pivot[1], def.pivot[2]));
-        if (def.swing !== 'legL' && def.swing !== 'legR') {
+        const limb = LIMB[def.swing], a = this.angles[def.joint ? limb : def.swing];
+        if (def.swing === 'head') this.pq.setFromEuler(this.bend.set(a, this.sway.look, 0, 'YXZ')); else this.pq.setFromAxisAngle(X, a);
+        this.off.set(def.offset[0], def.offset[1], def.offset[2]);
+        if (def.joint) {
+          // down the limb to the elbow or the knee, and on from there at its own angle
+          this.pp.set(def.joint[0], def.joint[1], def.joint[2]).applyQuaternion(this.pq);
+          this.pq.setFromAxisAngle(X, a + this.angles[def.swing]);
+          this.off.applyQuaternion(this.pq).add(this.pp);
+        } else this.off.applyQuaternion(this.pq);
+        this.off.add(this.pp.set(def.pivot[0], def.pivot[1], def.pivot[2]));
+        if (limb !== 'legL' && limb !== 'legR' && limb !== 'hips') {
+          this.off.y += breath * (def.pivot[1] > 1 ? 1.6 : 1);
           // everything above the hips leans together
           this.off.y -= HIP; this.off.applyQuaternion(this.leanQ).y += HIP;
           this.pq.premultiply(this.leanQ);

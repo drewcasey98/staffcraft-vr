@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { Enemy, Horde, MAGE_PARTS } from './enemies';
+import { Enemy, Horde } from './enemies';
+import { mageParts } from './folk';
 import type { ShotOpts } from './shots';
 import { PLAY_RADIUS } from './terrain';
 
@@ -25,9 +26,10 @@ export class Rival extends Enemy {
   private blade = -1;
 
   constructor(horde: Horde, x: number, z: number, hp: number, private pace: number, private readonly copy = false) {
-    super(horde, 'rival', 1.3, hp, MAGE_PARTS, x, z, copy ? 50 : 1500, 150);
+    super(horde, 'rival', 1.3, hp, mageParts(), x, z, copy ? 50 : 1500, 150);
     this.radius = 1.0;
     if (!copy) this.addBar(2.2);
+    this.stiff.elbowR = -0.75; // that hand holds the staff upright
     this.blinkFx();
   }
 

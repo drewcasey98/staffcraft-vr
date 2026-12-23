@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { Horde, type EnemyKind, type PartDef } from './enemies';
+import { Horde, part, type EnemyKind, type PartDef, type Swing } from './enemies';
+import { ELBOW, folk, HEAD, HIPS, PALM, shoulder } from './folk';
 import { Boss, onGround, type Move } from './boss';
 import type { FlowStyle, Stream } from './flow';
 import type { Stage } from './stage';
@@ -26,47 +27,48 @@ const WEAK: Record<Element, string[]> = { fire: ['water', 'ice'], water: ['stone
 const PROOF: Record<Element, string[]> = { fire: ['fire'], water: ['water', 'ice'], earth: ['stone'], air: ['air', 'spark', 'bolt'] };
 
 function parts(el: Element): PartDef[] {
-  const L = LOOKS[el], C = TILE.cloth, P = TILE.plate, out: PartDef[] = [];
-  const n = (size: PartDef['size'], y: number, offset: PartDef['offset'], tile: number, tint: string, more: Partial<PartDef> = {}): PartDef => ({ size, pivot: [0, y, 0], offset, tile, tint, swing: 'none', ...more });
+  const L = LOOKS[el], C = TILE.cloth, G = TILE.golem, stone = { bright: 1.7, ember: L.glow, heat: 0.7 };
+  const out: PartDef[] = [
+    ...folk({ cloth: L.cloth, dark: L.dark, trim: L.trim, leather: el === 'earth' ? '#6a5236' : L.dark }),
+    { shape: 'gem', size: [0.11, 0.13, 0.08], pivot: HIPS, offset: [0, 0.5, 0.19], tile: TILE.glow, tint: L.glow, glow: 1.6, swing: 'none', core: true },
+    part('man.head', 'head', HEAD, C, { tint: L.dark }),
+    part('man.mask', 'head', HEAD, TILE.marble, { tint: '#ffffff', move: [0, 0, 0.015] }), // a porcelain face
+  ];
   for (const s of [-1, 1]) {
-    const arm = s < 0 ? 'armL' : 'armR', leg = s < 0 ? 'legL' : 'legR';
+    const m = s < 0 ? '~' : '', elbow: Swing = s < 0 ? 'elbowL' : 'elbowR';
     out.push(
-      { size: [0.2, 0.46, 0.24], pivot: [s * 0.14, 0.82, 0], offset: [0, -0.22, 0], tile: C, tint: L.dark, swing: leg },
-      { size: [0.17, 0.42, 0.2], pivot: [s * 0.14, 0.82, 0], offset: [0, -0.6, 0], tile: P, tint: L.trim, swing: leg },
-      { size: [0.18, 0.1, 0.3], pivot: [s * 0.14, 0.82, 0], offset: [0, -0.78, 0.05], tile: C, tint: L.dark, swing: leg },
-      { size: [0.2, 0.4, 0.22], pivot: [s * 0.36, 1.5, 0], offset: [0, -0.18, 0], tile: C, tint: L.cloth, swing: arm },
-      { size: [0.17, 0.36, 0.18], pivot: [s * 0.36, 1.5, 0], offset: [0, -0.52, 0], tile: P, tint: L.trim, swing: arm },
-      { size: [0.17, 0.17, 0.17], pivot: [s * 0.36, 1.5, 0], offset: [0, -0.78, 0], tile: TILE.glow, tint: L.glow, glow: 1.4, swing: arm },
-      // coat tails
-      { size: [0.24, 0.66, 0.06], pivot: [0, 0.9, 0], offset: [s * 0.16, -0.32, -0.2], tile: C, tint: L.cloth, swing: 'none', rot: [0.22, 0, s * 0.1] },
-      n([0.1, 0.05, 0.04], 1.56, [s * 0.075, 0.2, 0.19], TILE.glow, L.glow, { glow: 1.8, swing: 'head', rot: [0, 0, s * 0.2] }),
+      // what they are about to throw, already in the palm
+      { shape: 'eye', size: [0.1, 0.1, 0.1], pivot: shoulder(s), joint: ELBOW, offset: PALM, tile: TILE.glow, tint: L.glow, glow: 1.5, swing: elbow },
+      { shape: 'eye', size: [0.06, 0.026, 0.05], pivot: HEAD, offset: [s * 0.056, 0.205, 0.145], tile: TILE.glow, tint: L.glow, glow: 2, swing: 'head', rot: [0, s * 0.3, s * 0.2] },
     );
+    if (el !== 'water') out.push(
+      part(`${m}man.tail`, 'cape', [s * 0.12, 0.86, -0.13], C, { tint: L.cloth, rot: [0.1, s * 0.25, s * 0.06], by: [1.15, 1.05, 1] }),
+      part(`${m}man.tail`, 'hips', [s * 0.17, 0.86, 0.06], C, { tint: L.cloth, rot: [-0.05, s * 1.2, s * 0.12], by: [1, 0.85, 1] }));
   }
-  out.push(
-    n([0.5, 0.34, 0.3], 0.82, [0, 0.12, 0], C, L.dark),
-    n([0.54, 0.46, 0.34], 0.82, [0, 0.48, 0], C, L.cloth),
-    n([0.56, 0.08, 0.36], 0.82, [0, 0.24, 0], P, L.trim),
-    n([0.2, 0.5, 0.05], 0.82, [0, -0.1, 0.19], C, L.cloth, { rot: [-0.1, 0, 0] }),
-    n([0.18, 0.18, 0.08], 0.82, [0, 0.52, 0.18], TILE.glow, L.glow, { glow: 1.5, core: true, rot: [0, 0, 0.785] }),
-    n([0.3, 0.32, 0.3], 1.56, [0, 0.18, 0], C, L.dark, { swing: 'head' }),
-    n([0.26, 0.32, 0.07], 1.56, [0, 0.17, 0.15], TILE.marble, '#ffffff', { swing: 'head' }), // a porcelain mask
-  );
-  if (el === 'fire') for (const [x, h, r] of [[0, 0.62, 0], [-0.1, 0.46, 0.28], [0.1, 0.46, -0.28], [-0.17, 0.32, 0.55], [0.17, 0.32, -0.55]] as const) out.push(n([0.1, h, 0.1], 1.56, [x, 0.34 + h / 2, -0.04], TILE.lava, '#ff9a4a', { glow: 0.9, swing: 'head', rot: [-0.25, 0, r] }));
-  if (el === 'water') {
-    for (let i = 0; i < 5; i++) { const a = (i - 2) * 0.42; out.push(n([0.09, 0.44 - Math.abs(i - 2) * 0.06, 0.05], 1.56, [Math.sin(a) * 0.32, 0.3 + Math.cos(a) * 0.22, -0.08], TILE.ice, '#bfeaff', { glow: 0.5, swing: 'head', rot: [0, 0, -a] })); }
-    out.push(n([0.8, 0.72, 0.1], 0.86, [0, -0.38, 0.1], C, L.cloth, { rot: [-0.14, 0, 0] }), n([0.8, 0.72, 0.1], 0.86, [0, -0.38, -0.14], C, L.dark, { rot: [0.14, 0, 0] }), n([0.5, 0.9, 0.05], 1.5, [0, -0.4, -0.27], C, L.trim, { rot: [0.24, 0, 0] }));
+  if (el === 'fire') {
+    // hair that burns, and shoulders that smoulder
+    for (const [x, z, h, r, t] of [[0, 0.02, 0.5, 0, -0.25], [-0.07, -0.03, 0.42, 0.35, -0.4], [0.07, -0.03, 0.42, -0.35, -0.4], [-0.12, -0.06, 0.3, 0.75, -0.5], [0.12, -0.06, 0.3, -0.75, -0.5], [0, -0.11, 0.42, 0, -0.85]]) out.push({ shape: 'flame', size: [0.2, h, 0.19], pivot: HEAD, offset: [x - Math.sin(r) * h * 0.4, 0.33 + Math.cos(r) * h * 0.38, z + Math.sin(t) * h * 0.35], tile: TILE.glow, tint: '#ff9a3a', glow: 0.85, swing: 'head', rot: [t, 0, r] });
+    for (const s of [-1, 1]) out.push(part(s < 0 ? '~iron.pauldron' : 'iron.pauldron', s < 0 ? 'armL' : 'armR', shoulder(s), TILE.steel, { tint: L.trim, by: 0.46, move: [s * 0.0, 0.0, 0] }));
   }
+  if (el === 'water') out.push(
+    part('hat.ice', 'head', HEAD, TILE.ice, { tint: '#d8f4ff', glow: 0.35, move: [0, 0.3, -0.06], by: [1.05, 1.15, 1.15] }),
+    part('man.robe', 'hips', HIPS, C, { tint: L.cloth, by: [0.9, 0.96, 0.9] }),
+    part('man.cape', 'cape', [0, 1.42, -0.13], C, { tint: L.trim, by: [1.1, 1.3, 1.1] }),
+    part('man.mantle', 'none', [0, 1.4, -0.01], C, { tint: L.dark }));
   if (el === 'earth') {
-    for (const s of [-1, 1]) out.push(
-      { size: [0.44, 0.34, 0.44], pivot: [s * 0.36, 1.5, 0], offset: [s * 0.08, 0.06, 0], tile: TILE.golem, bright: 1.7, swing: s < 0 ? 'armL' : 'armR', plate: s < 0 ? 'left' : 'right', rot: [0, 0, -s * 0.2] },
-      { size: [0.34, 0.36, 0.34], pivot: [s * 0.36, 1.5, 0], offset: [0, -0.74, 0], tile: TILE.golem, bright: 1.7, swing: s < 0 ? 'armL' : 'armR' },
-      n([0.32, 0.5, 0.14], 0.82, [s * 0.17, 0.5, 0.24], TILE.golem, '#ffffff', { bright: 1.7, plate: 'chest', rot: [0, s * 0.25, 0] }),
-      n([0.07, 0.3, 0.07], 1.56, [s * 0.2, 0.46, 0], TILE.bone, '#ffffff', { swing: 'head', rot: [0, 0, -s * 0.5] }));
-    out.push(n([0.38, 0.12, 0.38], 1.56, [0, 0.38, 0], TILE.golem, '#ffffff', { bright: 1.7, swing: 'head' }), n([0.22, 0.36, 0.1], 1.56, [0, -0.1, 0.16], C, '#8a6a42', { swing: 'head', rot: [-0.15, 0, 0] }));
+    for (const s of [-1, 1]) {
+      const m = s < 0 ? '~' : '', arm: Swing = s < 0 ? 'armL' : 'armR', side = s < 0 ? 'left' : 'right';
+      out.push(
+        part(`${m}golem.shard`, arm, shoulder(s), G, { ...stone, plate: side, by: 0.72, move: [s * 0.05, 0.08, 0], rot: [0, 0, -s * 0.35] }),
+        part(`${m}golem.fist`, s < 0 ? 'elbowL' : 'elbowR', shoulder(s), G, { ...stone, joint: ELBOW, by: [0.62, 0.72, 0.62] }),
+        part(`${m}golem.shard`, 'none', HIPS, G, { ...stone, plate: 'chest', by: [0.42, 0.5, 0.62], move: [s * 0.1, 0.5, 0.17], rot: [1.45, 0, s * 0.12] }));
+    }
+    out.push(part('hat.stone', 'head', HEAD, G, { ...stone, by: [0.9, 0.9, 0.95], move: [0, 0.03, -0.01] }),
+      { shape: 'flame', size: [0.2, 0.42, 0.14], pivot: HEAD, offset: [0, -0.1, 0.13], tile: TILE.thatch, tint: '#8a6a42', swing: 'head', rot: [Math.PI - 0.15, 0, 0] });
   }
   if (el === 'air') {
-    out.push(n([0.86, 0.05, 0.86], 1.56, [0, 0.36, 0], TILE.thatch, '#fff0c8', { swing: 'head', rot: [0.06, 0.4, 0] }), n([0.48, 0.09, 0.48], 1.56, [0, 0.42, 0], TILE.thatch, '#fff0c8', { swing: 'head', rot: [0.06, 0.4, 0] }), n([0.22, 0.12, 0.22], 1.56, [0, 0.5, 0], TILE.thatch, '#fff0c8', { swing: 'head' }));
-    for (const s of [-1, 1]) for (let i = 0; i < 3; i++) out.push(n([0.12, 0.05, 0.5], 1.46, [s * (0.12 + i * 0.05), 0.02 - i * 0.02, -0.4 - i * 0.44], C, i % 2 ? L.trim : '#ffd98a', { rot: [0.12 * i, s * 0.12, 0] }));
+    out.push(part('hat.straw', 'head', HEAD, TILE.thatch, { tint: '#fff0c8', move: [0, 0.25, 0], rot: [0.08, 0, 0] }), part('man.mantle', 'none', [0, 1.41, -0.01], C, { tint: L.trim, by: [0.92, 0.9, 0.95] }));
+    for (const s of [-1, 1]) out.push(part(s < 0 ? '~man.scarf' : 'man.scarf', 'none', [s * 0.1, 1.44, -0.14], C, { tint: s < 0 ? '#ffd98a' : L.trim, rot: [0.12, s * 0.2, 0], by: [1.2, 1.4, s < 0 ? 1.15 : 0.9] }));
   }
   return out;
 }
@@ -103,7 +105,7 @@ abstract class Master extends Boss {
 
   /** The fist's place in the world, from the piece it is. */
   protected fist(i: number, out = new THREE.Vector3()) {
-    const p = this.parts.find((q) => q.def.swing === (i ? 'armR' : 'armL') && q.def.glow);
+    const p = this.parts.find((q) => q.def.swing === (i ? 'elbowR' : 'elbowL') && q.def.glow);
     return p ? out.copy(p.piece.pos) : out.copy(this.pos);
   }
 

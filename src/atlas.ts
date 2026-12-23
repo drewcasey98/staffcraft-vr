@@ -12,8 +12,10 @@ export const TILE = {
   plate: 22, scales: 23, hide: 24, bone: 25,
   // what trees, rocks and the ground wear
   leaves: 26, bark: 27, crag: 28, soil: 29, snow: 30, needles: 31,
+  // what sculpted armour is made of
+  steel: 32,
 } as const;
-const LAYERS = 32;
+const LAYERS = 33;
 /** The tiles are laid out on a 256-square, painted at twice that, and carved (relief) at that size. */
 const S = 256;
 const PX = 512;
@@ -195,10 +197,10 @@ const CUT: Record<number, [deep: number, gloss: number, grain: number]> = {
   [TILE.roof]: [0.045, 0.22, 0.3], [TILE.thatch]: [0.04, 0.05, 0.2], [TILE.door]: [0.045, 0.24, 0.2], [TILE.window]: [0.05, 0.5, 0.05], [TILE.hay]: [0.035, 0.05, 0.2], [TILE.golem]: [0.045, 0.14, 0.6],
   [TILE.ice]: [0.02, 0.72, 0.1], [TILE.crate]: [0.04, 0.12, 0.2], [TILE.brick]: [0.026, 0.12, 0.6], [TILE.cloth]: [0.012, 0.06, 0.2], [TILE.glow]: [0, 0, 0], [TILE.marble]: [0.006, 0.6, 0.1],
   [TILE.metal]: [0.02, 0.8, 0.25], [TILE.lava]: [0.05, 0.1, 0.2], [TILE.earth]: [0.05, 0.1, 0.6], [TILE.flowers]: [0.04, 0.1, 0.2], [TILE.plate]: [0.03, 0.88, 0.12], [TILE.scales]: [0.05, 0.6, 0.15],
-  [TILE.hide]: [0.03, 0.3, 0.5], [TILE.bone]: [0.02, 0.35, 0.3], [TILE.leaves]: [0.05, 0.3, 0.1], [TILE.bark]: [0.05, 0.08, 0.4], [TILE.crag]: [0.05, 0.12, 0.7], [TILE.soil]: [0.03, 0.08, 0.7], [TILE.snow]: [0.02, 0.4, 0.4], [TILE.needles]: [0.035, 0.18, 0.1],
+  [TILE.hide]: [0.03, 0.3, 0.5], [TILE.bone]: [0.02, 0.35, 0.3], [TILE.leaves]: [0.05, 0.3, 0.1], [TILE.bark]: [0.05, 0.08, 0.4], [TILE.crag]: [0.05, 0.12, 0.7], [TILE.soil]: [0.03, 0.08, 0.7], [TILE.snow]: [0.02, 0.4, 0.4], [TILE.needles]: [0.035, 0.18, 0.1], [TILE.steel]: [0.02, 0.86, 0.2],
 };
 /** Tiles carved by hand below. */
-const CARVED = new Set<number>([TILE.stone, TILE.cobble, TILE.timber, TILE.plaster, TILE.planks, TILE.beam, TILE.roof, TILE.door, TILE.window, TILE.crate, TILE.brick, TILE.metal, TILE.plate, TILE.scales, TILE.marble, TILE.leaves, TILE.bark, TILE.crag, TILE.soil, TILE.snow, TILE.needles, TILE.cloth, TILE.golem, TILE.earth]);
+const CARVED = new Set<number>([TILE.stone, TILE.cobble, TILE.timber, TILE.plaster, TILE.planks, TILE.beam, TILE.roof, TILE.door, TILE.window, TILE.crate, TILE.brick, TILE.metal, TILE.plate, TILE.scales, TILE.marble, TILE.leaves, TILE.bark, TILE.crag, TILE.soil, TILE.snow, TILE.needles, TILE.cloth, TILE.golem, TILE.earth, TILE.steel]);
 
 /** Broken rock: facets leaning every way, split by cracks. */
 function facets(g: G, h: G, r: () => number, n: number, hue: number, sat: number, lo: number, hi: number) {
@@ -400,6 +402,30 @@ const PAINT: Record<number, (g: G, r: () => number, h: G) => void> = {
     h.beginPath(); h.moveTo(74, S / 2); h.lineTo(S / 2, 84); h.lineTo(S - 74, S / 2); h.lineTo(S / 2, S - 84); h.closePath(); h.stroke();
     for (const x of [34, S - 34]) for (const y of [34, S - 34]) stud(g, h, x, y, 9, '#8a90a8');
   },
+  [TILE.steel]: (g, r, h) => {
+    // beaten by hand: shallow dents all over, long scratches, grime in the low places
+    g.fillStyle = '#c3c8d4'; g.fillRect(0, 0, S, S);
+    h.fillStyle = grey(0.62); h.fillRect(0, 0, S, S);
+    for (let i = 0; i < 260; i++) {
+      const q = 9 + r() * 17, k = 0.1 + r() * 0.16, up = r() < 0.4;
+      wrap(r() * S - q, r() * S - q, q * 2, q * 2, (x, y) => {
+        const p = h.createRadialGradient(x + q, y + q, 0, x + q, y + q, q), c = up ? 255 : 0;
+        p.addColorStop(0, `rgba(${c},${c},${c},${k})`); p.addColorStop(1, `rgba(${c},${c},${c},0)`);
+        h.fillStyle = p; h.fillRect(x, y, q * 2, q * 2);
+        const d = g.createRadialGradient(x + q, y + q, 0, x + q, y + q, q), e = up ? '255,255,255' : '40,44,66';
+        d.addColorStop(0, `rgba(${e},${k * 0.55})`); d.addColorStop(1, `rgba(${e},0)`);
+        g.fillStyle = d; g.fillRect(x, y, q * 2, q * 2);
+      });
+    }
+    for (let i = 0; i < 90; i++) {
+      const l = 12 + r() * 60, a = r() * 3.14, dx = Math.cos(a) * l, dy = Math.sin(a) * l, w = 0.6 + r() * 1.2, lit = r() < 0.6;
+      wrap(r() * S - l, r() * S - l, l * 2, l * 2, (x, y) => {
+        g.strokeStyle = lit ? `rgba(255,255,255,${0.16 + r() * 0.3})` : `rgba(40,40,60,${0.15 + r() * 0.25})`; g.lineWidth = w; g.beginPath(); g.moveTo(x + l, y + l); g.lineTo(x + l + dx, y + l + dy); g.stroke();
+        h.strokeStyle = 'rgba(90,90,90,0.5)'; h.lineWidth = w; h.beginPath(); h.moveTo(x + l, y + l); h.lineTo(x + l + dx, y + l + dy); h.stroke();
+      });
+    }
+    speckle(g, r, 1500, 0.08, 0.14, 2);
+  },
   [TILE.scales]: (g, r, h) => {
     g.fillStyle = '#5d6570'; g.fillRect(0, 0, S, S); h.fillStyle = '#000'; h.fillRect(0, 0, S, S);
     const n = 6, w = S / n, h2 = S / 8;
@@ -514,7 +540,9 @@ export const skins = {
   /** How wet everything is, 0 to 1. */
   uWet: { value: 0 },
   /** 1: everything. 0: no depth up close and no shine, for a device that is falling behind. */
-  uFine: { value: 1 }, uAtlas: { value: null as THREE.DataArrayTexture | null }, uRelief: { value: null as THREE.DataArrayTexture | null } };
+  uFine: { value: 1 },
+  /** Seconds, for whatever glows and flickers by itself. */
+  uBeat: { value: 0 }, uAtlas: { value: null as THREE.DataArrayTexture | null }, uRelief: { value: null as THREE.DataArrayTexture | null } };
 
 export function buildAtlas(): THREE.DataArrayTexture {
   const data = new Uint8Array(PX * PX * 4 * LAYERS), carve = new Uint8Array(S * S * 4 * LAYERS);
@@ -590,6 +618,73 @@ export const SHINE = /* glsl */ `#include <lights_fragment_end>
     #endif
     totalEmissiveRadiance += spellShine * shTint * (0.05 + shG);
   }`;
+
+/**
+ * What sculpted pieces (shapes.ts) are drawn with. They have no flat faces to lay
+ * a tile on, so it is projected from the two sides that fit best. The hollows are
+ * darker, the edges are worn bright, and there can be fire in the seams.
+ */
+export function sculptMaterial(atlas: THREE.DataArrayTexture): THREE.MeshLambertMaterial {
+  const mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+  mat.customProgramCacheKey = () => 'sculpt';
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uAtlas: { value: atlas }, uRelief: skins.uRelief, uWet: skins.uWet, uFine: skins.uFine, uBeat: skins.uBeat });
+    shader.vertexShader = `
+      attribute vec3 aTile;   // x: layer, y: where on the tile it starts, z: glow amount
+      attribute vec3 aUvOff;  // x: the same for the other way, y: colour of the fire in the seams, z: how hot
+      attribute vec3 aWear;
+      varying vec3 vBody; varying vec3 vOut; varying vec3 vWear; varying float vWy;
+      flat varying vec2 vSkin; flat varying vec4 vEmber; flat varying vec3 vAx; flat varying vec3 vAy; flat varying vec3 vAz;
+    ` + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec3 isz = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+      vWy = (instanceMatrix * vec4(position, 1.0)).y;
+      vBody = position * isz * (floor(aTile.x / 64.0) / ${(8 * TILE_M).toFixed(2)}) + vec3(aTile.y, aUvOff.x, aTile.y + aUvOff.x);
+      vOut = normal / isz;
+      vWear = aWear;
+      vSkin = vec2(mod(aTile.x, 64.0), aTile.z);
+      float em = aUvOff.y;
+      vEmber = vec4(floor(em / 65536.0), floor(mod(em, 65536.0) / 256.0), mod(em, 256.0), aUvOff.z * 255.0) / 255.0;
+      vAx = normalMatrix * (instanceMatrix[0].xyz / isz.x); vAy = normalMatrix * (instanceMatrix[1].xyz / isz.y); vAz = normalMatrix * (instanceMatrix[2].xyz / isz.z);`);
+    shader.fragmentShader = `
+      #define GLOSSY
+      precision highp sampler2DArray;
+      uniform sampler2DArray uAtlas; uniform sampler2DArray uRelief; uniform float uWet; uniform float uFine; uniform float uBeat;
+      varying vec3 vBody; varying vec3 vOut; varying vec3 vWear; varying float vWy;
+      flat varying vec2 vSkin; flat varying vec4 vEmber; flat varying vec3 vAx; flat varying vec3 vAy; flat varying vec3 vAz;
+      float gloss = 0.0;
+    ` + shader.fragmentShader
+      .replace('#include <map_fragment>', `
+      vec3 side = abs(normalize(vOut)); side *= side; side *= side;
+      float least = min(side.x, min(side.y, side.z));
+      vec3 best = max(side - least - 0.02, 0.0);
+      if (best.x + best.y + best.z > 0.01) side = best; // (where all three fit equally well, all three are used)
+      side /= side.x + side.y + side.z;
+      vec3 pdx = dFdx(vBody), pdy = dFdy(vBody), bump = vec3(0.0);
+      vec4 texel = vec4(0.0), cut = vec4(0.0);
+      if (side.x > 0.0) { vec4 c = textureGrad(uRelief, vec3(vBody.zy, vSkin.x), pdx.zy, pdy.zy); cut += c * side.x; bump.zy -= (c.rg - 0.502) * side.x; texel += textureGrad(uAtlas, vec3(vBody.zy, vSkin.x), pdx.zy, pdy.zy) * side.x; }
+      if (side.y > 0.0) { vec4 c = textureGrad(uRelief, vec3(vBody.xz, vSkin.x), pdx.xz, pdy.xz); cut += c * side.y; bump.xz -= (c.rg - 0.502) * side.y; texel += textureGrad(uAtlas, vec3(vBody.xz, vSkin.x), pdx.xz, pdy.xz) * side.y; }
+      if (side.z > 0.0) { vec4 c = textureGrad(uRelief, vec3(vBody.xy, vSkin.x), pdx.xy, pdy.xy); cut += c * side.z; bump.xy -= (c.rg - 0.502) * side.z; texel += textureGrad(uAtlas, vec3(vBody.xy, vSkin.x), pdx.xy, pdy.xy) * side.z; }
+      diffuseColor *= texel;
+      float hollow = vWear.x * vWear.x * (3.0 - 2.0 * vWear.x), worn = vWear.y * smoothstep(0.25, 0.7, cut.b + vWear.y * 0.3);
+      gloss = mix(cut.a, 0.62, uWet * (0.35 + 0.65 * cut.b)) * (0.35 + 0.65 * hollow);
+      diffuseColor.rgb *= (1.0 - 0.3 * uWet * (1.0 - cut.a)) * mix(0.3, 1.0, hollow) * (1.0 + 0.55 * worn);
+      diffuseColor.rgb *= mix(0.8, 1.0, smoothstep(-0.2, 0.9, vWy));`)
+      .replace('#include <normal_fragment_maps>', `
+      normal = normalize(normal + (vAx * bump.x + vAy * bump.y + vAz * bump.z) * 3.4);`)
+      .replace('#include <emissivemap_fragment>', `float facing = max(dot(normal, normalize(vViewPosition)), 0.0);
+      totalEmissiveRadiance += max(vSkin.y, 0.0) * diffuseColor.rgb * smoothstep(0.35, 0.8, texel.r) * (0.25 + 0.95 * facing * facing);
+      if (vSkin.y > 0.0) diffuseColor.rgb *= 0.35;
+      float heat = vWear.z * vWear.z * vEmber.a * (0.8 + 0.2 * sin(uBeat * 2.3 + vBody.y * 9.0 + vBody.x * 5.0));
+      totalEmissiveRadiance += vEmber.rgb * heat * 1.5 + vec3(1.0, 0.85, 0.6) * vEmber.rgb * smoothstep(0.75, 1.3, heat) * 0.9;`)
+      .replace('#include <lights_fragment_end>', SHINE + `
+      #if NUM_HEMI_LIGHTS > 0
+        // the sky picks out the outline, so they stand clear of whatever is behind them
+        float outline = 1.0 - max(dot(normal, geometryViewDir), 0.0);
+        reflectedLight.indirectDiffuse += hemisphereLights[0].skyColor * (diffuseColor.rgb * 0.7 + 0.03) * outline * outline * outline * hollow * 0.55;
+      #endif`);
+  };
+  return airy(mat);
+}
 
 /**
  * The shared material for every box in the world. Each instance picks its tile,

@@ -71,8 +71,7 @@ export class Mount {
     if (!this.tamed || this.state === 'coming' || !this.legs.rideable || this.legs.heavy) return false;
     const s = this.stage, look = this.v.set(0, 0, -1).applyQuaternion(s.look).setY(0).normalize();
     if (!this.body) {
-      this.body = s.physics.puppet(this.parts.map((p) => ({ size: new THREE.Vector3(...p.size).multiplyScalar(SCALE), tile: p.tile, tint: new THREE.Color(p.tint ?? '#ffffff').multiplyScalar(p.bright ?? 1), glow: p.glow })));
-      this.body.mesh.castShadow = true;
+      this.body = s.physics.puppet(this.parts.map((p) => ({ size: new THREE.Vector3(...p.size).multiplyScalar(SCALE), tile: p.tile, tint: new THREE.Color(p.tint ?? '#ffffff').multiplyScalar(p.bright ?? 1), glow: p.glow, shape: p.shape })));
     }
     // it comes from ahead and to one side, so that you see it come
     this.from.copy(s.feet).addScaledVector(look, 42).add(this.w.set(-look.z, 0, look.x).multiplyScalar(26)).setY(s.feet.y + 24);
@@ -81,7 +80,6 @@ export class Mount {
     this.dir.copy(look);
     this.state = 'coming';
     this.t = 0;
-    this.body.mesh.visible = true;
     s.fx.sfx.at(this.at).roar();
     return true;
   }
@@ -96,7 +94,7 @@ export class Mount {
   }
 
   /** Gone at once (a new battle, or the real room). */
-  reset() { this.state = 'away'; if (this.body) this.body.mesh.visible = false; this.burning = false; }
+  reset() { this.state = 'away'; this.body?.hide(); this.burning = false; }
 
   /**
    * Before the player moves. `look` is where they are looking, `stick` how hard they
