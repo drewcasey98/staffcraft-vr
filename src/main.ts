@@ -18,6 +18,7 @@ import { TABLE, Tabletop } from './tabletop';
 import { own } from './kit';
 import { Outposts } from './outposts';
 import { TOWER_Y, Tower } from './tower';
+import { Crypt } from './crypt';
 import { SKIES, Weather } from './weather';
 import { Meadow, Water } from './field';
 import { Nature } from './nature';
@@ -138,8 +139,11 @@ async function start() {
   physics.sink(land.now.isles);
   // nothing grows on or against the tower
   const TOWER_YARD = { x: -88, z: 98, radius: 9 };
+  // nor in front of the way down beside the chapel
+  const PORCH = { x: 6.6, z: -24.5, radius: 3.4 };
   const village = land.now.build(physics);
   village.keepouts.push(TOWER_YARD);
+  if (map === 'emberfall') village.keepouts.push(PORCH);
   const terrain = new Terrain(scene, village.keepouts);
   let shade: Shade | null = null;
   terrain.onChange = (tile, heights, cells, size, x, z) => { physics.setGround(tile, heights, cells, size, x, z); shade?.ground(x, z, size / 2 + 1); };
@@ -162,7 +166,7 @@ async function start() {
   stage.boons = boons;
   const horde = new Horde(stage);
   const guide = new AimGuide(scene, physics, fx.segs);
-  const locomotion = new Locomotion(player, camera, physics, (x, z) => (tower.on ? stage.ground(x, z) : terrain.height(x, z)), () => fx.sfx.jump(),
+  const locomotion = new Locomotion(player, camera, physics, (x, z) => (tower.on || crypt.on ? stage.ground(x, z) : terrain.height(x, z)), () => fx.sfx.jump(),
     (x, y, z) => Math.max(terrain.frozen(x, z) * (y - terrain.height(x, z) < 0.4 ? 1 : 0), bending.ride.icy(x, y, z) ? 1 : 0));
   try {
     locomotion.snapTurn = localStorage.getItem('staffcraft.turn') === '1';
@@ -189,6 +193,15 @@ async function start() {
   Warden.gap = rift;
   posts.onNote = (title, sub) => ui.say(title, sub, '#ffd98a', 2.6);
   const tower = new Tower(stage, horde, atlas);
+  const crypt: Crypt = new Crypt(stage, horde, mount, locomotion, atlas);
+  crypt.onAlone = (on) => {
+    if (on) KEEP.value.set(9999, 0, 0.01, 1); else KEEP.value.w = 0;
+    world.bare = world.under = on; scenery.hidden = on; nature.hidden = on; world.keep = on ? () => false : null; terrain.crop(on);
+    // everything that stands up there is out of sight, and stays where it is
+    physics.shown = !on;
+    locomotion.haven = on;
+  };
+  crypt.onNote = (title, sub, color, s = 3) => ui.say(title, sub, color, s);
   const wilds = new Wilds(stage, horde, locomotion);
   wilds.onNote = (title, sub, color) => ui.say(title, sub, color, 2.6);
   wilds.reset();
@@ -243,13 +256,14 @@ async function start() {
     if (land.now.id === 'own') table.shop.mow();
     if (table.on) { if (!table.small) table.trim(); } else if (roomMode) { clearSite(); rift.trim(); }
     fx.clearMarks();
+    porch();
     fx.sfx.restore();
     renderer.shadowMap.needsUpdate = true;
   };
 
   /** After a rebuild: if a house now stands where the player is, step them out onto open ground. */
   const clearOfHouses = (f: { x: number; z: number } = stage.feet) => {
-    if (inRoom() || locomotion.flying) return;
+    if (inRoom() || locomotion.flying || crypt.on) return;
     const down = new THREE.Vector3(0, -1, 0);
     const blocked = (x: number, z: number) => {
       const g = terrain.height(x, z);
@@ -284,6 +298,7 @@ async function start() {
     settle(id);
     const next = land.now.build(physics);
     next.keepouts.push(TOWER_YARD);
+    if (id === 'emberfall') next.keepouts.push(PORCH);
     Object.assign(village, { update: next.update, restore: next.restore, keepouts: next.keepouts, lamps: next.lamps });
     village.buildings.splice(0, Infinity, ...next.buildings);
     terrain.lay(next.keepouts);
@@ -326,6 +341,22 @@ async function start() {
       locomotion.place(d.x, d.z, d.yaw);
     });
   };
+  /** The way down is beside the chapel, where there is one. */
+  const porch = () => crypt.stand(land.now.id === 'emberfall' && !ROOM_PAGE ? { x: PORCH.x, z: PORCH.z, yaw: 1.3 } : null);
+  porch();
+  /** Back up into the daylight, next to the chapel. */
+  const surface = () => { crypt.leave(); const o = crypt.outside; locomotion.place(o.x, o.z, o.yaw); };
+  crypt.onDown = () => journeyTo(() => { setLoadout(battlePowers === 'elements' ? ELEMENTS : WIZARD, false); game.start('crypt'); });
+  crypt.onUp = () => journeyTo(() => { const o = crypt.outside; game.start('free'); locomotion.place(o.x, o.z, o.yaw!); ui.say('The chapel', 'It is brighter than you remember', '#ffd98a', 2.4); });
+  crypt.onThrough = () => { game.through(); if (mount.tamed) voices.tell('narrator', 'won', { after: 2 }); };
+  mount.onStir = (what) => { if (what === 'wake') ui.say('It knows you', renderer.xr.isPresenting ? 'Stroke its head. Hold your right arm straight up to climb on' : 'Press N to climb on its back', '#c8b8ff', 4.5); };
+  mount.onOut = () => journeyTo(() => {
+    if (!crypt.on) return;
+    game.start('free');
+    locomotion.place(0, -14, 0.5); locomotion.raise(terrain.height(0, -14) + 46);
+    mount.seat(new THREE.Vector3(-0.45, -0.05, -0.9));
+    ui.say(land.now.name, 'Look where you want to fly', '#c8b8ff', 2.6);
+  });
   tower.onDress = () => { casting.end(); pushMenu(); ui.show('wardrobe'); };
   tower.onLeap = () => { locomotion.haven = false; ui.say(land.now.name, 'Point flame at the ground to fly', land.now.color, 2.6); };
   tower.onTravel = (to, x, z) => {
@@ -471,7 +502,7 @@ async function start() {
   stage.favour = (what, at) => weather.favour(what, at);
   try { weather.pick = Math.max(0, SKIES.findIndex((s) => s.id === localStorage.getItem('staffcraft.sky'))); } catch { /* private browsing */ }
   weather.choose(true);
-  terrain.onBurn = (c, r, strength) => nature.ignite(c, r * 0.85, Math.min(1, strength + 0.15));
+  terrain.onBurn = (c, r, strength) => crypt.on ? crypt.burn(c, r) : nature.ignite(c, r * 0.85, Math.min(1, strength + 0.15));
   nature.onWind = (w) => { const l = Math.hypot(w.x, w.z), k = l > 0.01 ? Math.min(0.3, l * 0.035) / l : 0; meadow.wind.set(w.x * k, w.z * k, Math.min(3, l * 0.5)); };
 
   /** Starts whatever was picked on the menu. */
@@ -500,7 +531,7 @@ async function start() {
       // from the table back to the room itself
       if (roomMode && choice !== 'table' && table.on) { table.end(); enterRoom(); roomNext = choice; return; }
       setLoadout(choice === 'free' ? WIZARD : battlePowers === 'elements' ? ELEMENTS : WIZARD, false);
-      if (mapFor(choice) !== land.now.id) journeyTo(() => game.start(choice)); else game.start(choice);
+      if (mapFor(choice) !== land.now.id || choice === 'crypt' || crypt.on) journeyTo(() => game.start(choice)); else game.start(choice);
     }
   };
   table.shop.onNote = (title, sub) => ui.say(title, sub, '#ffc8e0', 3);
@@ -576,14 +607,19 @@ async function start() {
   const game = new Game(stage, horde, {
     banner: (title, sub, color, seconds) => ui.say(title, sub, color, seconds),
     ready: () => !table.on || table.placed || table.patience > 30 || !renderer.xr.isPresenting,
-    land: (mode) => { const to = mapFor(mode); if (to === land.now.id) return false; travel(to); return true; },
+    land: (mode) => { if (mode !== 'crypt') crypt.leave(); const to = mapFor(mode); if (to === land.now.id) return false; travel(to); return true; },
     rebuild: (keep) => { rebuild(); if (keep) clearOfHouses(); },
     place: (x, z, yaw) => { titan.stop(true); mount.reset(); if (!roomMode) locomotion.place(x, z, yaw); },
-    finished: (report) => { casting.end(); for (const u of wardrobe.check(game.done)) report?.earned.push({ text: `${u.what}: ${u.name}`, color: u.color }); pushMenu(); if (report) ui.results(report); else ui.show(); },
+    finished: (report) => { casting.end(); for (const u of wardrobe.check(game.done)) report?.earned.push({ text: `${u.what}: ${u.name}`, color: u.color }); pushMenu();
+      // come through the dark, you stay where you are; beaten, you wake up outside
+      if (crypt.on && report?.won) { ui.say(`${report.score.toLocaleString('en-US')} points`, report.record ? 'Your best yet' : `In ${report.stats[0][1]}`, '#ffd98a', 3); return; }
+      if (crypt.on) { journeyTo(() => { surface(); ui.results(report!); }); return; }
+      if (report) ui.results(report); else ui.show(); },
     tell: (who, key, o) => voices.tell(who, key, o),
     read: (i, what, after) => voices.mission(i, what, after),
     sting: (what) => { if (music.volume) music.sting(what); else fx.sfx.fanfare(what === 'won'); },
     sky: (kind) => { if (kind) weather.set(kind, true); else weather.choose(true); },
+    crypt: () => { titan.stop(true); mount.reset(); crypt.enter(); const p = crypt.start; locomotion.place(p.x, p.z, p.yaw); },
     dragon: () => { mount.reset(); mount.call(); },
     table: () => { if (!table.on) { room.clear(); horde.den = null; table.begin(camera.position, camera.rotation.reorder('YXZ').y); } },
     entrance: (e, brief) => cinema.entrance(e, brief),
@@ -622,7 +658,7 @@ async function start() {
     cycleSpell: (step) => { cycle(step); xr.haptic(0.3, 30); },
     menu: () => { if (!cinema.skip()) toggleMenu(); },
     teleport: (target) => { tips.done[0] = true; if (mount.riding) return; bending.ride.drop(); locomotion.dashTo(target); },
-    groundY: (x, z) => (tower.on ? stage.ground(x, z) : terrain.height(x, z)),
+    groundY: (x, z) => (tower.on || crypt.on ? stage.ground(x, z) : terrain.height(x, z)),
   });
   stage.onHaptic = (s, ms) => xr.haptic(s, ms);
   xr.feels = () => buzz;
@@ -1085,7 +1121,7 @@ async function start() {
     stage.brand = '';
     game.update(worldDt, realDt);
     riftUpdate(realDt);
-    music.play(tower.on ? 'hearth' : game.tune, tower.on ? 0 : game.heat, game.closing);
+    music.play(tower.on ? 'hearth' : crypt.on && !game.fighting ? 'deep' : game.tune, tower.on ? 0 : game.heat, game.closing);
     cinema.update(ui.open ? 0 : realDt);
     voices.update(realDt, ui.open || cinema.titles);
     music.talk = !!voices.now && Voices.recorded && voices.volume > 0;
@@ -1097,15 +1133,17 @@ async function start() {
     if (titan.ready && !giantWas && !ui.open && giantTold < (game.playing ? 4 : 1)) { giantTold++; ui.say('Giant form is ready', inVR ? 'Hold both arms up to the sky' : 'Press B', '#ffd98a', 3); fx.sfx.charge(0.6); }
     giantWas = titan.ready;
     day();
-    folk.update(worldDt, horde.list, inRoom() ? null : stage.feet, ui.open ? 0 : realDt);
-    tower.show(!roomMode && !table.on);
+    folk.update(worldDt, horde.list, inRoom() || crypt.on ? null : stage.feet, ui.open ? 0 : realDt);
+    game.depth = crypt.on ? crypt.status : '';
+    crypt.update(ui.open ? 0 : realDt, worldDt, hands, game.mode === 'free' && !roomMode && !table.on && !tower.on && !titan.active && !mount.riding && !journey && !ui.open);
+    tower.show(!roomMode && !table.on && !crypt.on);
     tower.update(ui.open ? 0 : realDt, worldDt);
     robes.update(realDt, camera, player.scale.x, true);
     robes.mirror(realDt, tower.stand, camera, TOWER_Y);
-    weather.indoors = inRoom();
+    weather.indoors = inRoom() || crypt.on;
     weather.update(worldDt, realDt);
     nature.update(worldDt);
-    if (!inRoom()) wilds.update(worldDt, ui.open ? 0 : realDt, game.fighting);
+    if (!inRoom() && !crypt.on) wilds.update(worldDt, ui.open ? 0 : realDt, game.fighting);
     village.update(worldDt);
 
     // --- physics; when a huge collapse makes a step expensive, step every other frame so the view stays smooth
@@ -1161,7 +1199,7 @@ async function start() {
 
     // --- shadows are only redrawn when something that casts one has moved
     const moved = world.follow(here().x, here().z, tower.on ? TOWER_Y : 0);
-    if (moved || physics.awake > 0 || world.animating || frameNo % 30 === 0) renderer.shadowMap.needsUpdate = true;
+    if (crypt.on) renderer.shadowMap.needsUpdate = false; else if (moved || physics.awake > 0 || world.animating || frameNo % 30 === 0) renderer.shadowMap.needsUpdate = true;
 
     // --- status readouts
     roomNote = Math.max(0, roomNote - realDt);
@@ -1219,7 +1257,7 @@ async function start() {
         setRoomMode: (on: boolean) => { if (on) { roomMode = true; enterRoom(); } else leaveRoom(); },
         setLook: (y: number, p: number) => { yaw = y; pitch = p; },
         setQuality: (q: number) => { quality = q; applyQuality(); },
-        gear, wardrobe, robes, wearing, dye: { setDye, recolor }, curled, JOINTS, setWorn: (f: typeof testWorn) => { testWorn = f; }, cinema, snap, tower, goHome, setTips: (f: typeof testTips) => { testTips = f; }, pushMenu, titan, weather, mount, table, rift, runes, setPen: (f: typeof testPen) => { testPen = f; }, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
+        gear, wardrobe, robes, wearing, dye: { setDye, recolor }, curled, JOINTS, setWorn: (f: typeof testWorn) => { testWorn = f; }, cinema, snap, tower, crypt, goHome, setTips: (f: typeof testTips) => { testTips = f; }, pushMenu, titan, weather, mount, table, rift, runes, setPen: (f: typeof testPen) => { testPen = f; }, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
         setGrips: (f: (() => Aim | null) | null) => { testGrips = f; },
         meadow, water, nature, voices, body, bodyMove, wilds, scenery, land, travel, setMap: (id: RealmId) => { map = id; },
       },

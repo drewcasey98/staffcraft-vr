@@ -6,7 +6,7 @@ type Clay = () => Shape;
 const W = 1.68, H = 4.4; // half a bay, and how high the wall stands
 const lo: V = [-2.4, -0.4, -1.6], hi: V = [2.4, 5, 1.8];
 /** A doorway or a window with a pointed top: how far a point is from its outline, in the plane of the wall. */
-const gothic = (w: number, sill: number, spring: number, top: number) => {
+export const gothic = (w: number, sill: number, spring: number, top: number) => {
   // two arcs that meet at the top, struck from the far side
   const h = top - spring, r = (w * w + h * h) / (2 * w), c = r - w;
   return (x: number, y: number) => { x = Math.abs(x); return y > spring ? Math.max(Math.hypot(x + c, y - spring) - r, sill - y) : Math.max(x - w, sill - y); };

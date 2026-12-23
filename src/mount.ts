@@ -18,7 +18,7 @@ const VOLT = new THREE.Color('#b8a0ff'), WHITE = new THREE.Color('#f4eeff'), DEE
 const KEY = 'staffcraft.dragon';
 
 export class Mount {
-  state: 'away' | 'coming' | 'ridden' | 'leaving' | 'passing' = 'away';
+  state: 'away' | 'coming' | 'ridden' | 'leaving' | 'passing' | 'resting' | 'rising' = 'away';
   /** It answers to this player. */
   tamed = false;
   onMounted: () => void = () => {};
@@ -55,7 +55,109 @@ export class Mount {
     try { this.tamed = localStorage.getItem(KEY) === '1'; } catch { /* private browsing */ }
   }
 
-  get riding() { return this.state === 'ridden'; }
+  get riding() { return this.state === 'ridden' || this.state === 'rising'; }
+  get resting() { return this.state === 'resting'; }
+
+  // ---------------------------------------------------------------- at home
+
+  /** It has carried the player up and out of its lair. */
+  onOut: () => void = () => {};
+  /** It has woken, or been stroked. */
+  onStir: (what: 'wake' | 'stroke') => void = () => {};
+  private awake = 0;
+  private roused = false;
+  private stroked = 0;
+  private bed = new THREE.Vector3();
+  private bedYaw = 0;
+  private over = 0;
+  /** Asleep here, curled up in its nest. */
+  rest(at: THREE.Vector3, yaw: number) {
+    this.wake();
+    this.state = 'resting';
+    this.bed.copy(at); this.bedYaw = this.yaw = yaw;
+    this.at.copy(at).setY(at.y + 1.5);
+    this.dir.set(Math.sin(yaw), 0, Math.cos(yaw)); this.vel.set(0, 0, 0);
+    this.awake = this.stroked = this.t = this.bank = this.back = 0; this.roused = false;
+    this.rig.gaze.set(Math.sin(yaw + 1), -0.3, Math.cos(yaw + 1)).normalize();
+    this.pose = false;
+  }
+  private pose = false;
+  private open() { this.parts.forEach((d, i) => { if (this.body) this.body.list[i].size.y = d.size[1] * SCALE; }); }
+
+  /** At home: it hears you come, looks at you, and likes to have its head stroked. `hands` are the player's. */
+  attend(realDt: number, hands: (THREE.Vector3 | null)[]) {
+    const s = this.stage, far = Math.hypot(s.head.x - this.bed.x, s.head.z - this.bed.z);
+    if (!this.roused && far < 11.5) { this.roused = true; this.t = 0; s.fx.sfx.at(this.head).growl(2.2); this.onStir('wake'); }
+    this.awake += ((this.roused ? 1 : 0) - this.awake) * Math.min(1, realDt * 0.9);
+    let near = false;
+    for (const h of hands) if (h && (h.distanceTo(this.head) < 1.7 || h.distanceTo(this.rig.bones[HEAD - 1].p) < 1)) near = true;
+    const was = this.stroked;
+    this.stroked = THREE.MathUtils.clamp(this.stroked + (near && this.awake > 0.5 ? realDt * 1.4 : -realDt * 0.6), 0, 1);
+    if (was < 0.5 && this.stroked >= 0.5) { s.fx.sfx.at(this.head).growl(3); this.onStir('stroke'); }
+    if (near && this.awake > 0.5) {
+      if (Math.random() < realDt * 14) s.fx.sparks(this.head, VOLT, 1, 1.5);
+      if (Math.random() < realDt * 9) s.onHaptic(0.12, 50);
+    }
+  }
+
+  /** Close enough to climb on. */
+  get reachable() { return this.state === 'resting' && this.awake > 0.35 && Math.hypot(this.stage.head.x - this.bed.x, this.stage.head.z - this.bed.z) < 12; }
+
+  /** Takes the player on its back, and goes up through the roof. */
+  board() {
+    if (!this.reachable) return false;
+    this.open();
+    this.state = 'rising'; this.t = 0; this.over = this.bed.y;
+    this.speed = 0;
+    this.stage.fx.sfx.at(this.at).roar(); this.stage.onHaptic(0.8, 200);
+    return true;
+  }
+  private ascend(realDt: number) {
+    const f = this.stage.feet, up = f.y - this.over, t = this.t, k = THREE.MathUtils.clamp((t - 1.1) / 1.4, 0, 1);
+    const turn = this.bedYaw + Math.max(0, t - 1.4) * 0.75;
+    this.dir.lerp(this.w.set(Math.sin(turn), 0.25 * k, Math.cos(turn)), Math.min(1, realDt * 3)).normalize();
+    const vy = t < 1.1 ? (2.3 - up) * 2.2 : 0.8 + 9.2 * k;
+    this.vel.set((this.bed.x - f.x) * 2.4, vy, (this.bed.z - 0.5 - f.z) * 2.4).clampLength(0, 11);
+    this.legs.carry(this.vel, 6, 0);
+    if (up > 29) { this.state = 'ridden'; this.t = 1; this.onOut(); }
+  }
+  /** Straight onto its back, up in the air, going this way. */
+  seat(look: THREE.Vector3) {
+    this.wake();
+    this.state = 'ridden'; this.t = 1; this.speed = CRUISE;
+    this.dir.copy(look).normalize(); this.vel.copy(this.dir).multiplyScalar(CRUISE);
+    this.yaw = Math.atan2(this.dir.x, this.dir.z);
+    this.at.copy(this.stage.feet);
+    for (const b of this.rig.tail) b.copy(this.at).addScaledVector(this.dir, -3);
+  }
+
+  /** The body as it lies: on its belly, wings in, the neck round one side and the tail round the other. */
+  private back = 0;
+  private lie(realDt: number) {
+    const rig = this.rig, s = this.stage, a = this.awake, e = a * a * (3 - 2 * a), breath = Math.sin(rig.time * (0.9 + 0.5 * a));
+    this.at.copy(this.bed); this.at.y += 1.02 + 0.45 * e + 0.05 * breath;
+    // never nose to nose: it draws back as you come on
+    const gap = Math.hypot(this.head.x - s.head.x, this.head.z - s.head.z);
+    this.back = THREE.MathUtils.clamp(this.back + THREE.MathUtils.clamp(1.95 - gap, -1, 1) * realDt * 2.5, 0, 3);
+    const off = Math.max(0.01, Math.hypot(s.head.x - this.bed.x, s.head.z - this.bed.z));
+    this.at.x -= (s.head.x - this.bed.x) / off * this.back * e; this.at.z -= (s.head.z - this.bed.z) / off * this.back * e;
+    rig.pitch = -0.04 * e; rig.flapping = 0; rig.folded = 1; rig.gape = 0.05 + 0.05 * Math.max(0, breath) * (1 - a) + 0.12 * this.stroked;
+    // (it holds its head up to look at you across the lair, and down to where a hand can reach when you stand by it)
+    const by = 1 - THREE.MathUtils.smoothstep(Math.hypot(s.head.x - this.bed.x, s.head.z - this.bed.z), 6.5, 10);
+    rig.neck = 0.05 + (0.62 - 0.36 * by) * e - 0.12 * this.stroked;
+    const side = this.bedYaw + 1.25;
+    const to = this.v.set(Math.sin(side), -0.34, Math.cos(side)).normalize();
+    if (a > 0.01) { this.w.subVectors(s.head, rig.bones[HEAD].p).normalize(); this.w.y -= 0.12 + 0.2 * this.stroked; to.lerp(this.w, e).normalize(); }
+    if (this.pose) rig.gaze.lerp(to, Math.min(1, realDt * 2.2)).normalize(); else rig.gaze.copy(to);
+    // its eyes are shut while it sleeps
+    this.parts.forEach((d, i) => { if ((d.glow ?? 0) >= 2) this.body!.list[i].size.y = d.size[1] * SCALE * (0.06 + 0.94 * Math.min(1, a * 1.6)); });
+    // the tail lies round the nest
+    for (let i = 0; i < TAIL_BONES; i++) { const q = this.bedYaw + Math.PI - 0.1 - (i + 1) * 0.36, r = 2.5 + 0.12 * i; rig.tail[i].set(this.bed.x + Math.sin(q) * r, this.bed.y + 0.85 - 0.03 * i + (i === TAIL_BONES - 1 ? 0.25 * a * Math.sin(rig.time * 1.3) : 0), this.bed.z + Math.cos(q) * r); }
+    this.pose = true;
+    const body = rig.bones[0];
+    body.q.setFromEuler(this.e.set(rig.pitch, this.bedYaw, 0.05 * Math.sin(rig.time * 0.5), 'YXZ'));
+    body.p.copy(this.at);
+  }
 
   /** The Storm Dragon is beaten. True the first time. */
   tame() {
@@ -86,6 +188,8 @@ export class Mount {
 
   /** Calls it, or sends it away. */
   call() {
+    if (this.state === 'resting') return this.board();
+    if (this.state === 'rising') return false;
     if (this.state === 'ridden') { this.dismiss(); return true; }
     if (!this.tamed || this.state === 'coming' || this.state === 'passing' || !this.legs.rideable || this.legs.heavy) return false;
     const s = this.stage, look = this.v.set(0, 0, -1).applyQuaternion(s.look).setY(0).normalize();
@@ -111,7 +215,7 @@ export class Mount {
   }
 
   /** Gone at once (a new battle, or the real room). */
-  reset() { this.state = 'away'; this.body?.hide(); this.burning = false; }
+  reset() { if (this.state === 'resting') this.open(); this.state = 'away'; this.body?.hide(); this.burning = false; }
 
   /**
    * Before the player moves. `look` is where they are looking, `stick` how hard they
@@ -121,6 +225,8 @@ export class Mount {
     if (this.state === 'away' || realDt <= 0) return;
     const s = this.stage, f = s.feet;
     this.t += realDt;
+    if (this.state === 'resting') return;
+    if (this.state === 'rising') { this.ascend(realDt); return; }
     if (this.state === 'coming') {
       // a long curve down and in underneath
       const k = Math.min(1, this.t / 2.5), e = k * k * (3 - 2 * k);
@@ -170,27 +276,32 @@ export class Mount {
     if (this.state === 'away' || !this.body) return;
     const s = this.stage, fx = s.fx, rig = this.rig, f = s.feet;
     rig.time += realDt;
-    if (this.state === 'ridden') {
-      const flat = this.v.copy(this.dir).setY(0).normalize();
-      this.at.copy(f).addScaledVector(flat, -0.3 * SCALE).setY(f.y - SEAT);
+    if (this.state === 'resting') this.lie(realDt);
+    else {
+      rig.neck = undefined; // (the shaft over its lair is no place to spread both wings)
+      rig.folded += THREE.MathUtils.clamp((this.state === 'rising' ? (this.t < 1.2 ? 0.25 : 0.72) : 0) - rig.folded, -realDt * 1.6, realDt * 1.6);
+      if (this.riding) {
+        const flat = this.v.copy(this.dir).setY(0).normalize();
+        this.at.copy(f).addScaledVector(flat, -0.3 * SCALE).setY(f.y - SEAT);
+      }
+      // heading, lean and wingbeat
+      const yaw = Math.atan2(this.dir.x, this.dir.z);
+      let turn = yaw - this.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      this.yaw = yaw;
+      const free = !this.riding;
+      this.bank += (THREE.MathUtils.clamp(-turn / Math.max(realDt, 0.004) * (free ? 0.35 : 0.22), -0.6, 0.6) - this.bank) * Math.min(1, realDt * 3);
+      const pitch = -Math.asin(THREE.MathUtils.clamp(this.dir.y, -1, 1)) * (free ? 0.8 : 0.5);
+      rig.pitch += (pitch - rig.pitch) * Math.min(1, realDt * 4);
+      const climb = this.vel.y > 1 || this.vel.length() < 6;
+      rig.flapping += ((this.vel.y < -4 ? 0.2 : climb ? 1.15 : 0.6) - rig.flapping) * Math.min(1, realDt * 2);
+      const was = Math.floor(rig.flap / 6.283);
+      rig.flap += realDt * 5 * Math.max(0.5, rig.flapping);
+      if (Math.floor(rig.flap / 6.283) !== was && rig.flapping > 0.5) fx.sfx.at(this.at).whoosh();
+      const body = rig.bones[0];
+      body.q.setFromEuler(this.e.set(rig.pitch, this.yaw, this.bank, 'YXZ'));
+      body.p.copy(this.at);
+      if (free) body.p.y -= Math.sin(rig.flap) * 0.3 * rig.flapping;
     }
-    // heading, lean and wingbeat
-    const yaw = Math.atan2(this.dir.x, this.dir.z);
-    let turn = yaw - this.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
-    this.yaw = yaw;
-    const free = this.state !== 'ridden';
-    this.bank += (THREE.MathUtils.clamp(-turn / Math.max(realDt, 0.004) * (free ? 0.35 : 0.22), -0.6, 0.6) - this.bank) * Math.min(1, realDt * 3);
-    const pitch = -Math.asin(THREE.MathUtils.clamp(this.dir.y, -1, 1)) * (free ? 0.8 : 0.5);
-    rig.pitch += (pitch - rig.pitch) * Math.min(1, realDt * 4);
-    const climb = this.vel.y > 1 || this.vel.length() < 6;
-    rig.flapping += ((this.vel.y < -4 ? 0.2 : climb ? 1.15 : 0.6) - rig.flapping) * Math.min(1, realDt * 2);
-    const was = Math.floor(rig.flap / 6.283);
-    rig.flap += realDt * 5 * Math.max(0.5, rig.flapping);
-    if (Math.floor(rig.flap / 6.283) !== was && rig.flapping > 0.5) fx.sfx.at(this.at).whoosh();
-    const body = rig.bones[0];
-    body.q.setFromEuler(this.e.set(rig.pitch, this.yaw, this.bank, 'YXZ'));
-    body.p.copy(this.at);
-    if (free) body.p.y -= Math.sin(rig.flap) * 0.3 * rig.flapping;
 
     // --- its breath
     this.burning = false;
@@ -220,14 +331,14 @@ export class Mount {
         s.terrain.burn(far, 1.2, 0.6);
         s.brand = '';
       }
-    } else {
+    } else if (this.state !== 'resting') {
       this.breath = Math.min(1, this.breath + dt / 7);
       this.breathT = 0;
       rig.gape *= 1 - Math.min(1, realDt * 5);
       rig.gaze.lerp(this.v.copy(this.dir).setY(this.dir.y * 0.6 - 0.05).normalize(), Math.min(1, realDt * 4)).normalize();
     }
 
-    flesh(rig, false, 1.0, (x, z) => s.ground(x, z));
+    flesh(rig, this.state === 'resting', this.state === 'resting' ? -0.95 : 1.0, (x, z) => s.ground(x, z) - (this.state === 'resting' ? 0.3 : 0));
     this.parts.forEach((d, i) => {
       const b = rig.bones[d.bone!], p = this.body!.list[i];
       p.pos.set(...d.offset).multiplyScalar(SCALE).applyQuaternion(b.q).add(b.p);

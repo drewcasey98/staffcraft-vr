@@ -151,6 +151,9 @@ export class Locomotion {
     this.player.updateMatrixWorld(true);
   }
 
+  /** Up in the air at once, at this height. */
+  raise(y: number) { this.floorY = this.player.position.y = y; this.grounded = false; this.player.updateMatrixWorld(true); }
+
   /** Glide to a spot on the ground (used by teleport). */
   dashTo(target: THREE.Vector3) {
     if (!this.enabled) return;

@@ -631,9 +631,7 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
       this.root.addScaledVector(this.knock, dt);
       this.knock.multiplyScalar(Math.max(0, 1 - 5 * dt));
     }
-    const lim = PLAY_RADIUS + 8;
-    const r = Math.hypot(this.root.x, this.root.z);
-    if (r > lim && this.kind !== 'board') { this.root.x *= lim / r; this.root.z *= lim / r; }
+    if (this.kind !== 'board') this.horde.keep(this.root, PLAY_RADIUS + 8);
     this.pose(dt);
   }
 
@@ -911,6 +909,14 @@ export class Horde {
   board: Board | null = null;
   /** Where the land ends, if it does: the height something thrown there falls to, or null over solid ground. */
   edge: ((p: THREE.Vector3) => number | null) | null = null;
+  /** Walls that they have to stay inside, where there are any. */
+  fence: ((p: THREE.Vector3) => void) | null = null;
+  /** Holds one of them back at the edge of the land, or at the walls. */
+  keep(p: THREE.Vector3, lim: number) {
+    if (this.fence) { this.fence(p); return; }
+    const r = Math.hypot(p.x, p.z);
+    if (r > lim) { p.x *= lim / r; p.z *= lim / r; }
+  }
   /** How fast what is thrown comes down (m/s²): everything on the tabletop is tiny, so it falls fast. */
   fallRate = 120;
   /** What this golem should go for (null for the player). */

@@ -77,7 +77,7 @@ export interface MenuState {
   music: number; sound: number; /** Null when there is nothing to hear. */ voice: number | null; snap: boolean; buzz: boolean;
 }
 
-const COLORS: Record<string, string> = { story: '#ffd98a', free: '#9fe39a', siege: '#ffb040', defend: '#7ae0c0', duel: '#d08aff', colossus: '#ff7a5a', trial: '#8fe0ff', elements: '#6fd0ff', haunt: '#7affd0', table: '#ffd98a', build: '#ffc8e0' };
+const COLORS: Record<string, string> = { story: '#ffd98a', free: '#9fe39a', siege: '#ffb040', defend: '#7ae0c0', duel: '#d08aff', colossus: '#ff7a5a', trial: '#8fe0ff', elements: '#6fd0ff', haunt: '#7affd0', table: '#ffd98a', build: '#ffc8e0', crypt: '#ffa060' };
 const EXTRA: Record<string, { name: string; blurb: string }> = {
   elements: { name: 'The Elements', blurb: 'Bend fire, water, earth and air. The village is yours, and nothing fights back.' },
   haunt: { name: 'Golems in the House', blurb: 'They dig up through your floor and hide behind your furniture.' },
@@ -87,14 +87,15 @@ const EXTRA: Record<string, { name: string; blurb: string }> = {
 const LONG: Partial<Record<string, string>> = {
   free: 'The village is yours, with every spell. Nothing fights back, and everything can be broken.',
   siege: 'Waves of stone golems, each harder than the last. Between waves you choose a boon. How long can you last?',
+  crypt: 'Halls that nobody has lit for a hundred years. Set fire to the bowls to open the doors, fight whoever wakes, cross the broken bridge, and find out what sleeps at the end.',
   defend: 'Eight waves come for the town. What still stands at the end is your score, and pays for walls, towers and guards.',
 };
 const nameOf = (id: string) => EXTRA[id]?.name ?? MODES.find((m) => m.id === id)?.name ?? id;
 /** The tiles of the front page, in the order they are read. The first is twice as wide. */
-const TILES: MenuChoice[] = ['story', 'colossus', 'duel', 'siege', 'defend', 'trial', 'elements', 'free'];
+const TILES: MenuChoice[] = ['story', 'colossus', 'duel', 'siege', 'defend', 'trial', 'crypt', 'elements', 'free'];
 /** Battles, in which the powers and the difficulty can be chosen. */
-const HARD: MenuChoice[] = ['story', 'colossus', 'duel', 'siege', 'defend', 'haunt', 'table'];
-const ARMED: MenuChoice[] = ['story', 'colossus', 'duel', 'siege', 'defend', 'haunt'];
+const HARD: MenuChoice[] = ['story', 'colossus', 'duel', 'siege', 'defend', 'crypt', 'haunt', 'table'];
+const ARMED: MenuChoice[] = ['story', 'colossus', 'duel', 'siege', 'defend', 'crypt', 'haunt'];
 
 const PAGES: { id: Page; name: string; note: string }[] = [
   { id: 'play', name: 'Play', note: 'Choose a battle, or just wander' },
@@ -403,7 +404,7 @@ export class Menu {
     const tile = (c: MenuChoice, u: number, v: number, w: number, h: number, big = false) => {
       const color = COLORS[c], best = this.scoreOf(c), chosen = c === this.mode;
       const sub = c === 'story' ? `${AREAS[Math.floor(s.mission / 3)]}: ${MISSIONS[s.mission].name}` : c === 'colossus' ? s.foes[s.foe]?.name ?? '' : c === 'duel' ? s.rivals[s.rival]?.name ?? '' : c === 'trial' ? TRIALS[s.trial].name
-        : c === 'elements' ? 'Fire, water, earth, air' : c === 'free' ? 'Every spell, no enemies' : c === 'siege' ? 'How long can you last?' : c === 'defend' ? 'Eight waves' : EXTRA[c].blurb;
+        : c === 'elements' ? 'Fire, water, earth, air' : c === 'free' ? 'Every spell, no enemies' : c === 'siege' ? 'How long can you last?' : c === 'crypt' ? 'Bring your own fire' : c === 'defend' ? 'Eight waves' : EXTRA[c].blurb;
       const k = this.size(big);
       this.add({ id: `mode:${c}`, u, v, w, h, tap: true, on: chosen, art: this.artOf(c), shade: big ? 0.75 : 0.85, fill: TILE, accent: color, lift: chosen ? 0.045 : 0.03, radius: 0.018, key: `${sub}|${best}|${chosen}`,
         paint: (g, pw, ph) => {
@@ -419,7 +420,9 @@ export class Menu {
       (['haunt', 'table', 'build'] as const).forEach((c, i) => tile(c, CX, top - h / 2 - i * (h + gap), 1.44, h, true));
     } else {
       const w = (1.44 - gap * 2) / 3, h = (room - gap * 2) / 3;
-      TILES.forEach((c, i) => { const cell = i ? i + 1 : 0, col = cell % 3, row = Math.floor(cell / 3); tile(c, i ? CL + w / 2 + col * (w + gap) : CL + w + gap / 2, top - h / 2 - row * (h + gap), i ? w : w * 2 + gap, h, !i); });
+      // the first is twice as wide; the last row holds four
+      const q = (1.44 - gap * 3) / 4;
+      TILES.forEach((c, i) => { const cell = i ? i + 1 : 0, row = Math.min(2, Math.floor(cell / 3)), col = cell - row * 3, wide = row === 2 ? q : i ? w : w * 2 + gap; tile(c, CL + wide / 2 + (i ? col : 0) * (wide + gap), top - h / 2 - row * (h + gap), wide, h, !i); });
     }
     this.details();
   }
@@ -620,7 +623,7 @@ export class Menu {
           }
         });
       } });
-    const rows: [string, number, string][] = [['Golem Siege', s.best.siege, COLORS.siege], ['Save the Village', s.best.town, COLORS.defend], ...s.foes.map((f): [string, number, string] => [f.name, s.best[f.id], f.color]), ...s.rivals.map((f): [string, number, string] => [f.name, s.best[f.id], f.color])];
+    const rows: [string, number, string][] = [['Golem Siege', s.best.siege, COLORS.siege], ['Save the Village', s.best.town, COLORS.defend], ['Under the Chapel', s.best.crypt, COLORS.crypt], ...s.foes.map((f): [string, number, string] => [f.name, s.best[f.id], f.color]), ...s.rivals.map((f): [string, number, string] => [f.name, s.best[f.id], f.color])];
     this.add({ id: 'bests', u: CL + w2 / 2, v: BOT + 0.04 + h2 / 2, w: w2, h: h2, fill: TILE, lift: 0.02, radius: 0.018, key: JSON.stringify(rows),
       paint: (g, w, h) => { word(g, 'Best scores', 24, 40, { size: 28, font: TITLE, weight: 400, color: AMBER }); const step = (h - 62) / rows.length; rows.forEach(([name, n, color], i) => { const yy = 74 + i * step; word(g, name, 24, yy, { size: 20, color: n ? color : '#76809c' }); word(g, n ? num(n) : 'No score yet', w - 24, yy, { size: 20, weight: n ? 600 : 400, color: n ? '#ffffff' : '#59637e', align: 'right' }); }); } });
     this.add({ id: 'medals', u: CL + w2 + gap + w2 / 2, v: BOT + 0.04 + h2 / 2, w: w2, h: h2, fill: TILE, lift: 0.02, radius: 0.018, key: `${s.medals}${s.trialNotes}`,

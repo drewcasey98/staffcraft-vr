@@ -459,6 +459,9 @@ export class World {
     this.scene.background = on ? null : FOG.clone();
   }
 
+  /** Deep under the ground: no sky and no sun, and hardly any light that nobody brought. */
+  under = false;
+
   constructor(private scene: THREE.Scene, keepouts: Keepout[], private terrain: Terrain) {
     scene.background = FOG.clone();
     scene.fog = new THREE.Fog(FOG.clone(), 55, 900);
@@ -956,6 +959,16 @@ export class World {
     const dim = 1 + (this.moodLight - 1) * this.mood;
     this.sun.intensity = this.num('sunK') * dim;
     this.hemi.intensity = 1.1 * this.num('fillK') * (0.4 + 0.6 * dim) * (1 + this.flash * 0.8);
+    if (this.under) {
+      // (the sun is only turned down: taking it away would have every material made anew)
+      this.sun.intensity = 0; this.hemi.intensity = 0.3; this.hemi.color.set('#6d7fb8'); this.hemi.groundColor.set('#3a3440');
+      fog.color.set('#07090f'); fog.near = 14; fog.far = 120; (this.scene.background as THREE.Color | null)?.set('#05060a');
+      this.scene.background ??= new THREE.Color('#05060a');
+      this.beamK = 0; setAir(this.sun.color, 0, this.hemi.groundColor, this.col('glow'), this.sunDir, 0, this.hemi.color, 0.35);
+      this.daylight = paintLight.value = 0.16; this.skyColor.set('#1a2030');
+      this.skyU.uTime.value += dt;
+      return;
+    }
     const bright = Math.min(1, 0.55 * this.num('sunK') / 3.3 + 0.45 * this.num('fillK') / 1.2);
     this.beamK = Math.min(1, this.sun.intensity / 3) * (1 - 0.7 * this.num('moon'));
     setAir(this.sun.color, this.sun.intensity, this.hemi.groundColor, this.col('glow'), this.sunDir, this.plain ? 0 : 1, this.hemi.color, this.hemi.intensity);

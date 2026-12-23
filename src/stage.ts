@@ -71,6 +71,8 @@ export class Stage {
   rigY = -Infinity;
   /** A raised floor (the real room in mixed reality): inside the circle, the ground is at `y`. */
   platform: { x: number; z: number; r: number; y: number } | null = null;
+  /** Somewhere that is not the land at all (under the chapel): how high the floor is there. */
+  floor: ((x: number, z: number) => number) | null = null;
   /** What the player's power in hand is made of right now. Set by the power just before it strikes, cleared straight after. */
   brand: Brand = '';
   /** How much more or less a power does under the present sky, against something at this place. */
@@ -123,6 +125,7 @@ export class Stage {
   }
 
   ground(x: number, z: number) {
+    if (this.floor) return this.floor(x, z);
     const p = this.platform;
     if (p && (x - p.x) ** 2 + (z - p.z) ** 2 < p.r * p.r) return p.y;
     // over the edge of an island, as far as anyone standing on it is concerned, the ground goes on

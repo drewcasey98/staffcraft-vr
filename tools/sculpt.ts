@@ -1,5 +1,5 @@
 /**
- * Sculpts every enemy, the wizard's tower, what the wizard wears, the townspeople and the street lanterns, and packs the result into `src/shapes.bin` and `src/shapes.json`.
+ * Sculpts every enemy, the wizard's tower, the halls under the chapel, what the wizard wears, the townspeople and the street lanterns, and packs the result into `src/shapes.bin` and `src/shapes.json`.
  *
  *   node tools/sculpt.ts            everything
  *   node tools/sculpt.ts golem      only shapes whose name starts with "golem" (the rest are kept as they are)
@@ -17,8 +17,9 @@ import { OUTPOST } from './outpost.ts';
 import { WEAR } from './wear.ts';
 import { PROPS } from './props.ts';
 import { TOWNSFOLK } from './people.ts';
+import { CRYPT } from './crypt.ts';
 
-export interface Shape { f: F; hot?: F; tris: number; cells?: number; crease?: number; lo?: V; hi?: V; /** A limb that is seen from everywhere is better kept even. */ even?: boolean; /** `hot` says which of two parts it is, not how hot. */ split?: boolean }
+export interface Shape { f: F; /** A room: only the inside of it is wanted, cut off square where the box ends. */ open?: boolean; hot?: F; tris: number; cells?: number; crease?: number; lo?: V; hi?: V; /** A limb that is seen from everywhere is better kept even. */ even?: boolean; /** `hot` says which of two parts it is, not how hot. */ split?: boolean }
 interface Entry { at: V; size: V; v: number; n: number; i: number; k: number }
 
 const here = new URL('../src/', import.meta.url), BIN = new URL('shapes.bin', here), JSON_ = new URL('shapes.json', here);
@@ -36,18 +37,18 @@ function bounds(f: F, lo: V, hi: V): [V, V] {
 }
 
 function sculpt(name: string, s: Shape): { mesh: Mesh; at: V; size: V } {
-  const [lo, hi] = bounds(s.f, s.lo ?? [-1.2, -1.4, -1.4], s.hi ?? [1.2, 1.4, 1.4]);
+  const [lo, hi] = s.open ? [s.lo!, s.hi!] : bounds(s.f, s.lo ?? [-1.2, -1.4, -1.4], s.hi ?? [1.2, 1.4, 1.4]);
   const ext = [0, 1, 2].map((q) => hi[q] - lo[q]), long = Math.max(...ext), cells = s.cells ?? 76, step = long / cells;
   const n = ext.map((e) => Math.max(14, Math.min(cells + 1, Math.ceil(e / step) + 1))) as V;
   const raw = net(s.f, lo, hi, n);
   if (!raw.index.length) throw new Error(`${name} is empty`);
   const want = Math.min(s.tris * 3, raw.index.length);
-  const [index] = MeshoptSimplifier.simplify(raw.index, raw.pos, 3, want, 0.2, []);
+  const [index] = MeshoptSimplifier.simplify(raw.index, raw.pos, 3, want, 0.2, s.open ? ['LockBorder'] : []);
   const mesh = finish(s.f, s.hot ?? null, raw.pos, index as Uint32Array, Math.cbrt(ext[0] * ext[1] * ext[2]), s.crease, s.split);
   let vol = 0;
   const p = mesh.pos, a: V = [Infinity, Infinity, Infinity], b: V = [-Infinity, -Infinity, -Infinity];
   for (let t = 0; t < mesh.index.length; t += 3) { const [i, j, k] = [mesh.index[t] * 3, mesh.index[t + 1] * 3, mesh.index[t + 2] * 3]; vol += p[i] * (p[j + 1] * p[k + 2] - p[j + 2] * p[k + 1]) + p[i + 1] * (p[j + 2] * p[k] - p[j] * p[k + 2]) + p[i + 2] * (p[j] * p[k + 1] - p[j + 1] * p[k]); }
-  if (vol < 0) throw new Error(`${name} is inside out`);
+  if (vol < 0 && !s.open) throw new Error(`${name} is inside out`);
   for (let i = 0; i < p.length; i++) { a[i % 3] = Math.min(a[i % 3], p[i]); b[i % 3] = Math.max(b[i % 3], p[i]); }
   if (mesh.pos.length / 3 > 65535) throw new Error(`${name} has too many corners`);
   return { mesh, at: [0, 1, 2].map((q) => (a[q] + b[q]) / 2) as V, size: [0, 1, 2].map((q) => b[q] - a[q]) as V };
@@ -59,7 +60,7 @@ const old: Record<string, Entry> = existsSync(JSON_) ? JSON.parse(readFileSync(J
 const oldBin = existsSync(BIN) ? readFileSync(BIN) : Buffer.alloc(0);
 const vs: Buffer[] = [], out: Record<string, Entry> = {};
 let at = 0, tris = 0;
-for (const [name, make] of Object.entries({ ...BODIES, ...TOWER, ...GEAR, ...OUTPOST, ...WEAR, ...PROPS, ...TOWNSFOLK })) {
+for (const [name, make] of Object.entries({ ...BODIES, ...TOWER, ...GEAR, ...OUTPOST, ...WEAR, ...PROPS, ...TOWNSFOLK, ...CRYPT })) {
   let vb: Buffer, ib: Buffer, e: Omit<Entry, 'v' | 'i'>;
   const was = old[name];
   if (was && only && !only.split(',').some((o) => name.startsWith(o))) {

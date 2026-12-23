@@ -61,7 +61,9 @@ export function dragonParts(hide: Hide = STORM): PartDef[] {
 /** Everything there is to know about how a dragon is holding itself. */
 export interface Rig { bones: { p: THREE.Vector3; q: THREE.Quaternion }[]; tail: THREE.Vector3[]; at: THREE.Vector3; pitch: number; flap: number; flapping: number; gape: number; gaze: THREE.Vector3; folded: number; scale: number; time: number;
   /** The neck is carried low and forward, out of a rider's view. */
-  low?: boolean }
+  low?: boolean;
+  /** Or somewhere between the two (0 along the ground, 1 held high). */
+  neck?: number }
 const lookM = new THREE.Matrix4();
 function orient(q: THREE.Quaternion, d: THREE.Vector3) {
   if (Math.abs(d.y) > 0.98) { q.setFromUnitVectors(Zed, d); return; }
@@ -73,7 +75,7 @@ export function flesh(r: Rig, landed: boolean, tuck: number, ground: (x: number,
   const s = r.scale, body = r.bones[0];
   // neck: a curve from the shoulders up and forward to where it is looking
   const base = new THREE.Vector3(0, 0.25, 1.05).multiplyScalar(s).applyQuaternion(body.q).add(body.p);
-  const out = new THREE.Vector3(0, r.low ? 0.12 : 0.75, 0.9).normalize().applyQuaternion(body.q);
+  const out = new THREE.Vector3(0, r.neck !== undefined ? r.neck * 0.95 - 0.12 : r.low ? 0.12 : 0.75, 0.9).normalize().applyQuaternion(body.q);
   const dir = new THREE.Vector3();
   let p = base;
   for (let i = 0; i < 4; i++) {

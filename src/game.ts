@@ -15,11 +15,12 @@ import { TABLE } from './tabletop';
 import type { BossKind, SquadKind, Enemy, Horde } from './enemies';
 import { PLAY_RADIUS } from './terrain';
 
-export type Mode = 'free' | 'siege' | 'defend' | 'duel' | 'colossus' | 'haunt' | 'story' | 'trial' | 'table';
+export type Mode = 'free' | 'siege' | 'defend' | 'duel' | 'colossus' | 'haunt' | 'story' | 'trial' | 'table' | 'crypt';
 
 export const MODES: { id: Mode; name: string; blurb: string }[] = [
   { id: 'story', name: 'Story', blurb: '' },
   { id: 'free', name: 'Free Play', blurb: 'The village is yours. Nothing fights back.' },
+  { id: 'crypt', name: 'Under the Chapel', blurb: 'Dark halls, lit by the fire you bring. Something sleeps at the end of them.' },
   { id: 'siege', name: 'Golem Siege', blurb: 'Waves of stone golems. How long can you last?' },
   { id: 'defend', name: 'Save the Village', blurb: 'Eight waves come for the town. What still stands is your score.' },
   { id: 'duel', name: 'Rival Duel', blurb: '' },
@@ -72,6 +73,8 @@ export interface GameHooks {
   sent(): void;
   /** The village is wanted on the table. */
   table(): void;
+  /** The player is wanted under the chapel. */
+  crypt(): void;
   /** The dragon is wanted here and now. */
   dragon(): void;
   /** Someone worth an entrance is here. */
@@ -141,7 +144,7 @@ export class Game {
   pain = 0;
   best: Record<string, number> = {};
   /** Difficulty level (an index into DIFFICULTY) for each battle mode. */
-  difficulty: Record<string, number> = { siege: 1, defend: 1, duel: 1, colossus: 1, haunt: 1, story: 1, table: 1 };
+  difficulty: Record<string, number> = { siege: 1, defend: 1, duel: 1, colossus: 1, haunt: 1, story: 1, table: 1, crypt: 1 };
   /** Which boss the boss fight is against (an index into BOSSES). */
   pick = 0;
   /** And who the duel is against (an index into RIVALS). */
@@ -231,6 +234,8 @@ export class Game {
 
   /** The village is on the table and the player is down in it, where they can be hurt. */
   walking = false;
+  /** How far the player has come under the chapel, in words. */
+  depth = '';
   /** Which map goes on the table. */
   tableMap: RealmId = 'emberfall';
   /** What comes for it: waves of golems (0), or the Magpie Drake (1). */
@@ -330,6 +335,7 @@ export class Game {
     if (this.master) return this.rival.name;
     if (this.mode === 'story') return this.story.status;
     if (this.mode === 'trial') return this.trials.status;
+    if (this.mode === 'crypt') return this.depth;
     if (this.mode === 'duel') return `Round ${this.round} of 3`;
     if (this.mode === 'colossus') return `${Math.floor(this.clock / 60)}:${String(Math.floor(this.clock % 60)).padStart(2, '0')}`;
     return '';
@@ -343,6 +349,7 @@ export class Game {
     if (this.mode === 'siege' || this.mode === 'haunt') return `${hp}   Wave ${this.wave}   ${this.score}`;
     if (this.raid) return `${this.mode === 'table' ? '' : hp + '   '}Town ${this.townHp}   ${this.folk.left} people`;
     if (this.mode === 'story') return `${hp}   ${this.story.status}`;
+    if (this.mode === 'crypt') return `${hp}   ${this.depth}`;
     if (this.mode === 'duel') return this.master ? `${hp}   ${this.rival.name}` : `${hp}   Round ${this.round} of 3`;
     return `${hp}   ${Math.floor(this.clock / 60)}:${String(Math.floor(this.clock % 60)).padStart(2, '0')}`;
   }
@@ -383,6 +390,7 @@ export class Game {
     if (mode === 'free') { this.hooks.place(...land.now.spawn); return; }
     fx.sfx.fanfare(true);
     if (mode === 'story') this.openMission();
+    if (mode === 'crypt') { this.timer = 1; this.hooks.crypt(); this.hooks.banner('Under the Chapel', 'Nobody has been down here for a long time', '#ffb070', 3); }
     if (mode === 'trial') { const t = this.trials.trial; this.hooks.place(...t.you); this.trials.prepare(); this.timer = t.dragon ? 6.4 : 5.4; if (t.dragon) this.hooks.dragon(); this.hooks.banner(t.name, t.blurb, '#8fe0ff', 2.2); }
     if (mode === 'siege') { this.hooks.place(...land.now.stand); this.hooks.banner('Golem Siege', 'They are coming out of the ground', '#ffb040', 2.6); }
     if (mode === 'table') { this.hooks.table(); this.posts.open(170); this.timer = 24; this.folk.start(TABLE, TABLE.r - 4); for (const w of this.folk.wards) this.stage.physics.sturdy.set(w.b.structure, { hold: 0.62, spare: true }); this.hooks.banner(land.now.id === 'emberfall' ? 'Tabletop' : land.now.name, 'Lift a tower from the row and set it down', '#ffd98a', 4); }
@@ -770,6 +778,7 @@ export class Game {
       if (this.wave + this.round > 0 && !this.raid) this.mend();
       if (this.waves) this.nextWave();
       else if (this.mode === 'duel') this.nextRound();
+      else if (this.mode === 'crypt') { /* whoever is down there wakes up when a fire is lit */ }
       else {
         this.boss = this.horde.spawn(this.foe.id, ...this.foe.at, this.foe.hp);
         this.hooks.entrance(this.boss);
@@ -789,6 +798,7 @@ export class Game {
       if (end?.won) this.missionWon(); else if (end) this.lose(end.why);
       return;
     }
+    if (this.mode === 'crypt') return;
     if (this.mode === 'trial') {
       const r = this.trials.update(dt);
       if (!r) return;
@@ -878,6 +888,14 @@ export class Game {
     }
   }
 
+  /** The player has come all the way through the halls under the chapel. */
+  through() {
+    if (this.mode !== 'crypt' || this.state === 'over') return;
+    const took = clockOf(this.clock);
+    this.win('Through the dark', `In ${took}`, 1500 + Math.ceil(this.hp) * 15 + Math.max(0, 3000 - Math.floor(this.clock) * 8));
+    this.timer = 3.5;
+  }
+
   private win(title: string, sub: string, bonus: number) {
     this.score += Math.round(bonus * this.level.score);
     const best = this.record();
@@ -887,7 +905,7 @@ export class Game {
     this.hooks.sting('won');
     if (this.raid) this.hooks.tell('narrator', this.folk.left === this.folk.count ? 'nobodylost' : 'won', { after: 2.2 });
     this.hooks.banner(title, `${sub}. ${this.score} points${best ? ', a new best' : ''}`, '#ffe07a', 5);
-    const points = this.mode === 'colossus' ? this.duelled(150) : this.mode === 'duel' ? this.duelled(this.master ? 130 : 200)
+    const points = this.mode === 'colossus' ? this.duelled(150) : this.mode === 'crypt' ? this.duelled(260) : this.mode === 'duel' ? this.duelled(this.master ? 130 : 200)
       : 55 * (this.townHp / TOWN_HP) + 45 * (this.folk.left / Math.max(1, this.folk.count)) + 5 * (this.difficulty[this.mode] - 1);
     this.sum(true, title, sub, points);
   }

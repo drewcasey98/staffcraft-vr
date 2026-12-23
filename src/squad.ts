@@ -631,8 +631,7 @@ export class Harrier extends Enemy {
         if ((flat < 0.6 && this.t > 0.6) || this.t > 7) { this.letGo(true); this.state = 'climb'; this.t = 0; this.vel.y = 6; }
       }
     }
-    const lim = PLAY_RADIUS + 4, r = Math.hypot(this.root.x, this.root.z);
-    if (r > lim) { this.root.x *= lim / r; this.root.z *= lim / r; }
+    this.horde.keep(this.root, PLAY_RADIUS + 4);
   }
 
   protected pose(dt: number) {

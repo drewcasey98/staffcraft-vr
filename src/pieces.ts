@@ -613,6 +613,8 @@ export class Physics {
    * loop last emptied this list. The room draws over them, so the real thing
    * (which is of course still standing there) no longer shows.
    */
+  /** Whether anything that was built can be seen (what moves about always can). */
+  set shown(on: boolean) { for (const pool of this.pools) if (pool.sphere) pool.mesh.visible = on; }
   readonly ghosts: { pos: THREE.Vector3; quat: THREE.Quaternion; size: THREE.Vector3 }[] = [];
   private ghost(p: Piece) { this.ghosts.push({ pos: p.pos.clone(), quat: p.quat.clone(), size: p.size.clone() }); }
 

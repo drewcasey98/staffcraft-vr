@@ -21,12 +21,24 @@ The menu is three panes of curved glass: pages on the left (Play, World, Powers,
 | Story | Fifteen missions across five parts of the valley, each part ending in something large. Touch the mission name to go back to one you have reached. See below. |
 | Boss Fight | One great enemy. Choose which on the right side of the menu. See below. |
 | Trials | Three races through rings (round the valley, between the houses, and one on your dragon) and three target trials (boards that spring up, boards that are thrown, and far ones on the rooftops). Gold, silver and bronze for each. In a race your best run flies beside you as a streak of light. |
+| Under the Chapel | Halls in the dark below Emberfall, lit only by the fire you bring. See below. |
 | The Elements | Free play with fire, water, earth and air instead of spells: ten moves per element. |
 | Tabletop | Mixed reality. A whole map, alive and about a metre across, on your real table: any of the five maps, with the Skyward Isles floating above it. Seven waves come for it. A row of small towers stands along the edge: pinch one to lift it, carry it over and let go where you want it. A bolt thrower, an ember bowl, a frost lantern, a stone sling, a storm needle and a briar wall. Set one down on another of its kind to strengthen it, pinch it again to move it, or drop it past the edge to sell it. Gold comes from golems and from every wave you beat. Touch the bell to call the next wave early for more. Your hands still work: pinch a golem and throw it over the edge, sweep through a crowd, slam your palm down, or use any power. The village comes apart too, with either hand: pinch a roof and it lifts off, and there is the room under it; pinch a wall and the whole house comes up; pull a tree out by its roots. Let go near where it belongs and it clicks back, let go low somewhere else and it stands there, throw it and it goes through whoever is in the way. Dip an open palm in the fountain, the well or the river and water comes up in it (lava in the ash fields, snow in the frost); two hands hold more; tip them to pour it out, which puts out fires and washes golems off their feet. The people can be picked up too, and each of the sixteen has something to say about it: pinch one between two fingers, sit them in your open palm, lower them onto a roof and they climb down the chimney (as safe as a door, in a fight). Lay a palm on the ground, keep it still, and somebody climbs on. Dropped they bounce, and thrown off the edge they hang on and climb back. Choose **The Magpie Drake** instead of waves and something else comes: a dragon the size of a cat flies in from behind you, over your head, and lands on the table. It carries people off, breathes green fire along the houses and comes at your face. You fight it with your hands. Catch it by the tail and swing it, slam it down or throw it; pinch its jaws shut while it breathes in and the fire goes off inside; punch it, above all when it dives at you; pinch whoever it is carrying to take them back. When it is dazed, or your other hand has hold of it, pull off its three jewels. It also comes with the last wave of an ordinary battle. The weather is yours as well. Clouds drift over the table: pinch one and drag it, close a fist on it and it rains there (golems are soaked, fires go out, everybody runs indoors, and there may be a rainbow after), push two together and they turn into one big dark one, and shake that and it throws lightning at whoever is below. Pull a cloud from both sides and it tears in two. Turn a finger round and round in the air and a whirlwind stands up under it and goes where your finger goes. Left pinch on open ground moves the map, both hands turn and size it. It looks for a table by itself. If it can't find yours, lay your open hand flat on it for a second. A small figure of you waits on the left: stand it in a street and you go down there yourself, as small as its people. Hold both arms up to the sky to grow back. |
 | Build a Village | Mixed reality. An empty meadow by a brook on your real table, and a row of small buildings in front of it: cottages, shops, tall houses, an inn, a barn and a windmill on the first page; a chapel, a watchtower, a smithy, market stalls, town walls and a gatehouse on the second; trees, fences, lamps, carts, benches and haystacks on the third. Pinch one, carry it over, turn your hand to turn it, and let go where the frame under it is green. Pinch anything already standing to move it, or drop it past the edge to put it back in the box. It is saved as you go. Then stand your small figure in a street and walk it, or ring the bell and defend it like any other map. It is also a fifth map for every mode: *Your Own Village* on the World page. |
 | Your Room | Mixed reality. Your real room becomes breakable. See below. |
 
 Each battle mode has its own difficulty, chosen above its Start button on the menu (Easy, Normal, Hard, Brutal, Nightmare). It changes enemy health, how hard they hit and how fast they move, and it scales the score. Nightmare adds attacks nobody else sees: strings of blows that each want their own answer, a third phase, and no healing. Finishing a long string leaves a boss winded, which is the time to hit it.
+
+### Under the chapel
+
+Walk in at the small stone house beside the chapel, or choose it on the menu (`src/crypt.ts`). It is dark down there.
+
+- **Fire bowls** light when fire touches them (a fireball, flame from your fists, a spark) and stay lit. Two of them open the door out of the stair hall.
+- **The long gallery** has four, and somebody wakes behind each one you light. The door at the end opens when all four burn and nobody is left standing.
+- **The broken bridge** crosses a chasm. Fly it. If you fall, the warm air from the pool carries you back up.
+- **The lair** is where the Storm Dragon sleeps once you have beaten it. It wakes when you come close, and likes to have its head stroked. Raise your right arm to climb on its back, and it takes you out through the shaft in the roof, over the valley. Until you have beaten it there is only an empty nest.
+
+The stairs behind you lead back up at any time.
 
 ### Squads
 
@@ -300,7 +312,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/elements.ts` | The four elements: forty moves built from a dozen shapes (bolt, stream, wave, wall...) |
 | `src/abilities.ts` | The two loadouts (spells and elements) the ring can carry |
 | `src/shapes.ts` | The sculpted pieces enemies are made of (`shapes.bin`, made by `npm run sculpt`) |
-| `tools/clay.ts`, `tools/bodies.ts`, `tools/beasts.ts`, `tools/tower.ts`, `tools/gear.ts`, `tools/wear.ts`, `tools/props.ts`, `tools/people.ts` | How those pieces are sculpted: the tools, the people and stone folk, the creatures, everything in the tower, the gauntlets, the staff, the outfits and the street lanterns |
+| `tools/clay.ts`, `tools/bodies.ts`, `tools/beasts.ts`, `tools/tower.ts`, `tools/crypt.ts`, `tools/gear.ts`, `tools/wear.ts`, `tools/props.ts`, `tools/people.ts` | How those pieces are sculpted: the tools, the people and stone folk, the creatures, everything in the tower, the gauntlets, the staff, the outfits and the street lanterns |
 | `src/folk.ts` | Rivals, masters and archers: one body, different clothes |
 | `src/cinema.ts` | The title sequence and the name cards. The entrances themselves are the `enter` methods of the bosses, masters and rival |
 | `src/gear.ts`, `src/hand.ts` | The player's gloves and gauntlets, bent by tracked fingers or closed round a controller |
@@ -366,6 +378,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/runes.ts` | Spells drawn in the air: the line of light, the rune, and what waits in the hand |
 | `src/glyphs.ts` | Reads a drawn shape |
 | `src/room.ts` | Mixed reality: the real room as breakable blocks |
+| `src/crypt.ts` | The halls under the chapel: fire bowls, doors, who wakes, the chasm and the dragon's lair |
 | `src/rift.ts` | The tear in a real wall, and the place behind it |
 | `src/warden.ts` | The giant that reaches through the tear |
 
