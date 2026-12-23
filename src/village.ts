@@ -130,7 +130,7 @@ export const buildVillage = (ph: Physics) => raise(ph, (town) => {
     // a hanging sign and a lantern by the door
     b.box(1.5, 2.55, 3.95, 0.1, 0.1, 0.9, TILE.metal);
     b.box(1.5, 2.1, 4.2, 0.08, 0.7, 0.9, TILE.cloth, { tint: col('#d8b040'), density: 0.4 });
-    b.box(-1.3, 2.2, 3.72, 0.22, 0.3, 0.22, TILE.glow, { tint: col('#ffc060'), glow: 1.6 });
+    b.lantern(-1.3, 2.2, 3.74, 0.44);
     town.building('inn', b, 9);
     props.barrel(-10.6, 1.4); props.barrel(-10.4, 2.2); props.crates(-10.8, -6.6, 0.3); props.bench(-10.9, -4.2, H);
   }

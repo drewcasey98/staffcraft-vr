@@ -1,5 +1,5 @@
 /**
- * Sculpts every enemy, the wizard's tower and what the wizard wears, and packs the result into `src/shapes.bin` and `src/shapes.json`.
+ * Sculpts every enemy, the wizard's tower, what the wizard wears and the street lanterns, and packs the result into `src/shapes.bin` and `src/shapes.json`.
  *
  *   node tools/sculpt.ts            everything
  *   node tools/sculpt.ts golem      only shapes whose name starts with "golem" (the rest are kept as they are)
@@ -15,6 +15,7 @@ import { TOWER } from './tower.ts';
 import { GEAR } from './gear.ts';
 import { OUTPOST } from './outpost.ts';
 import { WEAR } from './wear.ts';
+import { PROPS } from './props.ts';
 
 export interface Shape { f: F; hot?: F; tris: number; cells?: number; crease?: number; lo?: V; hi?: V; /** A limb that is seen from everywhere is better kept even. */ even?: boolean; /** `hot` says which of two parts it is, not how hot. */ split?: boolean }
 interface Entry { at: V; size: V; v: number; n: number; i: number; k: number }
@@ -57,7 +58,7 @@ const old: Record<string, Entry> = existsSync(JSON_) ? JSON.parse(readFileSync(J
 const oldBin = existsSync(BIN) ? readFileSync(BIN) : Buffer.alloc(0);
 const vs: Buffer[] = [], out: Record<string, Entry> = {};
 let at = 0, tris = 0;
-for (const [name, make] of Object.entries({ ...BODIES, ...TOWER, ...GEAR, ...OUTPOST, ...WEAR })) {
+for (const [name, make] of Object.entries({ ...BODIES, ...TOWER, ...GEAR, ...OUTPOST, ...WEAR, ...PROPS })) {
   let vb: Buffer, ib: Buffer, e: Omit<Entry, 'v' | 'i'>;
   const was = old[name];
   if (was && only && !only.split(',').some((o) => name.startsWith(o))) {

@@ -276,7 +276,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/elements.ts` | The four elements: forty moves built from a dozen shapes (bolt, stream, wave, wall...) |
 | `src/abilities.ts` | The two loadouts (spells and elements) the ring can carry |
 | `src/shapes.ts` | The sculpted pieces enemies are made of (`shapes.bin`, made by `npm run sculpt`) |
-| `tools/clay.ts`, `tools/bodies.ts`, `tools/beasts.ts`, `tools/tower.ts`, `tools/gear.ts`, `tools/wear.ts` | How those pieces are sculpted: the tools, the people and stone folk, the creatures, everything in the tower, the gauntlets, the staff and the outfits |
+| `tools/clay.ts`, `tools/bodies.ts`, `tools/beasts.ts`, `tools/tower.ts`, `tools/gear.ts`, `tools/wear.ts`, `tools/props.ts` | How those pieces are sculpted: the tools, the people and stone folk, the creatures, everything in the tower, the gauntlets, the staff, the outfits and the street lanterns |
 | `src/folk.ts` | Rivals, masters and archers: one body, different clothes |
 | `src/cinema.ts` | The title sequence and the name cards. The entrances themselves are the `enter` methods of the bosses, masters and rival |
 | `src/gear.ts`, `src/hand.ts` | The player's gloves and gauntlets, bent by tracked fingers or closed round a controller |

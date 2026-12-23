@@ -92,7 +92,7 @@ export class Gather {
     const see = (x: number, y: number, z: number) => { const d = Math.hypot(x - f.x, z - f.z); if (d < d0 && d > 0.8) { d0 = d; best = new THREE.Vector3(x, y, z); } };
     this.stage.nature.eachFire((x, y, z) => see(x, y + 0.5, z));
     this.fx.eachFire((p) => see(p.x, p.y + 0.4, p.z));
-    if (!best) { d0 = 11; for (const p of this.stage.physics.around(f.x, f.z, 11)) if (p.tile === TILE.glow && p.glow > 1 && !p.owner) see(p.pos.x, p.pos.y, p.pos.z); }
+    if (!best) { d0 = 11; for (const p of this.stage.physics.around(f.x, f.z, 11)) if ((p.tile === TILE.glow ? p.glow > 1 : p.shape === 'pr.lantern') && !p.owner) see(p.pos.x, p.pos.y, p.pos.z); }
     this.flame = best;
     return best;
   }

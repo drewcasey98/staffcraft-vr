@@ -418,7 +418,7 @@ export function bridge(t: Town, x0: number, x1: number, z: number, w: number, st
   }
   if (stone) for (const k of [-1, 1]) for (const e of [-1, 1]) {
     b.box(k * (L / 2 - 0.3), 0.75, e * (w / 2 - 0.18), 0.6, 1.5, 0.6, TILE.stone, { tint: pale });
-    b.box(k * (L / 2 - 0.3), 1.7, e * (w / 2 - 0.18), 0.32, 0.4, 0.32, TILE.glow, { tint: col('#ffc060'), glow: 1.5 });
+    b.lantern(k * (L / 2 - 0.3), 1.77, e * (w / 2 - 0.18), 0.56);
   }
   t.building('bridge', b, 2);
 }

@@ -1,3 +1,4 @@
+import { shapeBox } from './shapes';
 import * as THREE from 'three';
 import type { Physics, Piece, PieceOwner } from './pieces';
 import { TILE, TILE_M } from './atlas';
@@ -20,6 +21,7 @@ export const reseed = (n = 20261221) => { seed = n >>> 0; };
 reseed();
 export const rand = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 export const col = (c: THREE.ColorRepresentation) => new THREE.Color(c);
+const LAMP_IRON = col('#5a4a3a'), LAMP_LIGHT = col('#ffb040');
 /** A slightly varied version of a colour, so no two panels are identical. */
 export const vary = (c: THREE.Color, amount = 0.05) => c.clone().offsetHSL(0, 0, (rand() - 0.5) * amount);
 
@@ -49,6 +51,12 @@ export class Builder {
       fit: o.fit, glow: o.glow, tint: o.tint, density: o.density, structure: this.structure, kind: o.kind, owner: o.owner,
       uvOff: o.uv ?? new THREE.Vector3(cx / TILE_M, cy / TILE_M, cz / TILE_M),
     });
+  }
+
+  /** A street lantern with a flame in it: `size` is how tall it is. */
+  lantern(cx: number, cy: number, cz: number, size = 0.5, shape = 'pr.lantern') {
+    const b = shapeBox(shape).size, k = size / b.y;
+    return this.ph.add({ p: this.world(cx, cy, cz), q: this.q, size: b.clone().multiplyScalar(k), tile: TILE.steel, shape, tint: LAMP_IRON, ember: LAMP_LIGHT, emberK: 1, grain: 5, density: 0.5, structure: this.structure });
   }
 
   /** A wall of panels in running bond from (ax, az) to (bx, bz), with door and window openings cut out. */
@@ -263,7 +271,9 @@ export class Props {
     const b = this.at(x, z, 0, 0.4);
     b.box(0, 1.35, 0, 0.14, 2.7, 0.14, TILE.beam, { density: 0.8 });
     b.box(0.26, 2.6, 0, 0.5, 0.1, 0.1, TILE.metal, { density: 1 });
-    this.lamps.push(b.box(0.44, 2.36, 0, 0.24, 0.32, 0.24, TILE.glow, { tint: col('#ffc060'), glow: 1.6, density: 0.5 }));
+    b.box(0.2, 2.42, 0, 0.42, 0.06, 0.06, TILE.metal, { density: 1, rot: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.75) });
+    b.box(0, 2.74, 0, 0.2, 0.08, 0.2, TILE.metal, { density: 1 });
+    this.lamps.push(b.lantern(0.44, 2.3, 0, 0.52));
   }
   fence(ax: number, az: number, bx: number, bz: number) {
     const L = Math.hypot(bx - ax, bz - az);
@@ -395,7 +405,7 @@ export function gate(t: Town, x: number, z: number, reach: [number, number], tin
   for (let i = -3; i <= 3; i++) if (i % 2 === 0) b.box(i * 0.8, 5.5 + 0.35, 0.55, 0.7, 0.7, 0.5, TILE.stone, { tint: vary(wallStone) });
   // banners either side of the arch
   for (const s of [-1, 1]) b.box(s * 3.6, 3.2, 1.25, 1.0, 2.2, 0.06, TILE.cloth, { tint: col('#b83a2c'), density: 0.3 });
-  b.box(0, 4.3, 0.84, 0.5, 0.5, 0.08, TILE.glow, { tint: col('#ffd070'), glow: 1.2 });
+  b.lantern(0, 5, 0.86, 0.86, 'pr.crest');
   [-1, 1].forEach((s, k) => {
     const x0 = s * 4.8, x1 = s * reach[k];
     b.wall(x0, 0, x1, 0, 0, 4, TILE.stone, { thick: 0.9, panel: 1.8, tint: wallStone });

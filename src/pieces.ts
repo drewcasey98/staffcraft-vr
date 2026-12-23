@@ -426,7 +426,7 @@ export class Physics {
   /** Takes the whole village away for good, to make room for another. */
   raze() {
     this.restore();
-    for (const p of this.pieces) { this.dropBody(p); p.gone = true; this.live.delete(p); this.loose.delete(p); }
+    for (const p of this.pieces) { this.dropBody(p); if (p.shape) { p.pool?.hide(p); p.pool?.release(p); } p.gone = true; this.live.delete(p); this.loose.delete(p); }
     this.pieces.length = 0;
     this.byStructure.clear(); this.raised.clear(); this.buckets.clear(); this.sturdy.clear();
     this.queue.length = 0; this.seen.clear();
@@ -628,7 +628,7 @@ export class Physics {
   add(s: PieceSpec): Piece {
     const kind = s.kind ?? 'fixed';
     const temp = s.temp ?? false;
-    const later = !temp && this.waiting;
+    const later = !temp && !s.shape && this.waiting; // sculpted pieces share one pool wherever they stand
     if (!later && this.main.full) this.recycle(8);
     const q = s.q ?? IDENTITY;
     const density = s.density ?? 2;
