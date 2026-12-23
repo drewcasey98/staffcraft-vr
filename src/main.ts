@@ -918,7 +918,7 @@ async function start() {
     fx.sfx.listen(ear, camera.getWorldDirection(earFwd), earUp.set(0, 1, 0).applyQuaternion(camera.getWorldQuaternion(earTurn)));
     stage.brand = '';
     game.update(worldDt, realDt);
-    music.play(game.tune, game.heat);
+    music.play(tower.on ? 'hearth' : game.tune, tower.on ? 0 : game.heat, game.closing);
     cinema.update(ui.open ? 0 : realDt);
     music.update(realDt, stage.frozen || worldDt < realDt * 0.6);
     horde.update(worldDt);

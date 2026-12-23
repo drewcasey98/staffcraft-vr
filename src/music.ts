@@ -6,9 +6,9 @@ import type { Sfx } from './sound';
  * headset has no reverb to compute), and a sequencer plays written parts on it.
  * Every part belongs to a layer, and the layers come in as a fight heats up.
  */
-type Layer = 'pad' | 'pluck' | 'pulse' | 'drums' | 'big' | 'brass' | 'choir' | 'lead';
+type Layer = 'pad' | 'pluck' | 'pulse' | 'drums' | 'big' | 'brass' | 'choir' | 'lead' | 'under';
 /** How hot things must be for a layer to come in, and to be at full strength. */
-const LAYERS: Record<Layer, [number, number]> = { pad: [-1, -0.5], pluck: [-1, -0.5], pulse: [0.12, 0.35], drums: [0.25, 0.5], big: [0.5, 0.8], brass: [0.4, 0.7], choir: [0.62, 0.92], lead: [0.3, 0.45] };
+const LAYERS: Record<Layer, [number, number]> = { pad: [-1, -0.5], pluck: [-1, -0.5], pulse: [0.12, 0.35], drums: [0.25, 0.5], big: [0.5, 0.8], brass: [0.4, 0.7], choir: [0.62, 0.92], lead: [0.3, 0.45], under: [0.15, 0.4] };
 
 const MINOR = [0, 2, 3, 5, 7, 8, 10], HARM = [0, 2, 3, 5, 7, 8, 11], PHRYG = [0, 1, 3, 5, 7, 8, 10], EMBER = [0, 1, 4, 5, 7, 8, 10], DORIAN = [0, 2, 3, 5, 7, 9, 10], LYDIAN = [0, 2, 4, 6, 7, 9, 11];
 
@@ -33,6 +33,12 @@ interface Song {
   metal?: string;
   /** Calm music leaves out everything that marches. */
   calm?: boolean;
+  /** What the piece turns to when it has said its first tune: chords and a tune of its own. */
+  second?: { chords: number[]; lead: Line; voice: Song['voice'] };
+  /** Drums from further away than the town: they come in at the top of the bar. */
+  taiko?: string;
+  /** People shouting in time. */
+  shout?: string;
 }
 
 /** The tune of Emberfall. It is played softly in the valley and by the horns when the town is attacked. */
@@ -43,25 +49,32 @@ const THEME: Line = [
 const ROAD = [0, 5, 2, 6, 3, 0, 5, 4];
 
 export const SONGS: Record<string, Song> = {
-  valley: { bpm: 72, bar: 16, root: 50, scale: DORIAN, chords: ROAD, pulse: '', pluck: '0.2.4.7.9.7.4.2.', low: '', hits: '', brass: '', lead: THEME, voice: 'flute', calm: true },
-  siege: { bpm: 124, bar: 16, root: 50, scale: MINOR, chords: ROAD, pulse: '0.0020040.002042', low: 'X..x..x.X..x.xx.', hits: '....o..o....o.oo', brass: 'X.....x.........', lead: THEME, voice: 'horn' },
-  defend: { bpm: 112, bar: 16, root: 53, scale: LYDIAN, chords: [0, 4, 5, 1, 0, 2, 1, 4], pulse: '0.4.2.4.0.4.2.44', low: 'X.....x.X.....xx', hits: '....o.......o.o.', brass: 'X.......x.......', lead: [[4, 6], [5, 2], [7, 8], [6, 12], [4, 4], [5, 6], [4, 2], [2, 8], [1, 16], [2, 6], [4, 2], [7, 8], [8, 12], [6, 4], [5, 8], [8, 8], [6, 16]], voice: 'horn' },
-  duel: { bpm: 142, bar: 16, root: 52, scale: HARM, chords: [0, 0, 5, 4, 0, 3, 1, 4], pulse: '0.4.2.0.4.2.4.6.', low: 'X..X..x...X.x...', hits: 'o.oo.o.oo.oo.ooo', brass: '......X...x.....', lead: [[7, 3], [6, 3], [7, 2], [4, 8], [2, 3], [3, 3], [4, 2], [0, 8], [5, 3], [4, 3], [5, 2], [9, 8], [8, 8], [6, 8], [7, 3], [6, 3], [7, 2], [11, 8], [10, 4], [9, 4], [7, 8], [8, 6], [9, 2], [8, 8], [6, 16]], voice: 'violin' },
-  haunt: { bpm: 104, bar: 16, root: 50, scale: HARM, chords: [0, 0, 3, 0, 5, 4, 1, 4], pulse: '0...4...0.4...2.', pluck: '7..4..2.7..4.9..', low: 'X.....x.....x...', hits: '...o......o..o.o', brass: 'X...............', lead: [[4, 3], [3, 3], [4, 2], [2, 8], [4, 3], [3, 3], [4, 2], [0, 8], [5, 3], [4, 3], [5, 2], [3, 8], [2, 4], [1, 4], [0, 8], [7, 3], [6, 3], [5, 2], [4, 8], [3, 4], [2, 4], [1, 8], [3, 8], [1, 8], [6, 8], [4, 8]], voice: 'flute' },
-  colossus: { bpm: 108, bar: 16, root: 48, scale: PHRYG, chords: [0, 0, 1, 0, 5, 3, 1, 0], pulse: '000.000.000.0020', low: 'X...X...X..XX.X.', hits: '......o.......oo', brass: 'X.......X..X....', lead: [[0, 12], [1, 4], [0, 16], [4, 12], [3, 4], [2, 16], [5, 12], [4, 4], [3, 8], [5, 8], [4, 8], [1, 8], [0, 16]], voice: 'horn' },
-  serpent: { bpm: 118, bar: 12, root: 50, scale: DORIAN, chords: [0, 3, 0, 6, 5, 3, 4, 4], pulse: '024742024742', low: 'X.....x..x..', hits: '...o..o..o.o', brass: 'X.....x.....', lead: [[4, 6], [7, 3], [6, 3], [5, 9], [3, 3], [4, 6], [2, 6], [1, 12], [2, 6], [5, 3], [7, 3], [9, 9], [7, 3], [8, 6], [6, 6], [4, 12]], voice: 'violin' },
-  dragon: { bpm: 152, bar: 16, root: 47, scale: HARM, chords: [0, 5, 3, 4, 0, 2, 5, 4], pulse: '0.000.000.004.44', low: 'X.xxX.xxX.xxX.xx', hits: '....o.......o...', brass: 'X.....x.X.....x.', lead: [[7, 12], [8, 2], [9, 2], [9, 8], [7, 8], [10, 12], [9, 4], [8, 16], [11, 12], [9, 4], [11, 8], [9, 8], [12, 8], [11, 4], [9, 4], [8, 8], [6, 8]], voice: 'horn' },
-  cinder: { bpm: 126, bar: 16, root: 52, scale: EMBER, chords: [0, 0, 1, 0, 3, 1, 6, 0], pulse: '0.02.00.0.02.010', low: 'X..x..X...x.X...', hits: '........o.....oo', brass: 'X..X..X.........', lead: [[4, 8], [5, 4], [4, 4], [3, 4], [2, 4], [1, 8], [1, 8], [2, 4], [3, 4], [2, 16], [5, 8], [7, 8], [8, 6], [7, 2], [5, 8], [6, 8], [5, 4], [3, 4], [4, 16]], voice: 'horn', metal: '....m.......m...' },
+  valley: { bpm: 72, bar: 16, root: 50, scale: DORIAN, chords: ROAD, pulse: '', pluck: '0.2.4.7.9.7.4.2.', low: '', hits: '', brass: '', lead: THEME, voice: 'flute', calm: true, second: { chords: [3, 5, 0, 4, 3, 5, 1, 4], voice: 'violin', lead: [[7, 12], [8, 4], [9, 12], [7, 4], [4, 8], [5, 4], [7, 4], [6, 16], [7, 12], [8, 4], [9, 8], [11, 8], [10, 8], [8, 8], [8, 16]] } },
+  // one for each place you can walk about in
+  ashes: { bpm: 60, bar: 16, root: 45, scale: PHRYG, chords: [0, 0, 1, 0, 5, 3, 1, 0], pulse: '', pluck: '0.....4...7...4.', low: '', hits: '', brass: '', lead: [[4, 12], [3, 4], [4, 16], [5, 8], [4, 8], [2, 16], [7, 12], [5, 4], [5, 8], [3, 8], [3, 12], [1, 4], [0, 16]], voice: 'horn', calm: true, taiko: 'X.........x.....' },
+  pass: { bpm: 66, bar: 12, root: 52, scale: MINOR, chords: [0, 5, 2, 6, 3, 0, 5, 4], pulse: '', pluck: '0..4..7.9.7.', low: '', hits: '', brass: '', lead: [[7, 9], [6, 3], [5, 12], [4, 6], [2, 6], [1, 12], [3, 6], [4, 3], [5, 3], [4, 12], [2, 6], [3, 6], [1, 12]], voice: 'flute', calm: true, metal: 'b...........' },
+  skies: { bpm: 80, bar: 12, root: 55, scale: LYDIAN, chords: [0, 1, 0, 4, 5, 1, 3, 4], pulse: '', pluck: '0.2.4.7.9.11.', low: '', hits: '', brass: '', lead: [[4, 6], [7, 6], [8, 12], [9, 6], [7, 6], [6, 12], [9, 6], [8, 6], [5, 6], [8, 6], [7, 12], [6, 12]], voice: 'violin', calm: true, second: { chords: [3, 4, 2, 5, 3, 4, 0, 0], voice: 'flute', lead: [[10, 6], [9, 3], [7, 3], [8, 12], [6, 6], [9, 6], [7, 12], [10, 6], [11, 6], [8, 12], [7, 24]] } },
+  hearth: { bpm: 63, bar: 12, root: 50, scale: DORIAN, chords: [0, 3, 0, 4, 5, 3, 1, 4], pulse: '', pluck: '0.4.7.9.7.4.', low: '', hits: '', brass: '', lead: [[4, 6], [5, 3], [4, 3], [5, 12], [7, 6], [4, 6], [6, 12], [7, 6], [9, 3], [7, 3], [5, 12], [3, 6], [2, 6], [1, 12]], voice: 'violin', calm: true },
+  siege: { bpm: 124, bar: 16, root: 50, scale: MINOR, chords: ROAD, pulse: '0.0020040.002042', low: 'X..x..x.X..x.xx.', hits: '....o..o....o.oo', brass: 'X.....x.........', lead: THEME, voice: 'horn', taiko: 'X..X..x.....x.x.', second: { chords: [5, 6, 0, 0, 5, 6, 4, 4], voice: 'violin', lead: [[7, 6], [8, 2], [9, 8], [8, 6], [7, 2], [6, 8], [7, 16], [4, 8], [7, 8], [9, 6], [10, 2], [11, 8], [10, 6], [9, 2], [8, 8], [8, 16], [6, 16]] } },
+  defend: { bpm: 112, bar: 16, root: 53, scale: LYDIAN, chords: [0, 4, 5, 1, 0, 2, 1, 4], pulse: '0.4.2.4.0.4.2.44', low: 'X.....x.X.....xx', hits: '....o.......o.o.', brass: 'X.......x.......', lead: [[4, 6], [5, 2], [7, 8], [6, 12], [4, 4], [5, 6], [4, 2], [2, 8], [1, 16], [2, 6], [4, 2], [7, 8], [8, 12], [6, 4], [5, 8], [8, 8], [6, 16]], voice: 'horn', taiko: 'X.....x...x.....', second: { chords: [5, 3, 0, 4, 5, 3, 1, 4], voice: 'violin', lead: [[9, 12], [8, 4], [7, 8], [5, 8], [7, 12], [4, 4], [6, 16], [9, 12], [11, 4], [10, 8], [7, 8], [8, 16], [6, 8], [8, 8]] } },
+  duel: { bpm: 142, bar: 16, root: 52, scale: HARM, chords: [0, 0, 5, 4, 0, 3, 1, 4], pulse: '0.4.2.0.4.2.4.6.', low: 'X..X..x...X.x...', hits: 'o.oo.o.oo.oo.ooo', brass: '......X...x.....', lead: [[7, 3], [6, 3], [7, 2], [4, 8], [2, 3], [3, 3], [4, 2], [0, 8], [5, 3], [4, 3], [5, 2], [9, 8], [8, 8], [6, 8], [7, 3], [6, 3], [7, 2], [11, 8], [10, 4], [9, 4], [7, 8], [8, 6], [9, 2], [8, 8], [6, 16]], voice: 'violin', shout: '........h.......', second: { chords: [3, 3, 0, 0, 5, 1, 4, 4], voice: 'horn', lead: [[3, 12], [4, 4], [5, 16], [4, 12], [2, 4], [0, 16], [5, 8], [7, 8], [8, 8], [5, 8], [6, 16], [4, 16]] } },
+  haunt: { bpm: 104, bar: 16, root: 50, scale: HARM, chords: [0, 0, 3, 0, 5, 4, 1, 4], pulse: '0...4...0.4...2.', pluck: '7..4..2.7..4.9..', low: 'X.....x.....x...', hits: '...o......o..o.o', brass: 'X...............', lead: [[4, 3], [3, 3], [4, 2], [2, 8], [4, 3], [3, 3], [4, 2], [0, 8], [5, 3], [4, 3], [5, 2], [3, 8], [2, 4], [1, 4], [0, 8], [7, 3], [6, 3], [5, 2], [4, 8], [3, 4], [2, 4], [1, 8], [3, 8], [1, 8], [6, 8], [4, 8]], voice: 'flute', second: { chords: [5, 3, 4, 4, 0, 1, 4, 4], voice: 'violin', lead: [[9, 8], [7, 8], [5, 12], [4, 4], [6, 8], [8, 8], [8, 16], [7, 8], [4, 8], [5, 8], [3, 8], [4, 8], [6, 8], [4, 16]] } },
+  colossus: { bpm: 108, bar: 16, root: 48, scale: PHRYG, chords: [0, 0, 1, 0, 5, 3, 1, 0], pulse: '000.000.000.0020', low: 'X...X...X..XX.X.', hits: '......o.......oo', brass: 'X.......X..X....', lead: [[0, 12], [1, 4], [0, 16], [4, 12], [3, 4], [2, 16], [5, 12], [4, 4], [3, 8], [5, 8], [4, 8], [1, 8], [0, 16]], voice: 'horn', taiko: 'X..x..X.X..x..x.', shout: 'h.......h.......', second: { chords: [5, 5, 3, 3, 1, 1, 0, 0], voice: 'violin', lead: [[9, 16], [7, 8], [8, 8], [7, 12], [5, 4], [3, 16], [8, 16], [5, 8], [3, 8], [4, 24], [null, 8]] } },
+  serpent: { bpm: 118, bar: 12, root: 50, scale: DORIAN, chords: [0, 3, 0, 6, 5, 3, 4, 4], pulse: '024742024742', low: 'X.....x..x..', hits: '...o..o..o.o', brass: 'X.....x.....', lead: [[4, 6], [7, 3], [6, 3], [5, 9], [3, 3], [4, 6], [2, 6], [1, 12], [2, 6], [5, 3], [7, 3], [9, 9], [7, 3], [8, 6], [6, 6], [4, 12]], voice: 'violin', taiko: 'X.....x.....', second: { chords: [5, 6, 0, 3, 5, 6, 4, 4], voice: 'flute', lead: [[9, 9], [7, 3], [8, 12], [7, 6], [4, 6], [5, 12], [9, 9], [11, 3], [10, 12], [8, 12], [6, 12]] } },
+  dragon: { bpm: 152, bar: 16, root: 47, scale: HARM, chords: [0, 5, 3, 4, 0, 2, 5, 4], pulse: '0.000.000.004.44', low: 'X.xxX.xxX.xxX.xx', hits: '....o.......o...', brass: 'X.....x.X.....x.', lead: [[7, 12], [8, 2], [9, 2], [9, 8], [7, 8], [10, 12], [9, 4], [8, 16], [11, 12], [9, 4], [11, 8], [9, 8], [12, 8], [11, 4], [9, 4], [8, 8], [6, 8]], voice: 'horn', taiko: 'X..X..X.X..X..x.', shout: '........h.......', second: { chords: [3, 0, 5, 2, 3, 0, 1, 4], voice: 'violin', lead: [[10, 12], [9, 4], [11, 16], [12, 12], [11, 4], [9, 16], [10, 8], [12, 8], [14, 12], [11, 4], [12, 8], [10, 8], [11, 16]] } },
+  cinder: { bpm: 126, bar: 16, root: 52, scale: EMBER, chords: [0, 0, 1, 0, 3, 1, 6, 0], pulse: '0.02.00.0.02.010', low: 'X..x..X...x.X...', hits: '........o.....oo', brass: 'X..X..X.........', lead: [[4, 8], [5, 4], [4, 4], [3, 4], [2, 4], [1, 8], [1, 8], [2, 4], [3, 4], [2, 16], [5, 8], [7, 8], [8, 6], [7, 2], [5, 8], [6, 8], [5, 4], [3, 4], [4, 16]], voice: 'horn', metal: '....m.......m...', taiko: 'X.....X.....x...', shout: 'h.......h...h...', second: { chords: [3, 3, 1, 1, 6, 6, 0, 0], voice: 'horn', lead: [[5, 16], [7, 8], [5, 8], [3, 16], [5, 8], [1, 8], [6, 12], [5, 4], [3, 16], [4, 32]] } },
 };
 
 // each master has the duel's drive with a colour of their own
-SONGS.ashka = { ...SONGS.duel, bpm: 148, root: 50, scale: EMBER, chords: SONGS.cinder.chords, voice: 'horn' };
+SONGS.ashka = { ...SONGS.duel, bpm: 148, root: 50, scale: EMBER, taiko: SONGS.cinder.taiko, voice: 'horn' };
 SONGS.maren = { ...SONGS.duel, bpm: 126, root: 53, scale: DORIAN, pluck: '0.4.7.4.2.4.9.4.', voice: 'violin' };
-SONGS.orrin = { ...SONGS.duel, bpm: 112, root: 45, scale: PHRYG, low: SONGS.colossus.low, hits: SONGS.colossus.hits, voice: 'horn' };
+SONGS.orrin = { ...SONGS.duel, bpm: 112, root: 45, scale: PHRYG, low: SONGS.colossus.low, hits: SONGS.colossus.hits, taiko: SONGS.colossus.taiko, voice: 'horn' };
+// the same defence, heard from above, on smaller strings
+SONGS.table = { ...SONGS.defend, bpm: 116, pluck: '0.4.7.4.2.4.7.9.', taiko: undefined };
 SONGS.sael = { ...SONGS.duel, bpm: 156, root: 57, scale: LYDIAN, pulse: SONGS.dragon.pulse, voice: 'flute' };
 
 interface Sample { midi: number; buf: AudioBuffer }
-type Voice = 'strings' | 'short' | 'choir' | 'horn' | 'flute' | 'violin' | 'harp' | 'drum' | 'tom' | 'tick' | 'swell' | 'anvil';
+type Voice = 'cello' | 'bell' | 'taiko' | 'shout' | 'low' | 'strings' | 'short' | 'choir' | 'horn' | 'flute' | 'violin' | 'harp' | 'drum' | 'tom' | 'tick' | 'swell' | 'anvil';
 export type Bank = Partial<Record<Voice, Sample[]>>;
 const RATE = 32000;
 const hz = (m: number) => 440 * 2 ** ((m - 69) / 12);
@@ -176,6 +189,40 @@ const MAKE: Record<Voice, { notes: number[]; len: number; wet: number; make: Mak
     o.frequency.setValueAtTime(210, 0); o.frequency.exponentialRampToValueAtTime(118, 0.09); o.connect(e).connect(out); o.start(); o.stop(0.4);
     const skin = filter(c, 'bandpass', 1500, 0.7), se = envelope(c, [[0.002, 0.45], [0.05, 0.08], [0.14, 0]]); noise(c, 0.2).connect(skin).connect(se).connect(out);
   } },
+  // one player, near you: what sits under the tune and answers it
+  cello: { notes: [43, 52, 61], len: 4, wet: 0.42, make: (c, out, f, len) => {
+    const e = envelope(c, [[0.09, 0.22], [0.4, 0.17], [len - 1.1, 0.16], [len - 0.35, 0]]), wood = filter(c, 'peaking', 220, 1.2, 5), nose = filter(c, 'peaking', 850, 1.8, 4), lp = filter(c, 'lowpass', 2600 + f * 2);
+    wood.connect(nose).connect(lp).connect(e).connect(out);
+    section(c, wood, f, len, 2, 4, 'sawtooth', 5.1);
+  } },
+  low: { notes: [31, 40], len: 3, wet: 0.4, make: (c, out, f, len) => {
+    // trombones: they open up as they are leaned on
+    const e = envelope(c, [[0.05, 0.34], [0.2, 0.24], [len - 1, 0.2], [len - 0.4, 0]]), lp = filter(c, 'lowpass', 300, 1.1);
+    lp.frequency.setValueAtTime(f * 2, 0); lp.frequency.linearRampToValueAtTime(f * 14 + 500, 0.09); lp.frequency.exponentialRampToValueAtTime(f * 5 + 250, 0.6);
+    lp.connect(e).connect(out);
+    section(c, lp, f, len, 4, 6, 'sawtooth', 4);
+  } },
+  bell: { notes: [55, 67], len: 4.5, wet: 0.5, make: (c, out, f, len) => {
+    for (const [k, g, t] of [[0.5, 0.12, 1], [1, 0.2, 0.85], [1.19, 0.12, 0.6], [1.5, 0.08, 0.5], [2, 0.12, 0.45], [2.52, 0.06, 0.25], [4.1, 0.04, 0.12]]) { const o = c.createOscillator(), e = envelope(c, [[0.003, g], [len * t * 0.3, g * 0.32], [len * t, 0]]); o.frequency.value = f * k; o.connect(e).connect(out); o.start(); o.stop(len); }
+  } },
+  taiko: { notes: [36], len: 2.6, wet: 0.5, make: (c, out) => {
+    // four of them, never quite together
+    for (let i = 0; i < 4; i++) {
+      const at = i * 0.007 + Math.random() * 0.006, o = c.createOscillator(), e = c.createGain(), p = c.createStereoPanner(), f = 74 + i * 5;
+      e.gain.setValueAtTime(0.0001, at); e.gain.linearRampToValueAtTime(0.42, at + 0.004); e.gain.exponentialRampToValueAtTime(0.12, at + 0.22); e.gain.exponentialRampToValueAtTime(0.0008, at + 1.1);
+      o.frequency.setValueAtTime(f * 1.9, at); o.frequency.exponentialRampToValueAtTime(f, at + 0.06); p.pan.value = (i - 1.5) * 0.4;
+      o.connect(e).connect(p).connect(out); o.start(at); o.stop(at + 1.2);
+    }
+    const skin = filter(c, 'lowpass', 1700), se = envelope(c, [[0.004, 0.5], [0.05, 0.12], [0.22, 0]]); noise(c, 0.3).connect(skin).connect(se).connect(out);
+  } },
+  shout: { notes: [45, 52], len: 1, wet: 0.5, make: (c, out, f) => {
+    // "HAH": breath first, then the voice falling away
+    const e = envelope(c, [[0.035, 1], [0.14, 0.7], [0.34, 0]]), mix = c.createGain(); mix.gain.value = 0.2;
+    for (const [ff, g, q] of [[720, 1, 4], [1150, 0.7, 6], [2500, 0.22, 7]]) { const b = filter(c, 'bandpass', ff, q), a = c.createGain(); a.gain.value = g * 1.7; mix.connect(b).connect(a).connect(e); }
+    e.connect(out);
+    section(c, mix, f, 0.5, 9, 45, 'sawtooth', 3);
+    const h = filter(c, 'bandpass', 1500, 0.8), he = envelope(c, [[0.015, 0.16], [0.16, 0]]); noise(c, 0.25).connect(h).connect(he).connect(out);
+  } },
   tick: { notes: [60], len: 0.4, wet: 0.12, make: (c, out) => { const h = filter(c, 'highpass', 6500), e = envelope(c, [[0.004, 0.2], [0.05, 0]]); noise(c, 0.1).connect(h).connect(e).connect(out); } },
   swell: { notes: [60], len: 3.4, wet: 0.3, make: (c, out) => { const h = filter(c, 'highpass', 3800), e = envelope(c, [[1.2, 0.05], [1.95, 0.32], [2.0, 0.3], [3.2, 0]]); noise(c, 3.4).connect(h).connect(e).connect(out); } },
   anvil: { notes: [60], len: 1.8, wet: 0.4, make: (c, out) => { for (const [f, g, t] of [[523, 0.16, 0.5], [1407, 0.18, 0.7], [2210, 0.13, 0.9], [3790, 0.08, 0.5]]) { const o = c.createOscillator(), e = envelope(c, [[0.002, g], [t * 0.3, g * 0.3], [t, 0]]); o.type = 'triangle'; o.frequency.value = f; o.connect(e).connect(out); o.start(); o.stop(t + 0.05); } } },
@@ -187,7 +234,7 @@ function filterChain(_c: BaseAudioContext, to: AudioNode, f: BiquadFilterNode) {
 export async function buildBank(onVoice?: (v: Voice, s: Sample[]) => void): Promise<Bank> {
   const bank: Bank = {}, echo = hall(new OfflineAudioContext(2, 1, RATE));
   // what the valley needs first, then drums, then the rest
-  for (const v of ['harp', 'strings', 'flute', 'short', 'drum', 'tom', 'tick', 'horn', 'swell', 'choir', 'violin', 'anvil'] as Voice[]) {
+  for (const v of ['harp', 'strings', 'flute', 'cello', 'short', 'drum', 'tom', 'taiko', 'tick', 'horn', 'violin', 'low', 'swell', 'choir', 'bell', 'shout', 'anvil'] as Voice[]) {
     const { notes, len, wet, make } = MAKE[v], tail = wet > 0.3 ? 1.2 : 0.4;
     const made = await Promise.all(notes.map(async (midi) => {
       const ctx = new OfflineAudioContext(2, Math.ceil(RATE * (len + tail)), RATE);
@@ -228,6 +275,9 @@ export class Music {
   /** Melodies rest every other time round, so they do not wear out. */
   private pass = 0;
   private fade = 1;
+  /** A fight that is nearly won goes up a tone, at the next bar. */
+  private up = 0;
+  private key = 0;
 
   constructor(private sfx?: Sfx) {
     try { const v = Number(localStorage.getItem('staffcraft.music') ?? 2); if (v >= 0 && v <= 2) this.volume = v; } catch { /* full, then */ }
@@ -240,8 +290,9 @@ export class Music {
   }
 
   /** What to play, and how much is going on (0 quiet to 1 everything). */
-  play(song: string, heat: number) {
+  play(song: string, heat: number, last = false) {
     this.want = Math.max(0, Math.min(1, heat));
+    this.up = last ? 2 : 0;
     this.next = SONGS[song] ? song : 'valley';
   }
 
@@ -271,6 +322,12 @@ export class Music {
     if (what === 'name') {
       strike(0); strike(0.62, 0.7); strike(0.8, 1);
       all('horn', [-12, -5, 0], 0, 1.1, 0.5); all('horn', [-12, -4, 1, 8], 0.8, 2.6, 0.5); all('choir', [0, 8, 13], 0.8, 2.8, 0.34); all('strings', [-12, 1, 8], 0.8, 2.8, 0.3);
+      play('taiko', 36, 0, 2.4, 0.8); play('taiko', 36, 0.8, 2.4, 0.9); play('low', r - 12 > 40 ? r - 24 : r - 12, 0.8, 2.6, 0.6); play('bell', r + 1, 0.82, 4, 0.5);
+      // and over it, the first notes of the tune they will be fought to
+      const s = SONGS[this.next], pace = 60 / s.bpm / 4;
+      this.hush = 5;
+      let at = 1.7;
+      for (const [n, l] of s.lead.slice(0, 5)) { const d = Math.min(1.5, l * pace * 1.15); if (at > 4.8) break; if (n !== null) { const m = s.scale[n % 7] + 12 * Math.floor(n / 7); play('horn', r + m, at, d, 0.55); play('violin', r + 12 + m, at, d, 0.24); play('low', r - 12 + m > 45 ? r - 24 + m : r - 12 + m, at, d, 0.35); } at += d; }
     } else if (what === 'title') {
       this.hush = 8;
       all('strings', [-12, 0, 7], 0, 3, 0.26); all('choir', [0, 7], 0.6, 2.4, 0.2);
@@ -307,7 +364,7 @@ export class Music {
     // a different piece: fade, then start from its top
     if (this.next !== this.song) {
       this.fade -= dt / 1.1;
-      if (this.fade <= 0) { this.song = this.next; this.step = 0; this.pass = 0; this.when = now + 0.12; this.mixes.clear(); }
+      if (this.fade <= 0) { this.song = this.next; this.step = 0; this.pass = 0; this.key = this.up; this.when = now + 0.12; this.mixes.clear(); }
     } else this.fade = Math.min(1, this.fade + dt / 0.5);
     const calm = SONGS[this.song].calm;
     this.hush = Math.max(0, this.hush - dt);
@@ -326,7 +383,8 @@ export class Music {
   /** Write down everything up to `until`. */
   schedule(until: number) {
     while (this.when < until) {
-      const s = SONGS[this.song], sixteenth = 60 / s.bpm / 4;
+      const s = this.part, sixteenth = 60 / s.bpm / 4;
+      if (this.step % s.bar === 0) this.key = this.up;
       this.bar(s, this.step, this.when, sixteenth);
       this.when += sixteenth;
       this.step++;
@@ -334,9 +392,22 @@ export class Music {
     }
   }
 
+  /** Is it the turn of the second tune? */
+  private get turned() { return this.pass % 4 === 3; }
+  /** The section being played: the piece itself, or what it turns to. */
+  private get part(): Song {
+    const s = SONGS[this.song];
+    if (!s.second || !this.turned) return s;
+    let p = this.parts.get(this.song);
+    if (!p) this.parts.set(this.song, p = s.calm ? { ...s, ...s.second } : { ...s, ...s.second, low: s.bar === 12 ? 'X...........' : 'X.........x.....', hits: '', brass: '' });
+    return p;
+  }
+  private parts = new Map<string, Song>();
+
   private bar(s: Song, step: number, t: number, six: number) {
     const i = step % s.bar, b = Math.floor(step / s.bar), chord = s.chords[b], last = b === s.chords.length - 1;
-    const note = (d: number) => s.root + 12 * Math.floor(d / 7) + s.scale[((d % 7) + 7) % 7];
+    const turned = !s.calm && s !== SONGS[this.song];
+    const note = (d: number) => s.root + this.key + 12 * Math.floor(d / 7) + s.scale[((d % 7) + 7) % 7];
     /** Fold a note into a range, so chords change without leaping about. */
     const near = (m: number, lo: number) => { while (m < lo) m += 12; while (m >= lo + 12) m -= 12; return m; };
     const swing = (Math.random() - 0.5) * 0.008; // people, not a machine
@@ -345,6 +416,14 @@ export class Music {
       const tones = [0, 2, 4].map((k) => note(chord + k));
       this.chord('strings', [[near(note(chord), 36), s.calm ? 0.5 : 0.75], ...tones.map((m): [number, number] => [near(m, 53), s.calm ? 0.4 : 0.42])], t, len * 1.05, 'pad');
       if (!s.calm) this.chord('choir', [...tones.map((m): [number, number] => [near(m, 57), 0.62]), [near(note(chord), 45), 0.55]], t, len * 1.05, 'choir');
+      // one cello, going the shortest way from each chord to the next
+      const want = tones.map((m) => near(m, 48)).sort((x, y) => Math.abs(x - this.bow) - Math.abs(y - this.bow)), next = note(s.chords[(b + 1) % s.chords.length] + 2), to = near(next, 48);
+      const now = want[0] === this.bow ? want[1] : want[0], mid = [-1, 0, 1, 2, 3, 4, 5, 6, 7].map((k) => near(note(chord + k), 48)).filter((m) => m !== now).sort((x, y) => Math.abs(x * 2 - now - to) - Math.abs(y * 2 - now - to))[0];
+      const half = Math.ceil(s.bar / 2) * six;
+      this.hit('cello', now, t, half, s.calm ? 0.34 : 0.5, 'under', 0.25); this.hit('cello', mid, t + half, len - half, s.calm ? 0.28 : 0.44, 'under', 0.25);
+      this.bow = mid;
+      if (!s.calm && (b === 0 || turned)) this.hit('low', near(note(chord), 29), t, len * 0.8, turned ? 0.36 : 0.42, 'big', -0.15);
+      if (!s.calm && b === 0) this.hit('bell', near(note(chord), 55), t, 4, 0.5, 'big', 0.2);
       if (last && !s.calm) this.hit('swell', 60, t + len - 2, 3.4, 0.7, 'drums');
     }
     const p = s.pulse[i];
@@ -360,9 +439,13 @@ export class Music {
     if (d === 'X') { this.hit('drum', 36, t, 2, 0.95, 'drums'); this.hit('drum', 33, t + 0.012, 2, 0.8, 'big'); } else if (d === 'x') this.hit('drum', 39, t + swing, 2, 0.5, 'drums');
     const h = s.hits[i];
     if (h === 'o') this.hit('tom', 50 + (i % 3), t + swing, 1, 0.6, 'drums', i % 8 < 4 ? -0.4 : 0.4);
+    const k2 = s.taiko?.[i];
+    if (k2 === 'X') this.hit('taiko', 36, t, 2.4, s.calm ? 0.3 : 0.6, s.calm ? 'pad' : 'big', 0); else if (k2 === 'x') this.hit('taiko', 38.5, t + swing, 2, s.calm ? 0.16 : 0.45, s.calm ? 'pad' : 'big', 0.2);
+    if (s.shout?.[i] === 'h' && !turned) for (const o of [0, 4]) this.hit('shout', near(note(chord + o), 43), t, 1, 0.5, 'choir', o ? 0.3 : -0.3);
     // the last bar of a phrase is a fill
     if (!s.calm && last && i >= s.bar - 6) this.hit('tom', 47 + i % 4, t, 1, 0.35 + (i - s.bar + 6) * 0.1, 'big', i % 2 ? 0.5 : -0.5);
     if (!s.calm && i % 2 === 0) this.hit('tick', 60, t, 0.3, i % 4 === 2 ? 0.7 : 0.35, 'drums', 0.35);
+    if (s.metal?.[i] === 'b') this.hit('bell', near(note(chord + 4), 67), t, 4, 0.16, 'pluck', 0.4);
     if (s.metal?.[i] === 'm') this.hit('anvil', 57 + (b % 2) * 3, t, 1.6, 0.7, 'drums', -0.3);
     const br = s.brass[i];
     if (br && br !== '.') {
@@ -370,13 +453,15 @@ export class Music {
       for (const o of [0, 4, 7]) this.hit('horn', near(note(chord + (o === 7 ? 0 : o)), o === 0 ? 36 : o === 4 ? 43 : 48), t, long * six, br === 'X' ? 0.62 : 0.45, 'brass', (o - 3.5) * 0.08);
     }
     // the tune: silent the first time through a battle piece, and every other time in the valley
-    if (s.calm ? this.pass % 2 === 1 : this.pass % 3 !== 0 || this.heat > 0.7) {
+    if (s.calm ? this.pass % 2 === 1 : this.pass % 4 !== 0 || this.heat > 0.7) {
       let at = 0;
       for (const [n, l] of s.lead) {
         if (at === step && n !== null) {
           const m = note(n) + (s.voice === 'horn' ? 0 : 12);
           this.hit(s.voice, m, t, l * six * 0.98, s.calm ? 0.42 : 0.8, 'lead', -0.1);
           if (s.voice === 'horn' && !s.calm) this.hit('strings', m + 12, t, l * six, 0.4, 'choir', 0.2);
+          // the third time through somebody joins in, a third below
+          if (this.pass % 4 === 2 || turned) this.hit(s.calm ? 'cello' : s.voice === 'violin' ? 'violin' : 'horn', note(n - 2) + (s.voice === 'horn' || s.calm ? 0 : 12), t, l * six * 0.98, s.calm ? 0.22 : 0.38, 'lead', 0.3);
           break;
         }
         at += l;
@@ -393,6 +478,8 @@ export class Music {
     this.sing(this.ctx!, v, midi, Math.max(t, this.ctx!.currentTime), dur, gain, to, () => { if (pan) to.disconnect(); });
   }
 
+  /** Where the cello left off. */
+  private bow = 52;
   private silent(layer: Layer) { return !SONGS[this.song].calm && this.heat < LAYERS[layer][0] - 0.02; }
 
   /** One note on one instrument. */
@@ -418,7 +505,7 @@ export class Music {
   private chord(v: Voice, notes: [number, number][], t: number, dur: number, layer: Layer) {
     const ctx = this.ctx!;
     if (!this.bank[v] || this.silent(layer)) return;
-    const key = `${this.song} ${v} ${notes.join(' ')}`, mix = this.mixes.get(key), at = Math.max(t, ctx.currentTime);
+    const key = `${this.song}${this.turned ? 2 : ''} ${v} ${notes.join(' ')}`, mix = this.mixes.get(key), at = Math.max(t, ctx.currentTime);
     if (mix) {
       const src = ctx.createBufferSource();
       src.buffer = mix; src.connect(this.gains[layer]); src.start(at);
