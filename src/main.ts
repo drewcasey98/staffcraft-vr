@@ -15,6 +15,7 @@ import { Terrain } from './terrain';
 import { World } from './world';
 import { Mount } from './mount';
 import { Tabletop } from './tabletop';
+import { Outposts } from './outposts';
 import { TOWER_Y, Tower } from './tower';
 import { SKIES, Weather } from './weather';
 import { Meadow, Water } from './field';
@@ -165,7 +166,10 @@ async function start() {
   const boundary = new Boundary();
   player.add(boundary.group);
   const room = new Room(stage, player, atlas);
-  const table = new Tabletop(stage, player, horde);
+  const posts = new Outposts(stage, horde, atlas, player);
+  const table = new Tabletop(stage, player, horde, posts);
+  table.onAlone = (on) => { scenery.hidden = on; };
+  posts.onNote = (title, sub) => ui.say(title, sub, '#ffd98a', 2.6);
   const tower = new Tower(stage, horde, atlas);
   const wilds = new Wilds(stage, horde, locomotion);
   wilds.onNote = (title, sub, color) => ui.say(title, sub, color, 2.6);
@@ -244,6 +248,7 @@ async function start() {
   /** Leaves the map being played for another: everything on this one goes, and the other is laid out in its place. */
   const travel = (id: RealmId) => {
     if (land.now.id === id) return;
+    if (table.on) table.end(true); // the next one goes in its place
     casting.end();
     spells.reset(); bending.reset();
     game.works.stand(false);
@@ -273,7 +278,7 @@ async function start() {
     renderer.shadowMap.needsUpdate = true;
   };
   /** Where a kind of game is played: on the map that was picked, unless it needs Emberfall. */
-  const mapFor = (mode: Mode): RealmId => (ROOM_PAGE || roomMode || game.homeOnly(mode, realm(map)) ? 'emberfall' : map);
+  const mapFor = (mode: Mode): RealmId => (mode === 'table' ? game.tableMap : ROOM_PAGE || roomMode || game.homeOnly(mode, realm(map)) ? 'emberfall' : map);
   /** Building a map takes a moment, and in a headset a picture that stops is unpleasant: the view goes dark first. */
   const veil = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 8), new THREE.MeshBasicMaterial({ color: '#05060a', side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
   veil.renderOrder = 1000; veil.visible = false; veil.frustumCulled = false;
@@ -378,7 +383,7 @@ async function start() {
 
   const casting = {
     held: false,
-    begin(aim: Aim) { if (table.on && (xr.leftPinch || table.grab(xr.pinchPoints()[1]))) return; this.held = true; if (power().move) bending.begin(aim); else spells.begin(aim); },
+    begin(aim: Aim) { if (table.on && (table.steering || table.grab(xr.pinchPoints()[1]))) return; this.held = true; if (power().move) bending.begin(aim); else spells.begin(aim); },
     end() { table.letGo(); this.held = false; spells.end(); bending.end(); },
   };
 
@@ -392,8 +397,8 @@ async function start() {
       room: roomMode, fighting: game.playing, best: game.best, difficulty: game.difficulty, powers: battlePowers,
       foes: BOSSES.map((b) => ({ ...b, ...here[b.id] })), foe: game.pick, rivals: RIVALS.map((r) => ({ ...r, ...here[r.id] })), rival: game.rivalPick,
       mission: game.story.index, open: game.saga.open, stars: game.saga.stars, trial: game.trials.index, medals: game.trials.medals, trialNotes: game.trials.notes,
-      works: { coins: game.works.coins, rows: game.works.rows }, map, sky: weather.pick, tamed: mount.tamed,
-      where: (mode, index) => (roomMode || game.homeOnly(mode, realm(map), index, index) ? 'emberfall' : map),
+      table: game.tableMap, works: { coins: game.works.coins, rows: game.works.rows }, map, sky: weather.pick, tamed: mount.tamed,
+      where: (mode, index) => (mode === 'table' ? game.tableMap : roomMode || game.homeOnly(mode, realm(map), index, index) ? 'emberfall' : map),
       music: music.volume, sound: fx.sfx.volume, snap: locomotion.snapTurn, buzz,
     });
   };
@@ -447,6 +452,7 @@ async function start() {
     buzz: (on) => { buzz = on; try { localStorage.setItem('staffcraft.buzz', on ? '1' : '0'); } catch { /* private browsing */ } pushMenu(); },
     pick: (row, index) => { game.choose(row, index); pushMenu(); },
     dragon: () => callDragon(),
+    table: (id) => { game.tableMap = realm(id).id; try { localStorage.setItem('staffcraft.table', game.tableMap); } catch { /* private browsing */ } pushMenu(); },
     build: (id) => { const ok = game.works.buy(id); if (ok) pushMenu(); return ok; },
     sky: (index) => { weather.take(index); try { localStorage.setItem('staffcraft.sky', SKIES[index].id); } catch { /* private browsing */ } pushMenu(); },
     music: (level) => { music.setVolume(level); pushMenu(); },
@@ -483,7 +489,8 @@ async function start() {
     fell: (kind) => { if (kind === 'dragon' && mount.tame()) stage.after(3.5, () => ui.say('The dragon is yours', 'Hold your right arm straight up to call it', '#c8b8ff', 5)); },
     build: () => { casting.end(); pushMenu(); ui.show('town'); },
     guard: () => Math.max(bending.guard, titan.active ? 0.65 : 0),
-  }, folk, village.buildings);
+  }, folk, village.buildings, posts);
+  try { game.tableMap = realm(localStorage.getItem('staffcraft.table')).id; } catch { /* the village, then */ }
   ui.album = stage.tally.album;
   scene.add(stage.tally.words);
   const cinema = new Cinema(scene, stage, music, mount, renderer);

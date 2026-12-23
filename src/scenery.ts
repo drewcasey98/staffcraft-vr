@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { land } from './realm';
+import { KEEP, LEFT_OUT } from './terrain';
 import { ISLES, isleEdge, PEAK, STREAMS, VENTS } from './realms';
 import { GRID, SIZE, type Terrain } from './terrain';
 import { painterly } from './world';
@@ -27,6 +28,28 @@ function noise(seed: number) {
   return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; };
 }
 
+/** The rock an island is torn from the ground with: broad under the turf, ragged, coming down to a point. */
+export function rockGeometry(edge: (a: number) => number, depth: number, seed: number, seg: number, rows: number) {
+  const r = noise(seed), pos: number[] = [], col: number[] = [], idx: number[] = [];
+  const ridge = Array.from({ length: seg }, () => 0.8 + r() * 0.4), turf = new THREE.Color('#4f8a3a'), soil = new THREE.Color('#7a5438'), rock = new THREE.Color('#9a8a92'), dark = new THREE.Color('#5c5068'), c = new THREE.Color();
+  const lean = [(r() - 0.5) * depth * 0.4, (r() - 0.5) * depth * 0.4];
+  for (let j = 0; j <= rows; j++) {
+    const t = j / rows;
+    for (let i = 0; i < seg; i++) {
+      const a = (i / seg) * Math.PI * 2, e = edge(a), jag = 1 + (ridge[i] - 1) * Math.min(1, t * 3), k = j === rows ? 0 : Math.pow(1 - t, 0.62) * (1 - 0.18 * smooth(t, 0.02, 0.14)) * jag * (1 + (r() - 0.5) * 0.12 * Math.min(1, t * 6));
+      const rad = j === 0 ? e + 0.3 : e * k;
+      pos.push(Math.cos(a) * rad + lean[0] * t * t, -0.35 - depth * Math.pow(t, 1.25) * (j === rows ? 1 : 0.85 + 0.3 * ridge[(i + j) % seg] - 0.15), Math.sin(a) * rad + lean[1] * t * t);
+      if (j === 0) c.copy(turf); else if (j === 1) c.copy(soil); else c.copy(rock).lerp(dark, Math.min(1, t * 0.9 + (jag < 1 ? 0.3 : 0) + r() * 0.15));
+      col.push(c.r, c.g, c.b);
+    }
+  }
+  for (let j = 0; j < rows; j++) for (let i = 0; i < seg; i++) { const a = j * seg + i, b = j * seg + ((i + 1) % seg), d = a + seg, e = b + seg; idx.push(a, b, d, b, e, d); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
 export class Scenery {
   private group = new THREE.Group();
   private uTime = { value: 0 };
@@ -42,6 +65,9 @@ export class Scenery {
     if (land.now.liquid === 'lava') this.lava();
     if (land.now.isles) { this.undersides(); this.clouds(); this.vents(); this.falls(); }
   }
+
+  /** Out of sight while only a piece of the land is on show. */
+  set hidden(on: boolean) { for (const o of this.group.children) o.visible = !on || o.userData.cropped === true; }
 
   private mesh(geo: THREE.BufferGeometry, mat: THREE.Material, order = 0) {
     const m = new THREE.Mesh(geo, mat);
@@ -69,9 +95,9 @@ export class Scenery {
     disc.deleteAttribute('normal'); disc.deleteAttribute('uv');
     disc.setAttribute('run', new THREE.Float32BufferAttribute(new Float32Array(disc.attributes.position.count * 2), 2));
     parts.push(disc);
-    this.mesh(mergeGeometries(parts)!, new THREE.ShaderMaterial({
+    const flow = this.mesh(mergeGeometries(parts)!, new THREE.ShaderMaterial({
       fog: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uHeight: { value: this.terrain.heightTex }, uState: { value: this.terrain.stateTex }, uDetail: { value: this.terrain.detailTex }, uTime: this.uTime },
+      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uHeight: { value: this.terrain.heightTex }, uState: { value: this.terrain.stateTex }, uDetail: { value: this.terrain.detailTex }, uTime: this.uTime, uKeep: KEEP },
       vertexShader: /* glsl */ `
         #include <fog_pars_vertex>
         attribute vec2 run; uniform sampler2D uHeight; varying vec3 vP; varying vec2 vRun;
@@ -85,8 +111,9 @@ export class Scenery {
         }`,
       fragmentShader: /* glsl */ `
         #include <fog_pars_fragment>
-        uniform sampler2D uDetail; uniform sampler2D uState; uniform float uTime; varying vec3 vP; varying vec2 vRun; ${LAVA}
+        uniform sampler2D uDetail; uniform sampler2D uState; uniform float uTime; uniform vec4 uKeep; varying vec3 vP; varying vec2 vRun; ${LAVA}
         void main() {
+          if (${LEFT_OUT('vP.xz')}) discard;
           bool river = vRun.y > 0.0 || abs(vRun.x) > 0.0;
           vec3 col = river ? lavaLook(uDetail, vec2(vRun.x * 1.6, vRun.y) * 1.6, vec2(0.0, -7.0), uTime) : lavaLook(uDetail, vP.xz * 1.4, vec2(0.8, 0.5), uTime) * 1.15;
           if (river) col = mix(col, vec3(0.09, 0.03, 0.03), smoothstep(0.72, 1.0, abs(vRun.x)) * 0.85);
@@ -97,36 +124,15 @@ export class Scenery {
           #include <fog_fragment>
         }`,
     }));
-  }
-
-  /** The rock an island is torn from the ground with: broad under the turf, ragged, coming down to a point. */
-  private rockGeometry(edge: (a: number) => number, depth: number, seed: number, seg: number, rows: number) {
-    const r = noise(seed), pos: number[] = [], col: number[] = [], idx: number[] = [];
-    const ridge = Array.from({ length: seg }, () => 0.8 + r() * 0.4), turf = new THREE.Color('#4f8a3a'), soil = new THREE.Color('#7a5438'), rock = new THREE.Color('#9a8a92'), dark = new THREE.Color('#5c5068'), c = new THREE.Color();
-    const lean = [(r() - 0.5) * depth * 0.4, (r() - 0.5) * depth * 0.4];
-    for (let j = 0; j <= rows; j++) {
-      const t = j / rows;
-      for (let i = 0; i < seg; i++) {
-        const a = (i / seg) * Math.PI * 2, e = edge(a), jag = 1 + (ridge[i] - 1) * Math.min(1, t * 3), k = j === rows ? 0 : Math.pow(1 - t, 0.62) * (1 - 0.18 * smooth(t, 0.02, 0.14)) * jag * (1 + (r() - 0.5) * 0.12 * Math.min(1, t * 6));
-        const rad = j === 0 ? e + 0.3 : e * k;
-        pos.push(Math.cos(a) * rad + lean[0] * t * t, -0.35 - depth * Math.pow(t, 1.25) * (j === rows ? 1 : 0.85 + 0.3 * ridge[(i + j) % seg] - 0.15), Math.sin(a) * rad + lean[1] * t * t);
-        if (j === 0) c.copy(turf); else if (j === 1) c.copy(soil); else c.copy(rock).lerp(dark, Math.min(1, t * 0.9 + (jag < 1 ? 0.3 : 0) + r() * 0.15));
-        col.push(c.r, c.g, c.b);
-      }
-    }
-    for (let j = 0; j < rows; j++) for (let i = 0; i < seg; i++) { const a = j * seg + i, b = j * seg + ((i + 1) % seg), d = a + seg, e = b + seg; idx.push(a, b, d, b, e, d); }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
-    g.computeVertexNormals();
-    return g;
+    flow.userData.cropped = true;
   }
 
   private undersides() {
     const mat = painterly(new THREE.MeshLambertMaterial({ vertexColors: true }), this.terrain.detailTex, 'underside', { scale: 0.07, mottle: 0.26, rim: 0.3, thin: 0 });
-    const parts = ISLES.map((i, k) => this.rockGeometry((a) => isleEdge(i, a), i.r * (i.r > 30 ? 0.95 : 1.5), 70 + k * 13, i.r > 30 ? 96 : 48, 11).translate(i.x, i.y, i.z));
+    const parts = ISLES.map((i, k) => rockGeometry((a) => isleEdge(i, a), i.r * (i.r > 30 ? 0.95 : 1.5), 70 + k * 13, i.r > 30 ? 96 : 48, 11).translate(i.x, i.y, i.z));
     this.mesh(mergeGeometries(parts)!, mat);
     // and many more, far out of reach
-    const r = noise(5), bump = (a: number) => 1 + 0.12 * Math.sin(a * 3) + 0.08 * Math.sin(a * 5 + 1), under = this.rockGeometry(bump, 1.7, 3, 18, 6).translate(0, 0.3, 0);
+    const r = noise(5), bump = (a: number) => 1 + 0.12 * Math.sin(a * 3) + 0.08 * Math.sin(a * 5 + 1), under = rockGeometry(bump, 1.7, 3, 18, 6).translate(0, 0.3, 0);
     const top: number[] = [], tint: number[] = [], idx: number[] = [], lo = new THREE.Color('#3f7a3a'), hi = new THREE.Color('#9ad05c');
     for (let j = 0; j <= 3; j++) for (let i = 0; i < 18; i++) { const a = (i / 18) * 6.2832, k = 1 - j / 3; top.push(Math.cos(a) * bump(a) * k, 0.22 * (1 - k * k) + (j ? r() * 0.08 : 0), Math.sin(a) * bump(a) * k); const c = lo.clone().lerp(hi, 0.3 + r() * 0.6); tint.push(c.r, c.g, c.b); }
     for (let j = 0; j < 3; j++) for (let i = 0; i < 18; i++) { const a = j * 18 + i, b = j * 18 + ((i + 1) % 18); idx.push(a, a + 18, b, b, a + 18, b + 18); }

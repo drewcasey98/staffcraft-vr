@@ -41,6 +41,8 @@ export interface MenuActions {
   close(): void;
   /** Home, to the tower. */
   tower(): void;
+  /** Which map goes on the table. */
+  table(id: string): void;
   /** What the menu sounds and feels like. */
   feel(what: 'grade' | 'over' | 'press' | 'page' | 'open' | 'close' | 'start' | 'no'): void;
 }
@@ -57,7 +59,7 @@ export interface MenuState {
   mission: number; open: number; stars: number[];
   trial: number; medals: number[]; trialNotes: string[];
   works: { coins: number; rows: { id: string; name: string; color: string; level: number; max: number; note: string; cost: number }[] };
-  map: string; sky: number; tamed: boolean;
+  map: string; sky: number; tamed: boolean; table: string;
   /** Which map a mode would be played on. */
   where: (mode: Mode, index?: number) => string;
   music: number; sound: number; snap: boolean; buzz: boolean;
@@ -67,7 +69,7 @@ const COLORS: Record<string, string> = { story: '#ffd98a', free: '#9fe39a', sieg
 const EXTRA: Record<string, { name: string; blurb: string }> = {
   elements: { name: 'The Elements', blurb: 'Bend fire, water, earth and air. The village is yours, and nothing fights back.' },
   haunt: { name: 'Golems in the House', blurb: 'They dig up through your floor and hide behind your furniture.' },
-  table: { name: 'Tabletop', blurb: 'The village, alive and tiny, on your real table. Defend it with your hands.' },
+  table: { name: 'Tabletop', blurb: 'A whole map, alive and tiny, on your real table. Lift towers into place, and use your hands.' },
 };
 const LONG: Partial<Record<string, string>> = {
   free: 'The village is yours, with every spell. Nothing fights back, and everything can be broken.',
@@ -107,7 +109,7 @@ export class Menu {
   usingHands = false;
   state: MenuState = {
     room: false, fighting: false, best: {}, difficulty: {}, powers: 'spells', foes: [], foe: 0, rivals: [], rival: 0, mission: 0, open: 0, stars: [], trial: 0, medals: [], trialNotes: [],
-    works: { coins: 0, rows: [] }, map: 'emberfall', sky: 0, tamed: false, where: () => 'emberfall', music: 2, sound: 2, snap: false, buzz: true,
+    works: { coins: 0, rows: [] }, map: 'emberfall', table: 'emberfall', sky: 0, tamed: false, where: () => 'emberfall', music: 2, sound: 2, snap: false, buzz: true,
   };
   readonly glass: Glass;
   private mode: MenuChoice = 'story';
@@ -187,6 +189,7 @@ export class Menu {
       case 'boss': this.state.foe = n; this.choice(); break;
       case 'rival': this.state.rival = n; this.choice(); break;
       case 'trial': this.state.trial = n; this.choice(); break;
+      case 'board': a.table(REALMS[n].id); break;
       case 'diff': a.difficulty(this.mode as Mode, n); break;
       case 'arms': a.powers(arg as 'spells' | 'elements'); break;
       case 'place': this.place = arg; this.lay(false); break;
@@ -372,7 +375,7 @@ export class Menu {
   }
   private scoreOf(c: MenuChoice) {
     const s = this.state;
-    return s.best[c === 'colossus' ? s.foes[s.foe]?.id : c === 'duel' ? s.rivals[s.rival]?.id : c === 'defend' ? 'town' : c] ?? 0;
+    return s.best[c === 'colossus' ? s.foes[s.foe]?.id : c === 'duel' ? s.rivals[s.rival]?.id : c === 'defend' ? 'town' : c === 'table' && s.table !== 'emberfall' ? `table-${s.table}` : c] ?? 0;
   }
 
   private play() {
@@ -437,7 +440,8 @@ export class Menu {
       this.plain('dragon', s.tamed ? 'Call the dragon' : 'The dragon: beat it first', RL, y - 0.085, IN, 0.085, '#c8b8ff', !s.tamed);
       this.plain('rebuild', 'Put the village back together', RL, y - 0.182, IN, 0.085);
     }
-    if (c === 'table' || c === 'haunt') { this.plain('rebuild', 'Put my room back together', RL, y - 0.085, IN, 0.085); y -= 0.105; }
+    if (c === 'table') { this.head('foe', RL, y, 'What stands on your table'); y -= 0.042; grid('board', REALMS.map((r) => ({ name: r.name.replace(/^The /, ''), art: `map-${r.id}`, color: r.color, on: r.id === s.table, mark: s.best[r.id === 'emberfall' ? 'table' : `table-${r.id}`] ? AMBER : undefined })), 4, 0.15); }
+    else if (c === 'haunt') { this.plain('rebuild', 'Put my room back together', RL, y - 0.085, IN, 0.085); y -= 0.105; }
     // the lower part always stands in the same place, so that a hand learns it
     let low = BOT + 0.165;
     if (HARD.includes(c)) {

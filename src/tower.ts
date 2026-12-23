@@ -6,6 +6,7 @@ import type { RealmId } from './realm';
 import { realm } from './realms';
 import { TILE, sculptMaterial, pieceMaterial } from './atlas';
 import { ROOFS, airy } from './light';
+import { Cast, type Look } from './cast';
 import { shapeBox, shapeGeometry } from './shapes';
 import { TITLE, TEXT } from './glass';
 import { FLAME } from './effects';
@@ -28,7 +29,6 @@ const MAP_R = 0.92, LAND = 98, SMALL = MAP_R / LAND, TABLE_TOP = 0.9;
 export const WORLDS: RealmId[] = ['emberfall', 'cinder', 'frost', 'isles'];
 
 type V3 = [number, number, number];
-interface Look { tile: number; tint?: string; grain?: number; glow?: number; ember?: string; heat?: number }
 
 /** A ball of glass: clear in the middle, bright round the edge. */
 const glassy = (color: string) => new THREE.ShaderMaterial({
@@ -36,51 +36,6 @@ const glassy = (color: string) => new THREE.ShaderMaterial({
   vertexShader: 'varying vec3 n; varying vec3 v; void main() { vec4 p = modelViewMatrix * vec4(position, 1.0); v = -p.xyz; n = normalMatrix * normal; gl_Position = projectionMatrix * p; }',
   fragmentShader: 'uniform vec3 c; uniform float k; varying vec3 n; varying vec3 v; void main() { vec3 a = normalize(n), b = normalize(v); float e = 1.0 - max(dot(a, b), 0.0), s = pow(max(dot(a, normalize(b + vec3(-0.5, 0.9, 0.2))), 0.0), 90.0); gl_FragColor = vec4(c * (0.05 + e * e * e * 0.75) * k + s * 0.8, 1.0); }',
 });
-
-/** Many sculpted things made into one, so that all of them are drawn at once. */
-class Cast {
-  private parts: { g: THREE.BufferGeometry; m: THREE.Matrix4; look: Look }[] = [];
-  add(g: THREE.BufferGeometry, m: THREE.Matrix4, look: Look) { this.parts.push({ g, m, look }); }
-  /** A sculpted shape, put where its joint is. */
-  shape(name: string, at: V3, look: Look, turn = 0, by: number | V3 = 1, tilt: V3 = [0, 0, 0]) {
-    const b = shapeBox(name), k = typeof by === 'number' ? [by, by, by] : by;
-    const m = new THREE.Matrix4().compose(new THREE.Vector3(...at), new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt[0], turn + tilt[1], tilt[2], 'YXZ')), new THREE.Vector3(k[0], k[1], k[2]))
-      .multiply(new THREE.Matrix4().makeTranslation(b.at)).multiply(new THREE.Matrix4().makeScale(b.size.x, b.size.y, b.size.z));
-    this.add(shapeGeometry(name), m, look);
-  }
-  build(mat: THREE.Material) {
-    let n = 0, k = 0;
-    for (const p of this.parts) { n += p.g.attributes.position.count; k += p.g.index!.count; }
-    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), wear = new Float32Array(n * 3), tile = new Float32Array(n * 3), uv = new Float32Array(n * 3), col = new Float32Array(n * 3), index = new Uint32Array(k);
-    const v = new THREE.Vector3(), nm = new THREE.Matrix3(), c = new THREE.Color();
-    let o = 0, q = 0;
-    for (const { g, m, look } of this.parts) {
-      const P = g.attributes.position, N = g.attributes.normal, W = g.attributes.aWear, I = g.index!, ember = look.ember ? c.set(look.ember).getHex(THREE.LinearSRGBColorSpace) : 0;
-      nm.getNormalMatrix(m); c.set(look.tint ?? '#ffffff');
-      const skin = look.tile + 64 * Math.round((look.grain ?? 1) * 8), at = Math.random();
-      for (let i = 0; i < P.count; i++) {
-        const j = (o + i) * 3;
-        v.fromBufferAttribute(P, i).applyMatrix4(m).toArray(pos, j);
-        v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize().toArray(nor, j);
-        if (W) { wear[j] = W.getX(i); wear[j + 1] = W.getY(i); wear[j + 2] = W.getZ(i); } else wear[j] = 1;
-        tile[j] = skin; tile[j + 1] = at; tile[j + 2] = look.glow ?? 0;
-        uv[j] = at * 0.7; uv[j + 1] = ember; uv[j + 2] = look.heat ?? 1;
-        col[j] = c.r; col[j + 1] = c.g; col[j + 2] = c.b;
-      }
-      const flip = m.determinant() < 0;
-      for (let i = 0; i < I.count; i += 3) { index[q++] = o + I.getX(i); index[q++] = o + I.getX(i + (flip ? 2 : 1)); index[q++] = o + I.getX(i + (flip ? 1 : 2)); }
-      o += P.count;
-    }
-    const g = new THREE.BufferGeometry();
-    for (const [name, a] of Object.entries({ position: pos, normal: nor, aWear: wear, aTile: tile, aUvOff: uv, color: col })) g.setAttribute(name, new THREE.BufferAttribute(a, 3));
-    g.setIndex(new THREE.BufferAttribute(index, 1));
-    this.parts = [];
-    const mesh = new THREE.InstancedMesh(g, mat, 1);
-    mesh.setMatrixAt(0, new THREE.Matrix4());
-    mesh.castShadow = mesh.receiveShadow = true;
-    return mesh;
-  }
-}
 
 /** A piece of a ring with a flat top: from r0 to r1, from angle a to b (0 is straight ahead), between two heights. */
 function sector(r0: number, r1: number, a: number, b: number, y0: number, y1: number, n: number) {

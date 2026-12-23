@@ -104,6 +104,8 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   frozen = 0;
   /** Seconds left reeling: it can't act, and everything hurts it twice as much. */
   stun = 0;
+  /** Seconds left of moving slowly (a frost lantern shines on it). */
+  slowed = 0;
   /** Seconds until a blow it has begun lands on the player (Infinity when there is none): the moment to counter it. */
   strikeIn = Infinity;
   /** How far away that blow can be countered from. */
@@ -615,7 +617,8 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
       for (const o of [0, 2.1, 4.2]) this.stage.fx.glow.emit(this.off.set(this.root.x + Math.cos(a + o) * r, this.root.y + this.lift + this.height * 1.04, this.root.z + Math.sin(a + o) * r).clone(), new THREE.Vector3(0, 0.3, 0), GOLD, 0.25, { size: 0.07 * Math.sqrt(this.scale) });
     } else {
       this.lean *= Math.max(0, 1 - dt * 5);
-      this.think(dt);
+      this.slowed -= dt;
+      this.think(this.slowed > 0 ? dt * 0.45 : dt);
     }
     if (!this.alive) return;
     // knockback slides off quickly

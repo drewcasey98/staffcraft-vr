@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { airy } from './light';
 import type { Stage } from './stage';
 import type { Building } from './build';
+import { land } from './realm';
 import { detour, within } from './route';
 
 /**
@@ -54,6 +55,9 @@ export class Villagers {
   /** The buildings the fight is about, out of all that could be. */
   wards: Ward[] = [];
   private every: Ward[] = [];
+  /** The middle of the part of town the fight is about, and the open place where people meet. */
+  private readonly heart = new THREE.Vector3();
+  private readonly middle = new THREE.Vector3();
   active = false;
   /** The share of the town that still stands, 0 to 1. */
   town = 1;
@@ -72,12 +76,15 @@ export class Villagers {
 
   /** Learns which buildings there are. */
   settle(buildings: Building[]) {
+    const [hx, hz] = land.now.table.heart;
+    this.middle.set(hx, 0, hz);
+    this.heart.copy(land.now.id === 'emberfall' ? HEART : this.middle);
     this.every = [];
     for (const b of buildings) {
-      if (Math.hypot(b.x - HEART.x, b.z - HEART.z) > REACH || b.height < 4 || b.name === 'gate') continue;
+      if (Math.hypot(b.x - this.heart.x, b.z - this.heart.z) > REACH || b.height < (land.now.id === 'emberfall' ? 4 : 2.6) || b.name === 'gate') continue;
       const box = this.stage.physics.footprint(b.structure);
       if (!box) continue;
-      const cx = (box.min.x + box.max.x) / 2, cz = (box.min.y + box.max.y) / 2, toward = Math.atan2(HEART.z - cz, HEART.x - cx);
+      const cx = (box.min.x + box.max.x) / 2, cz = (box.min.y + box.max.y) / 2, toward = Math.atan2(this.heart.z - cz, this.heart.x - cx);
       // people go in on the side that faces the square
       const door = new THREE.Vector3(cx + Math.cos(toward) * ((box.max.x - box.min.x) / 2 + 0.7), 0, cz + Math.sin(toward) * ((box.max.y - box.min.y) / 2 + 0.7));
       this.every.push({ b, label: `the ${b.name}`, min: box.min, max: box.max, whole: 1, fallen: false, door });
@@ -163,12 +170,12 @@ export class Villagers {
 
   private freeSpot(out: THREE.Vector3, r: number) {
     for (let i = 0; i < 30; i++) {
-      const a = Math.random() * 6.283, d = 3 + Math.random() * r, x = Math.cos(a) * d, z = Math.sin(a) * d;
+      const a = Math.random() * 6.283, d = 3 + Math.random() * r, x = this.middle.x + Math.cos(a) * d, z = this.middle.z + Math.sin(a) * d;
       if (this.blocked(x, z, 0.8) || this.stage.terrain.waterDepth(x, z) > 0) continue;
       out.set(x, this.stage.ground(x, z), z);
       return;
     }
-    out.set(0, this.stage.ground(0, 6), 6);
+    out.set(this.middle.x, this.stage.ground(this.middle.x, this.middle.z + 6), this.middle.z + 6);
   }
 
   private blocked(x: number, z: number, pad: number, but: Ward | null = null) {
@@ -197,7 +204,7 @@ export class Villagers {
     let diff = want - p.yaw; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
     p.yaw += THREE.MathUtils.clamp(diff, -9 * dt, 9 * dt);
     const s = speed * dt * (Math.abs(diff) > 1.4 ? 0.3 : 1), nx = p.pos.x + Math.sin(p.yaw) * s, nz = p.pos.z + Math.cos(p.yaw) * s;
-    if (this.stage.terrain.waterDepth(nx, nz) < 0.35) { p.pos.x = nx; p.pos.z = nz; } else { p.yaw += 2.4 * dt * 9; p.goal.set(0, 0, 0); }
+    if (this.stage.terrain.waterDepth(nx, nz) < 0.35 && !this.stage.terrain.isVoid(nx, nz)) { p.pos.x = nx; p.pos.z = nz; } else { p.yaw += 2.4 * dt * 9; p.goal.copy(this.middle); }
     p.pos.y = this.stage.ground(p.pos.x, p.pos.z);
     p.phase += s * 3.4 / p.size;
     return false;

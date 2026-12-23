@@ -218,6 +218,8 @@ export class Sfx {
   /** A counter at the last instant: a struck bell. */
   perfect() { for (const [f, g, d] of [[1318.5, 0.2, 1.6], [1975.5, 0.13, 1.3], [2637, 0.09, 1.0], [659.3, 0.16, 1.9]]) this.tone(d, f, f * 0.998, g, 'sine'); this.noiseHit(0.12, 9000, 4000, 0.25, 'highpass'); this.tone(0.9, 90, 38, 0.6, 'sine'); }
   /** Armour giving way. */
+  /** A small brass bell on a table. */
+  bell() { for (const [f, g, d] of [[1046.5, 0.2, 2.2], [2093, 0.12, 1.5], [2510, 0.08, 1.2], [3720, 0.05, 0.8], [523.3, 0.07, 2.4]]) this.tone(d, f, f * 0.998, g, 'sine'); this.noiseHit(0.04, 5200, 3000, 0.16, 'bandpass'); }
   clang() { for (const [f, g] of [[312, 0.2], [747, 0.16], [1240, 0.12], [1893, 0.08]]) this.tone(0.9, f, f * 0.97, g, 'triangle'); this.noiseHit(0.4, 3800, 300, 0.7, 'bandpass'); this.tone(0.4, 120, 40, 0.6, 'sine'); }
   /** One breath of a roaring beam; call it every tenth of a second or so while it lasts. */
   sear() { this.noiseHit(0.28, 1800, 700, 0.3, 'bandpass'); this.tone(0.26, 74, 66, 0.3, 'sawtooth'); }
@@ -322,7 +324,7 @@ function mix(c: OfflineAudioContext, p: Part, noise: AudioBuffer) {
 }
 
 /** The methods of the kit that are recipes: calling one plays its recording. */
-const SOUNDS = ['cast', 'boom', 'rumble', 'blade', 'ice', 'timeStop', 'timeResume', 'perfect', 'clang', 'sear', 'growl', 'cry', 'tick', 'charge', 'zap', 'hurt', 'enemyDie', 'roar', 'warn', 'fanfare', 'whoosh', 'grab', 'click', 'menuOver', 'menuPress', 'menuPage', 'menuOpen', 'menuClose', 'menuNo', 'menuStart', 'restore', 'slash', 'thunder', 'wellStart', 'meteorFall', 'crack', 'jump', 'bump'] as const;
+const SOUNDS = ['cast', 'boom', 'rumble', 'blade', 'ice', 'timeStop', 'timeResume', 'perfect', 'clang', 'sear', 'growl', 'cry', 'tick', 'charge', 'zap', 'hurt', 'enemyDie', 'roar', 'warn', 'fanfare', 'whoosh', 'grab', 'click', 'bell', 'menuOver', 'menuPress', 'menuPage', 'menuOpen', 'menuClose', 'menuNo', 'menuStart', 'restore', 'slash', 'thunder', 'wellStart', 'meteorFall', 'crack', 'jump', 'bump'] as const;
 type Sound = (typeof SOUNDS)[number];
 const RECIPES = {} as Record<Sound, unknown>;
 for (const n of SOUNDS) {

@@ -91,6 +91,8 @@ export interface Realm {
   /** The old town's fountain and well are here. */
   fountain: boolean;
   /** Where each boss and rival is met here: them, then you. Those that are missing are met at home. */
+  /** The piece of it that fits on a table: where, how far across (half), and where its people gather. */
+  table: { x: number; z: number; r: number; heart: [number, number] };
   fights: Record<string, { at: [number, number]; you: [number, number, number] }>;
 }
 

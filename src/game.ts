@@ -1,4 +1,4 @@
-import { land, type Realm } from './realm';
+import { land, type Realm, type RealmId } from './realm';
 import * as THREE from 'three';
 import { clockOf, gradeOf, type Report } from './tally';
 import type { Stage } from './stage';
@@ -9,6 +9,7 @@ import { AREAS, MISSIONS, Story } from './story';
 import type { Sky } from './weather';
 import type { Building } from './build';
 import { Works } from './works';
+import type { Outposts } from './outposts';
 import { MEDALS, TRIALS, Trials } from './trials';
 import { TABLE } from './tabletop';
 import type { BossKind, SquadKind, Enemy, Horde } from './enemies';
@@ -151,19 +152,20 @@ export class Game {
   private boss: Enemy | null = null;
   /** Waves that come for the town. */
   private get raid() { return this.mode === 'defend' || this.mode === 'table'; }
-  private get nights() { return this.mode === 'table' ? 6 : NIGHTS; }
+  private get nights() { return this.mode === 'table' ? 7 : NIGHTS; }
   private get waves() { return this.mode === 'siege' || this.raid || this.mode === 'haunt'; }
   /** The way the next wave comes from. */
   private heading = 0;
   /** The upgrade for the coming wave has been picked. */
   private chosen = false;
 
-  constructor(private stage: Stage, private horde: Horde, private hooks: GameHooks, private folk: Villagers, buildings: Building[]) {
+  constructor(private stage: Stage, private horde: Horde, private hooks: GameHooks, private folk: Villagers, buildings: Building[], readonly posts: Outposts) {
+    posts.onRing = () => this.hurry();
     this.works = new Works(stage, horde, folk);
     this.trials = new Trials(stage, horde);
     this.story = new Story(stage, horde, buildings, (...a) => hooks.banner(...a));
     try { const s = JSON.parse(localStorage.getItem('staffcraft.story') ?? 'null'); if (s && Number.isInteger(s.open) && s.open >= 0 && s.open < MISSIONS.length && Array.isArray(s.stars)) { this.saga = s; this.story.index = s.open; } } catch { /* from the beginning */ }
-    stage.onStrike = (at, r) => { folk.strike(at, r); this.works.strike(at, r); };
+    stage.onStrike = (at, r) => { folk.strike(at, r); this.works.strike(at, r); posts.strike(at, r); };
     folk.onLost = (name, left) => { if (this.state === 'fight') this.hooks.banner(`${name} is lost`, left ? `${left} still need you` : '', '#ff8a7a', 1.6); };
     folk.onFallen = (label) => { if (this.state === 'fight') this.hooks.banner(`${label[0].toUpperCase()}${label.slice(1)} has fallen`, '', '#ffb060', 1.6); };
     horde.quarry = (e) => {
@@ -172,7 +174,8 @@ export class Game {
       const f = stage.feet, d = Math.hypot(f.x - e.root.x, f.z - e.root.z);
       // stand in front of one, or hurt it, and it turns on you
       if (f.y - e.root.y < 4 && d < 9 || e.angry > 0 && d < 26) return null;
-      return this.works.bar(e, folk.prey(e.root, e.kind === 'golem'));
+      const prey = folk.prey(e.root, e.kind === 'golem');
+      return this.mode === 'table' ? posts.bar(e, prey) : this.works.bar(e, prey);
     };
     try { this.best = JSON.parse(localStorage.getItem('staffcraft.best') ?? '{}'); } catch { this.best = {}; }
     try { this.feats = JSON.parse(localStorage.getItem('staffcraft.feats') ?? 'null') ?? this.recall(); } catch { this.feats = {}; }
@@ -212,7 +215,10 @@ export class Game {
   get fighting() { return this.playing && (this.state === 'fight' || this.state === 'pause'); }
   private get master() { return this.mode === 'duel' && this.rivalPick > 0; }
   /** Best scores are kept for every boss separately. */
-  scoreKey(mode: Mode = this.mode) { return mode === 'colossus' ? this.foe.id : mode === 'duel' ? this.rival.id : mode === 'defend' ? 'town' : mode; }
+  scoreKey(mode: Mode = this.mode) { return mode === 'colossus' ? this.foe.id : mode === 'duel' ? this.rival.id : mode === 'defend' ? 'town' : mode === 'table' && this.tableMap !== 'emberfall' ? `table-${this.tableMap}` : mode; }
+
+  /** Which map goes on the table. */
+  tableMap: RealmId = 'emberfall';
 
   /** Chooses which boss, rival, mission or trial comes next. Missions can be played as far as the story has been reached. */
   choose(row: Mode | 'elements', index: number) {
@@ -294,7 +300,7 @@ export class Game {
   get status(): string { return this.horde.focus > 0 ? `${this.line}   ·   Focus: damage x1.5` : this.line; }
   private get line(): string {
     if (this.mode === 'siege' || this.mode === 'haunt') return `Wave ${this.wave}   ·   ${this.score} points`;
-    if (this.raid) return `Wave ${this.wave} of ${this.nights}   ·   ${this.score} points   ·   People ${this.folk.left}/${this.folk.count}`;
+    if (this.raid) return `Wave ${this.wave} of ${this.nights}   ·   ${this.score} points   ·   People ${this.folk.left}/${this.folk.count}${this.mode === 'table' ? `   ·   ${this.posts.gold} gold` : ''}`;
     if (this.master) return this.rival.name;
     if (this.mode === 'story') return this.story.status;
     if (this.mode === 'trial') return this.trials.status;
@@ -342,6 +348,7 @@ export class Game {
     const fx = this.stage.fx;
     this.folk.stop();
     this.trials.stop();
+    this.posts.clear();
     this.works.stand(land.now.id === 'emberfall' && (mode === 'free' || mode === 'defend' || mode === 'siege'));
     this.works.brace(mode === 'defend');
     if (mode !== 'story') { this.hooks.sky(null); this.stage.physics.guarded = -1; }
@@ -350,7 +357,7 @@ export class Game {
     if (mode === 'story') this.openMission();
     if (mode === 'trial') { const t = this.trials.trial; this.hooks.place(...t.you); this.trials.prepare(); this.timer = t.dragon ? 6.4 : 5.4; if (t.dragon) this.hooks.dragon(); this.hooks.banner(t.name, t.blurb, '#8fe0ff', 2.2); }
     if (mode === 'siege') { this.hooks.place(...land.now.stand); this.hooks.banner('Golem Siege', 'They are coming out of the ground', '#ffb040', 2.6); }
-    if (mode === 'table') { this.hooks.table(); this.folk.start(TABLE, TABLE.r - 4); for (const w of this.folk.wards) this.stage.physics.sturdy.set(w.b.structure, { hold: 0.62, spare: true }); this.hooks.banner('Tabletop', 'They are small. You are not', '#ffd98a', 3); }
+    if (mode === 'table') { this.hooks.table(); this.posts.open(170); this.timer = 24; this.folk.start(TABLE, TABLE.r - 4); for (const w of this.folk.wards) this.stage.physics.sturdy.set(w.b.structure, { hold: 0.62, spare: true }); this.hooks.banner(land.now.id === 'emberfall' ? 'Tabletop' : land.now.name, 'Lift a tower from the row and set it down', '#ffd98a', 4); }
     if (mode === 'haunt') this.hooks.banner('Golems in the House', 'They are under the floor. Stay where you have room to move', '#7affd0', 3);
     if (mode === 'defend') { this.folk.start(); this.hooks.place(0, 9, 0); this.hooks.banner('Save the Village', 'They have come for the town, not for you', '#7ae0c0', 3); }
     if (mode === 'duel') { const r = this.rival; this.hooks.place(...r.you); this.stage.clearSight(r.you, r.at); if (this.master) dressArena(this.stage, r.id, new THREE.Vector3(r.at[0], 0, r.at[1])); this.hooks.banner('', r.intro, r.color, 2.6); }
@@ -397,7 +404,7 @@ export class Game {
     const earned: Report['earned'] = [];
     if (this.paid) earned.push({ text: `${n(this.paid)} points for the town`, color: '#ffcf7a' });
     this.report = {
-      won, title, sub, mode: this.mode, name: who?.name ?? mode?.name ?? (this.mode === 'haunt' ? 'Golems in the House' : this.mode === 'table' ? 'Tabletop' : ''), color: who?.color ?? '', grade: points === null ? null : gradeOf(points), medal: null, stars: null,
+      won, title, sub, mode: this.mode, name: who?.name ?? mode?.name ?? (this.mode === 'haunt' ? 'Golems in the House' : this.mode === 'table' ? (land.now.id === 'emberfall' ? 'Tabletop' : `Tabletop: ${land.now.name}`) : ''), color: who?.color ?? '', grade: points === null ? null : gradeOf(points), medal: null, stars: null,
       score: this.mode === 'trial' ? 0 : this.score, best: this.best[key] ?? 0, record: this.score > this.former && this.mode !== 'story' && this.mode !== 'trial', close: '', level: this.level.name, levelColor: this.level.color,
       stats, moments: won ? t.moments : t.moments.filter((m) => !m.text.startsWith('Down to')), earned, again: won ? 'Again' : 'Try again', ...more,
     };
@@ -415,7 +422,7 @@ export class Game {
   /** Before wins were written down: who must have been beaten, going by scores (a lost fight never comes to this much) and by how far the story got. */
   private recall() {
     const f: Record<string, number> = {};
-    for (const [key, score] of Object.entries(this.best)) if (score >= 2000 && !['siege', 'town', 'haunt', 'table'].includes(key)) f[key === 'duel' ? 'rival' : key] = 1;
+    for (const [key, score] of Object.entries(this.best)) if (score >= 2000 && !['siege', 'town', 'haunt'].includes(key) && !key.startsWith('table')) f[key === 'duel' ? 'rival' : key] = 1;
     MISSIONS.forEach((m, i) => { if (this.saga.stars[i] && (m.goal.do === 'boss' || m.goal.do === 'duel')) f[m.goal.who] ??= 1; });
     return f;
   }
@@ -435,13 +442,15 @@ export class Game {
 
   /** Back to free play, keeping whatever is left of the village. */
   private finish() {
+    const table = this.mode === 'table';
     this.horde.clear();
     this.trials.stop();
     this.mode = 'free';
     this.horde.toughness = this.horde.pace = 1;
     this.horde.nightmare = false;
     this.folk.stop();
-    this.works.stand(true);
+    this.posts.close();
+    this.works.stand(land.now.id === 'emberfall' && !table);
     this.works.brace(false);
     this.stage.boons.clear();
     this.state = 'idle';
@@ -505,6 +514,7 @@ export class Game {
   private killed(e: Enemy) {
     if (!this.playing || this.state === 'over') return;
     if (this.mode === 'trial') { this.trials.hit(e); return; }
+    if (this.mode === 'table') this.posts.reward(e.kind, e.root);
     // defending the town, only the town counts
     if (!this.raid) this.score += Math.round(e.points * this.level.score);
     const boons = this.stage.boons, burst = boons.n('burst');
@@ -549,9 +559,10 @@ export class Game {
     if (this.mode === 'table') {
       for (let i = 0; i < 40; i++) {
         const a = this.heading + (Math.random() - 0.5) * 1.5, r = TABLE.r - 2.5 - Math.random() * 4, x = TABLE.x + Math.cos(a) * r, z = TABLE.z + Math.sin(a) * r;
-        if (this.stage.terrain.waterDepth(x, z) <= 0 && !this.stage.physics.around(x, z, 2).length) return [x, z];
+        if (this.stage.terrain.open(x, z) && !this.stage.physics.around(x, z, 2).length) return [x, z];
+        if (i % 10 === 9) this.heading += 0.9; // nothing but water or rock on this side
       }
-      return [TABLE.x + Math.cos(this.heading) * 28, TABLE.z + Math.sin(this.heading) * 28];
+      return [TABLE.x + Math.cos(this.heading) * TABLE.r * 0.7, TABLE.z + Math.sin(this.heading) * TABLE.r * 0.7];
     }
     for (let i = 0; i < 40; i++) {
       const a = this.heading + (Math.random() - 0.5) * 1.1, r = 44 + Math.random() * 14, x = HEART.x + Math.cos(a) * r, z = HEART.z + Math.sin(a) * r;
@@ -605,17 +616,24 @@ export class Game {
     this.clock = 0;
   }
 
+  /** The bell was rung: no more waiting, and something for whoever is so sure of themselves. */
+  hurry() {
+    if (this.mode !== 'table' || this.state !== 'pause' || this.timer < 1) return;
+    if (this.wave) this.posts.gold += Math.floor(this.timer);
+    this.timer = 0.6;
+  }
+
   /** On the table they come from every side at once, and in crowds: your hands are big. */
   private nextTable() {
-    const w = this.wave, last = w === this.nights, n = 5 + w * 2;
+    const w = this.wave, last = w === this.nights, n = 5 + w * 3;
     this.heading = Math.random() * 6.283;
     for (let i = 0; i < n; i++) {
       // a new side every few of them
       const kind = w > 2 && i % 5 === 3 ? 'guard' : w > 3 && i % 6 === 5 ? 'burrower' : 'golem';
-      this.toSpawn.push({ kind, at: 0.5 + i * (1.5 - w * 0.1) });
+      this.toSpawn.push({ kind, at: 0.5 + i * (1.5 - w * 0.12) });
     }
     for (let i = 0; i < Math.floor(w / 2) + (last ? 2 : 0); i++) this.toSpawn.push({ kind: 'brute', at: 4 + i * 5 });
-    this.hooks.banner(`Wave ${w} of ${this.nights}`, w === 1 ? 'Pinch one and throw it off the table' : w === 2 ? 'Slam your palm down, or sweep them aside' : last ? 'The last and the most of them' : '', '#ffd98a', 3);
+    this.hooks.banner(`Wave ${w} of ${this.nights}`, w === 1 ? 'Pinch one of them and throw it off the edge' : w === 2 ? 'Slam your palm down, or sweep them aside' : w === 3 ? 'Set a tower on another of its kind: it grows stronger' : last ? 'The last and the most of them' : '', '#ffd98a', 3);
     this.stage.fx.sfx.warn();
     this.clock = 0;
   }
@@ -647,6 +665,7 @@ export class Game {
     if (this.state === 'pause') {
       if (this.mode === 'table' && !this.wave && !this.hooks.ready()) return;
       this.timer -= dt;
+      if (this.mode === 'table') this.posts.wait = this.timer;
       if (this.mode === 'trial') this.trials.countdown(this.timer, (n) => this.hooks.banner(n, '', '#ffe07a', 0.9));
       if (this.timer > 0) return;
       if (this.mode === 'trial') { this.state = 'fight'; this.trials.begin(); this.hooks.banner('Go', '', '#9fe39a', 0.8); return; }
@@ -663,6 +682,7 @@ export class Game {
       if (this.waves && this.wave > 0 && !this.chosen) { this.state = 'choose'; this.stage.boons.offer(this.mode, this.nightmare, this.raid && this.folk.town < 0.97, `Health ${Math.ceil(this.hp)} of ${this.maxHp}${this.raid ? `   ·   Town ${this.townHp} of ${TOWN_HP}` : ''}`); return; }
       this.chosen = false;
       this.state = 'fight';
+      this.posts.wait = -1;
       if (this.wave + this.round > 0 && !this.raid) this.mend();
       if (this.waves) this.nextWave();
       else if (this.mode === 'duel') this.nextRound();
@@ -734,7 +754,8 @@ export class Game {
         this.record();
         this.state = 'pause';
         this.timer = 2.6;
-        this.hooks.banner(`Town health ${earned}: +${earned} points`, `Wave ${this.wave} beaten. ${kept}`, '#ffd98a', 2.6);
+        if (this.mode === 'table') { const pay = 35 + Math.round(earned / 20); this.timer = 18; this.posts.gold += pay; this.posts.mend(); this.hooks.banner(`Wave ${this.wave} beaten: ${pay} gold`, `${kept}. Ring the bell when you are ready`, '#ffd98a', 3.4); }
+        else this.hooks.banner(`Town health ${earned}: +${earned} points`, `Wave ${this.wave} beaten. ${kept}`, '#ffd98a', 2.6);
         this.stage.fx.sfx.fanfare(true);
       }
     } else if (this.mode === 'siege' || this.mode === 'haunt') {

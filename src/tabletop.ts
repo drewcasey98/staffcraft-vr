@@ -4,20 +4,25 @@ import type { Enemy, Horde } from './enemies';
 import { KEEP, WATER_Y } from './terrain';
 import { Room } from './room';
 import { choose, fit, over, spot, tops, type Top } from './surfaces';
+import { land } from './realm';
+import { ISLES, isleEdge } from './realms';
+import { rockGeometry } from './scenery';
+import type { Bench, Outposts } from './outposts';
 
 /**
- * Tabletop: the middle of the village, alive and as small as a model railway,
- * on the table in front of you. Nothing in the village changes size. You do:
- * your play space is scaled up about sixty times and set down so that the real
- * table top lies under the cut-out piece of land.
+ * Tabletop: the middle of a map, alive and as small as a model railway, on the
+ * table in front of you. Nothing in the land changes size. You do: your play
+ * space is scaled up about sixty times and set down so that the real table top
+ * lies under the cut-out piece of it. (The isle is not cut out. It floats.)
  *
  * Your hands reach right into it. Pinch a golem to pick it up and throw it,
  * sweep a hand through a crowd, or bring a palm down on the table. Pinch with
- * the left hand to move the whole village; with both, to turn and size it.
+ * the left hand to move the whole village; with both, to turn and size it. The
+ * towers along the edge (see outposts.ts) are for either hand.
  */
-export const TABLE = { x: 2, z: -4, r: 33 };
+export const TABLE = { x: 2, z: -4, r: 33 }; // the piece on show: it depends on the map
 const DEEP = 3.6; // metres of earth under the lowest ground
-
+const UNDER = 13, HOVER = 3.2; // how far down an isle goes, and how high it floats
 
 export class Tabletop {
   on = false;
@@ -52,11 +57,17 @@ export class Tabletop {
   private last = new THREE.Vector3();
   private slab: THREE.Mesh | null = null;
   private shade: THREE.Mesh | null = null;
+  private skirt: THREE.Mesh | null = null;
+  /** It stood here a moment ago, with another map on it: the next one goes in the same place. */
+  private again = false;
+  private leftWas = false;
   private hover: THREE.Mesh;
   private v = new THREE.Vector3();
   onNote: (title: string, sub: string) => void = () => {};
+  /** Everything round about the land goes out of sight, or comes back. */
+  onAlone: (on: boolean) => void = () => {};
 
-  constructor(private stage: Stage, private player: THREE.Group, private horde: Horde) {
+  constructor(private stage: Stage, private player: THREE.Group, private horde: Horde, private posts: Outposts) {
     this.hover = new THREE.Mesh(new THREE.TorusGeometry(1, 0.06, 6, 36).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffe07a', transparent: true, opacity: 0.9, fog: false, toneMapped: false }));
     this.hover.visible = false;
     stage.scene.add(this.hover);
@@ -66,23 +77,36 @@ export class Tabletop {
   }
 
   get scale() { return TABLE.r / this.real; }
-  inside(x: number, z: number, pad = 0) { return Math.hypot(x - TABLE.x, z - TABLE.z) < TABLE.r - pad; }
+  /** How much bigger a hand is than it was made for (1 on a table of the usual size). */
+  private get reach() { return this.scale / 66; }
+  inside(x: number, z: number, pad = 0) {
+    const dx = x - TABLE.x, dz = z - TABLE.z, d = Math.hypot(dx, dz);
+    return d < TABLE.r - pad && (!land.now.isles || d < isleEdge(ISLES[0], Math.atan2(dz, dx)) - pad);
+  }
+  private get bench(): Bench { const [x, z] = land.now.table.heart; return { player: this.player, at: this.at, real: this.real, scale: this.scale, low: this.low, inside: (a, b, pad) => this.inside(a, b, pad), middle: { x, z } }; }
 
   /** Sets it up in front of someone whose head is at `head` (in the play space). */
   begin(head: THREE.Vector3, yaw: number) {
     const s = this.stage;
     this.on = true;
-    this.waited = 0;
-    this.found = this.moved = false;
-    this.surfaces = [];
-    this.mine = this.way = null;
-    this.scanT = 0; this.tell = 4;
-    this.still = [0, 0];
-    this.real = 0.5;
-    this.at.set(head.x - Math.sin(yaw) * 0.85, THREE.MathUtils.clamp(head.y - 0.6, 0.45, 0.9), head.z - Math.cos(yaw) * 0.85);
-    this.turn = -yaw;
+    const t = land.now.table;
+    TABLE.x = t.x; TABLE.z = t.z; TABLE.r = t.r;
+    this.centre.set(t.x, 0, t.z);
+    if (!this.again) {
+      this.waited = 0;
+      this.found = this.moved = false;
+      this.surfaces = [];
+      this.mine = this.way = null;
+      this.scanT = 0; this.tell = 4;
+      this.still = [0, 0];
+      this.real = 0.5;
+      this.at.set(head.x - Math.sin(yaw) * 0.85, THREE.MathUtils.clamp(head.y - 0.6, 0.45, 0.9), head.z - Math.cos(yaw) * 0.85);
+      this.turn = -yaw;
+    }
+    this.again = false;
     KEEP.value.set(TABLE.x, TABLE.z, TABLE.r, 1);
     s.world.bare = true;
+    this.onAlone(true);
     s.world.keep = (x, z) => this.inside(x, z, 1.5);
     s.terrain.crop(true);
     this.build();
@@ -90,17 +114,21 @@ export class Tabletop {
     this.apply();
   }
 
-  end() {
+  /** `again`: only to put another map in its place. */
+  end(again = false) {
     if (!this.on) return;
     this.on = false;
+    this.again = again;
+    this.posts.clear();
     this.held = null;
     this.hover.visible = this.halo.visible = false;
     KEEP.value.w = 0;
     this.stage.world.bare = false;
+    this.onAlone(false);
     this.stage.world.keep = null;
     this.stage.terrain.crop(false);
-    for (const m of [this.slab, this.shade]) if (m) { this.stage.scene.remove(m); m.geometry.dispose(); }
-    this.slab = this.shade = null;
+    for (const m of [this.slab, this.shade, this.skirt]) if (m) { this.stage.scene.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
+    this.slab = this.shade = this.skirt = null;
     this.player.scale.setScalar(1);
     this.player.updateMatrixWorld(true);
   }
@@ -124,10 +152,11 @@ export class Tabletop {
 
   /** The block of earth it is cut out of, and its shadow on the table. */
   private build() {
+    if (land.now.isles) { this.isle(); return; }
     const { terrain, scene } = this.stage, N = 160, pos: number[] = [], col: number[] = [], idx: number[] = [], R = TABLE.r;
     const tops = Array.from({ length: N }, (_, i) => { const a = (i / N) * Math.PI * 2; return terrain.height(TABLE.x + Math.cos(a) * R, TABLE.z + Math.sin(a) * R); });
     this.low = Math.min(WATER_Y, ...tops) - DEEP;
-    const turf = new THREE.Color('#4c8a34'), soil = new THREE.Color('#6a4527'), clay = new THREE.Color('#8a6038'), rock = new THREE.Color('#5c5a62');
+    const { paint, liquid } = land.now, turf = new THREE.Color(paint.base), [soil, clay, rock] = paint.under.map((c) => new THREE.Color(...c));
     const rows: [number, THREE.Color][] = [[0, turf], [0.35, turf], [0.36, soil], [1.5, soil], [1.52, clay], [2.5, clay], [2.52, rock], [99, rock]];
     for (let i = 0; i <= N; i++) {
       const a = (i / N) * Math.PI * 2, top = tops[i % N], n = 0.86 + 0.28 * Math.abs(Math.sin(i * 12.9898) * 43758.5 % 1);
@@ -146,13 +175,54 @@ export class Tabletop {
     g.computeVertexNormals();
     this.slab = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
     this.slab.frustumCulled = false;
-    // darkness round its foot, so that it sits on the table and does not float
-    const sg = new THREE.RingGeometry(R * 0.9, R * 1.18, 64, 1).rotateX(-Math.PI / 2), sp = sg.attributes.position, sc = new Float32Array(sp.count * 4);
+    this.shadow(R);
+    scene.add(this.slab);
+    if (liquid === 'none') return;
+    // where a river is cut through, its water shows in the side of the block
+    const wp: number[] = [], wi: number[] = [];
+    for (let i = 0; i <= N; i++) {
+      const a = (i / N) * Math.PI * 2, x = TABLE.x + Math.cos(a) * R * 1.001, z = TABLE.z + Math.sin(a) * R * 1.001, y = terrain.height(x, z);
+      wp.push(x, Math.min(y, WATER_Y), z, x, WATER_Y, z);
+      if (i < N && (y < WATER_Y || terrain.height(TABLE.x + Math.cos(((i + 1) / N) * Math.PI * 2) * R, TABLE.z + Math.sin(((i + 1) / N) * Math.PI * 2) * R) < WATER_Y)) wi.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3);
+    }
+    if (!wi.length) return;
+    const wg = new THREE.BufferGeometry();
+    wg.setAttribute('position', new THREE.Float32BufferAttribute(wp, 3)); wg.setIndex(wi); wg.computeVertexNormals();
+    this.skirt = new THREE.Mesh(wg, liquid === 'lava' ? new THREE.MeshBasicMaterial({ color: '#ff7a24', side: THREE.DoubleSide, toneMapped: false }) : new THREE.MeshLambertMaterial({ color: '#2f86b8', transparent: true, opacity: 0.85, side: THREE.DoubleSide, emissive: '#0c3a58', emissiveIntensity: 0.6 }));
+    scene.add(this.skirt);
+  }
+
+  /** The rock an isle is made of, not as deep as it really is, and its shadow a little way below. */
+  private isle() {
+    const i = ISLES[0];
+    this.low = -UNDER - 1.5 - HOVER;
+    this.slab = new THREE.Mesh(rockGeometry((a) => isleEdge(i, a), UNDER, 70, 96, 9).translate(i.x, i.y, i.z), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    this.slab.frustumCulled = false;
+    this.stage.scene.add(this.slab);
+    // the turf hangs over the edge
+    const N = 192, pos: number[] = [], col: number[] = [], idx: number[] = [], turf = new THREE.Color(land.now.paint.base), low = turf.clone().multiplyScalar(0.55), soil = new THREE.Color('#6a4a30');
+    const rows: [number, number, THREE.Color][] = [[-2.4, 0.03, turf], [-1.1, 0.12, turf], [0.1, 0.02, turf], [0.55, -0.35, low], [0.5, -0.95, low], [-0.1, -1.5, soil]];
+    for (let k = 0; k <= N; k++) {
+      const a = (k / N) * Math.PI * 2, e = isleEdge(i, a), ragged = 0.35 * Math.sin(k * 2.7) * Math.sin(k * 0.9);
+      rows.forEach(([out, up, c], j) => { const r = e + out, x = i.x + Math.cos(a) * r, z = i.z + Math.sin(a) * r; pos.push(x, (j < 2 ? this.stage.terrain.height(x, z) : -0.2) + up + (j > 3 ? ragged : 0), z); col.push(c.r, c.g, c.b); });
+    }
+    const M = rows.length;
+    for (let k = 0; k < N; k++) for (let j = 0; j < M - 1; j++) { const a = k * M + j, b = a + M; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
+    this.skirt = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    this.stage.scene.add(this.skirt);
+    this.shadow(TABLE.r * 0.5, 0);
+  }
+
+  /** Darkness round its foot, so that it sits on the table and does not float. (Under what does float, a soft pool of it.) */
+  private shadow(R: number, inner = 0.9) {
+    const sg = new THREE.RingGeometry(R * inner, R * (inner ? 1.18 : 1.5), 64, 1).rotateX(-Math.PI / 2), sp = sg.attributes.position, sc = new Float32Array(sp.count * 4);
     for (let i = 0; i < sp.count; i++) sc[i * 4 + 3] = Math.hypot(sp.getX(i), sp.getZ(i)) < R ? 0.5 : 0;
     sg.setAttribute('color', new THREE.BufferAttribute(sc, 4));
     this.shade = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, fog: false, toneMapped: false }));
     this.shade.position.set(TABLE.x, this.low + 0.05, TABLE.z);
-    scene.add(this.slab, this.shade);
+    this.stage.scene.add(this.shade);
   }
 
   /** Puts the player where the village is where it should be. */
@@ -271,8 +341,14 @@ export class Tabletop {
       this.apply();
       if (k >= 1) { this.way = null; this.stage.fx.sfx.restore(); this.stage.fx.sfx.click(); this.stage.onHaptic(0.5, 50); }
     }
-    this.move(points, leftPinch, rightPinch && !this.held);
-    const s = this.stage, fx = s.fx, K = this.scale;
+    // the left hand takes hold of a tower, if there is one there, or else of the whole village
+    if (leftPinch && !this.leftWas) this.posts.grab(0, points[0]);
+    if (!leftPinch && this.leftWas) this.posts.drop(0);
+    this.leftWas = leftPinch;
+    const [busyL, busyR] = [this.posts.holds(0), !!this.held || this.posts.holds(1)];
+    this.move(points, leftPinch && !busyL, rightPinch && !busyR);
+    const s = this.stage, fx = s.fx, K = this.scale, big = this.reach;
+    this.posts.update(realDt, dt, this.bench, points, head);
 
     // --- somebody between your fingers
     const tip = points[1];
@@ -282,8 +358,9 @@ export class Tabletop {
       this.last.copy(tip);
       this.held.root.copy(tip).setY(tip.y - this.held.height * 0.75);
     }
-    const near = this.held || !tip || leftPinch ? null : this.nearest(tip);
-    this.hover.visible = !!near;
+    const near = busyR || !tip || (leftPinch && !busyL) ? null : this.nearest(tip), post = near || busyR || !tip ? null : this.posts.hint(tip);
+    this.hover.visible = !!near || !!post;
+    if (post) { this.hover.position.copy(post.at).setY(post.at.y + 0.3); this.hover.scale.setScalar(post.r); }
     if (near) { this.hover.position.copy(near.root).setY(near.root.y + 0.3); this.hover.scale.setScalar(near.radius * 1.7); }
 
     // --- a hand swept through them, or brought down flat
@@ -291,19 +368,19 @@ export class Tabletop {
       this.rest[i] -= realDt;
       const p = palms[i], was = this.palmWas[i];
       this.palmWas[i] = p ? p.clone() : null;
-      if (!p || !was || dt <= 0 || (i === 0 && leftPinch) || (i === 1 && this.held)) continue;
+      if (!p || !was || dt <= 0 || (i === 0 && leftPinch) || (i === 1 && busyR)) continue;
       const v = p.clone().sub(was).divideScalar(realDt * K), fast = v.length(), ground = s.ground(p.x, p.z);
       if (fast > 6 || fast < 1 || this.rest[i] > 0 || !this.inside(p.x, p.z, -4)) continue;
-      if (v.y < -1 && p.y < ground + 9) {
+      if (v.y < -1 && p.y < ground + 9 * big) {
         this.rest[i] = 0.5;
         const at = p.clone().setY(ground + 0.5);
-        fx.shock(at, new THREE.Color('#ffe0a0'), 13, 0.5, 0.5);
+        fx.shock(at, new THREE.Color('#ffe0a0'), 13 * big, 0.5, 0.5);
         fx.dust(at, 5); fx.sfx.boom(1.6); s.terrain.ripple(at, 2);
         s.onHaptic(1, 160);
-        for (const e of [...this.horde.list]) { const d = Math.hypot(e.root.x - at.x, e.root.z - at.z); if (d < 11 && e.root.y < ground + 6) { e.hurl(new THREE.Vector3((e.root.x - at.x) * 1.5, 26 - d, (e.root.z - at.z) * 1.5)); e.damage(60, 'impact'); } }
-      } else if (p.y < ground + 11) {
+        for (const e of [...this.horde.list]) { const d = Math.hypot(e.root.x - at.x, e.root.z - at.z); if (d < 11 * big && e.root.y < ground + 6) { e.hurl(new THREE.Vector3((e.root.x - at.x) * 1.5, 26 - d, (e.root.z - at.z) * 1.5)); e.damage(60, 'impact'); } }
+      } else if (p.y < ground + 11 * big) {
         for (const e of [...this.horde.list]) {
-          if (e.airborne || e.pos.distanceTo(p) > 5 + e.radius) continue;
+          if (e.airborne || e.pos.distanceTo(p) > 5 * big + e.radius) continue;
           this.rest[i] = 0.12;
           e.hurl(v.clone().multiplyScalar(K * 0.4).clampLength(0, 60).setY(16));
           e.damage(30, 'impact');
@@ -318,7 +395,7 @@ export class Tabletop {
   }
 
   private nearest(p: THREE.Vector3) {
-    let best: Enemy | null = null, bd = 4.2;
+    let best: Enemy | null = null, bd = 4.2 * this.reach;
     for (const e of this.horde.list) { const d = e.pos.distanceTo(p) - e.radius; if (d < bd && e.liftable) { bd = d; best = e; } }
     return best;
   }
@@ -327,7 +404,7 @@ export class Tabletop {
   grab(at: THREE.Vector3 | null) {
     if (!this.on || !at) return false;
     const e = this.nearest(at);
-    if (!e) return false;
+    if (!e) return this.posts.grab(1, at);
     this.held = e;
     e.carried = true;
     this.last.copy(at);
@@ -337,7 +414,11 @@ export class Tabletop {
     return true;
   }
 
+  /** Is the left hand busy with the whole village? */
+  get steering() { return this.leftWas && !this.posts.holds(0); }
+
   letGo() {
+    this.posts.drop(1);
     const e = this.held;
     if (!e) return;
     this.held = null;
