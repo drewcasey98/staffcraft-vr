@@ -61,6 +61,8 @@ export class Stage {
   onHurt: (amount: number, from: THREE.Vector3) => void = () => {};
   /** Something of the enemy's came down here (villagers had better not be under it). */
   onStrike: (at: THREE.Vector3, radius: number) => void = () => {};
+  /** Something went off here: a spark, a jet of flame, or something a good deal louder. */
+  onNear: (at: THREE.Vector3, radius: number, loud: boolean) => void = () => {};
   /** A Repulse went off: enemy projectiles inside it are thrown back. `dir` is null for the all-round dome. */
   onRepulse: (center: THREE.Vector3, radius: number, dir: THREE.Vector3 | null) => void = () => {};
   /** Wildfire, water and wind: what powers feed on and leave changed. */
@@ -173,6 +175,7 @@ export class Stage {
       if (d < o.radius) this.onHurt(o.hurtPlayer * (1 - 0.7 * (d / o.radius)), c);
     }
     this.shake(c, o.strength / 8);
+    this.onNear(c, o.radius, true);
   }
 
   /** Cleave through everything: pieces, enemies, trees, clouds, mountains. Returns what was cut. */
@@ -191,6 +194,7 @@ export class Stage {
   strike(at: THREE.Vector3, radius: number, damage: number, kind: string) {
     let n = 0;
     this.counters?.disrupt(at, radius);
+    this.onNear(at, radius, false);
     for (const t of this.targets) {
       if (t.alive && t.pos.distanceTo(at) < radius + t.radius) { t.damage(damage, kind, at); n++; }
     }

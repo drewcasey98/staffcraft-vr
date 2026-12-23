@@ -42,6 +42,7 @@ import { Rift } from './rift';
 import { Runes, type Rune } from './runes';
 import { Boons } from './boons';
 import { Villagers } from './villagers';
+import { Wildlife } from './wildlife';
 import { BOSSES, Game, RIVALS, TOWN_HP, type Mode } from './game';
 import { Music } from './music';
 import { Voices } from './voice';
@@ -602,6 +603,17 @@ async function start() {
     lived = now;
     if (now) { if (table.on) folk.live(TABLE, TABLE.r - 4); else folk.live(); }
   };
+  const wildlife = new Wildlife(stage, atlas);
+  wildlife.onNote = (title, sub) => { if (!ui.open && !game.fighting) ui.say(title, sub, '#e8d8a8', 3); };
+  stage.onNear = (at, r, loud) => wildlife.bang(at, r, loud);
+  let roamed = '';
+  /** The animals of the land, wherever there is land to be seen. */
+  const roam = () => {
+    const now = inRoom() && !table.on || crypt.on || tower.on || (table.on && game.mode !== 'free') ? '' : `${land.now.id} ${table.on}`;
+    if (now === roamed) return;
+    roamed = now;
+    if (!now) wildlife.stop(); else wildlife.start(village.keepouts, table.on ? { x: TABLE.x, z: TABLE.z, r: TABLE.r, inside: (x, z, pad) => table.inside(x, z, pad) } : null, table.on && !table.small ? null : stage.feet);
+  };
   table.fingers.onRoof = (id) => folk.unroofed(id);
   table.fingers.onMoved = (id) => folk.resettle(id);
   const game = new Game(stage, horde, {
@@ -1134,6 +1146,8 @@ async function start() {
     giantWas = titan.ready;
     day();
     folk.update(worldDt, horde.list, inRoom() || crypt.on ? null : stage.feet, ui.open ? 0 : realDt);
+    roam();
+    { const big = table.on && !table.small, free = !big && !inRoom(); wildlife.update(worldDt, ui.open ? 0 : realDt, { feet: free && !cinema.titles ? stage.feet : null, head: stage.head, tips: big ? xr.pinchPoints() : [], hands: free ? hands : [], poses: free ? gear.poses() : [], foes: horde.list, huge: titan.active || mount.riding }); }
     game.depth = crypt.on ? crypt.status : '';
     crypt.update(ui.open ? 0 : realDt, worldDt, hands, game.mode === 'free' && !roomMode && !table.on && !tower.on && !titan.active && !mount.riding && !journey && !ui.open);
     tower.show(!roomMode && !table.on && !crypt.on);
@@ -1248,7 +1262,7 @@ async function start() {
   if (import.meta.env.DEV) {
     Object.assign(window, {
       __game: {
-        music, boons, folk, begin, own,
+        music, boons, folk, wildlife, begin, own,
         THREE, scene, physics, spells, bending, camera, player, renderer, fx, locomotion, ring, wheel, openWheel, deskWheel, xr, frame, rebuild, SPELLS, MOVES, stage, horde, game, ui, hud, terrain, world, village, boundary, room, Room,
         selectSpell: (i: number) => { setLoadout(WIZARD, false); equip(0, i); },
         equip, equipGroup, cycle, casting,

@@ -29,6 +29,17 @@ The menu is three panes of curved glass: pages on the left (Play, World, Powers,
 
 Each battle mode has its own difficulty, chosen above its Start button on the menu (Easy, Normal, Hard, Brutal, Nightmare). It changes enemy health, how hard they hit and how fast they move, and it scales the score. Nightmare adds attacks nobody else sees: strings of blows that each want their own answer, a third phase, and no healing. Finishing a long string leaves a boss winded, which is the time to hit it.
 
+### Wild animals
+
+`src/wildlife.ts` keeps them, `src/herd.ts` draws them, `tools/animals.ts` sculpts them.
+
+- **Deer** graze in the meadows, one of them always looking round. When one runs, they all run.
+- **Rabbits** stay near their holes and go down them when they are frightened.
+- **Doves and crows** pick over the ground and go up all together.
+- **Three wolves** walk along the edge of the trees. Now and then they stalk a rabbit or try the deer. Sometimes they get the rabbit. Run at a wolf that has one, and it lets go.
+
+They notice how fast you move. Run, or let a spell off nearby, and they are gone. Stand still for a while and they forget you. Hold out an open hand, palm up, and a dove may land on it. Wait longer, and a deer may come and put its nose in it. Nothing you do hurts them: they are knocked over, get up and leave. Each map has its own animals, and a few live on the tabletop, where they run from your fingers.
+
 ### Under the chapel
 
 Walk in at the small stone house beside the chapel, or choose it on the menu (`src/crypt.ts`). It is dark down there.
@@ -312,7 +323,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/elements.ts` | The four elements: forty moves built from a dozen shapes (bolt, stream, wave, wall...) |
 | `src/abilities.ts` | The two loadouts (spells and elements) the ring can carry |
 | `src/shapes.ts` | The sculpted pieces enemies are made of (`shapes.bin`, made by `npm run sculpt`) |
-| `tools/clay.ts`, `tools/bodies.ts`, `tools/beasts.ts`, `tools/tower.ts`, `tools/crypt.ts`, `tools/gear.ts`, `tools/wear.ts`, `tools/props.ts`, `tools/people.ts` | How those pieces are sculpted: the tools, the people and stone folk, the creatures, everything in the tower, the gauntlets, the staff, the outfits and the street lanterns |
+| `tools/clay.ts`, `tools/bodies.ts`, `tools/beasts.ts`, `tools/tower.ts`, `tools/crypt.ts`, `tools/animals.ts`, `tools/gear.ts`, `tools/wear.ts`, `tools/props.ts`, `tools/people.ts` | How those pieces are sculpted: the tools, the people and stone folk, the creatures, everything in the tower, the gauntlets, the staff, the outfits and the street lanterns |
 | `src/folk.ts` | Rivals, masters and archers: one body, different clothes |
 | `src/cinema.ts` | The title sequence and the name cards. The entrances themselves are the `enter` methods of the bosses, masters and rival |
 | `src/gear.ts`, `src/hand.ts` | The player's gloves and gauntlets, bent by tracked fingers or closed round a controller |
@@ -332,6 +343,7 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/rival.ts` | The other mage |
 | `src/game.ts` | Game modes, health, waves, scoring |
 | `src/imps.ts`, `src/route.ts` | The golems that come into the real room, and finding a way round things |
+| `src/wildlife.ts`, `src/herd.ts` | The wild animals: what they do, and how many of them are drawn at once |
 | `src/villagers.ts` | The sixteen people of the town: what they do on a quiet day and in a fight, and in your hands |
 | `src/figures.ts` | How they look: every part of a body, their clothes, and how it is all hung on their joints |
 | `src/bubbles.ts` | What they say, over their heads |

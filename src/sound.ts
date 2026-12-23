@@ -242,6 +242,14 @@ export class Sfx {
       this.tone(0.075, f * k * 3.1, f * k * 2.6, 0.05, 'sine', at);
     }
   }
+  /** A wolf, some way off, telling the others where it is. Higher for the small. */
+  howl(size = 1) { const f = 300 / size; this.tone(0.6, f, f * 1.62, 0.16, 'triangle', 0, true); this.tone(1.5, f * 1.62, f * 1.55, 0.17, 'triangle', 0.55); this.tone(0.9, f * 1.55, f * 0.95, 0.1, 'triangle', 1.7); this.tone(1.6, f * 3.24, f * 3.1, 0.025, 'sine', 0.5); this.noiseHit(2.2, 900, 600, 0.02, 'bandpass', 0.2); }
+  /** A deer that has seen something. */
+  snort() { this.noiseHit(0.2, 1500, 500, 0.4, 'bandpass'); this.tone(0.14, 260, 150, 0.12, 'sawtooth'); }
+  /** A bird. `who`: 0 a crow, 1 a dove. */
+  chirp(who = 0) { if (who) { this.tone(0.22, 470, 560, 0.09, 'sine'); this.tone(0.42, 520, 430, 0.09, 'sine', 0.26); } else for (const d of [0, 0.3]) { this.tone(0.19, 760, 560, 0.07, 'sawtooth', d); this.noiseHit(0.19, 1900, 1200, 0.12, 'bandpass', d); } }
+  /** A dozen pairs of wings at once. */
+  flutter() { for (let i = 0; i < 12; i++) this.noiseHit(0.07, 1500 + (i % 3) * 500, 500, 0.2 * (1 - i / 15), 'bandpass', i * 0.065); }
   hurt() { this.tone(0.3, 180, 70, 0.6, 'sawtooth'); this.noiseHit(0.2, 800, 200, 0.4); }
   enemyDie() { this.noiseHit(0.7, 700, 60, 0.6); this.tone(0.6, 200, 50, 0.4, 'triangle'); }
   roar() { this.tone(1.3, 110, 55, 0.6, 'sawtooth'); this.tone(1.3, 83, 40, 0.5, 'square'); this.noiseHit(1.2, 500, 100, 0.4); }
@@ -336,7 +344,7 @@ function mix(c: OfflineAudioContext, p: Part, noise: AudioBuffer) {
 }
 
 /** The methods of the kit that are recipes: calling one plays its recording. */
-const SOUNDS = ['cast', 'boom', 'rumble', 'blade', 'ice', 'timeStop', 'timeResume', 'perfect', 'clang', 'sear', 'growl', 'cry', 'babble', 'tick', 'charge', 'zap', 'hurt', 'enemyDie', 'roar', 'warn', 'fanfare', 'whoosh', 'grab', 'click', 'bell', 'menuOver', 'menuPress', 'menuPage', 'menuOpen', 'menuClose', 'menuNo', 'menuStart', 'restore', 'slash', 'thunder', 'wellStart', 'meteorFall', 'crack', 'jump', 'bump'] as const;
+const SOUNDS = ['cast', 'boom', 'rumble', 'blade', 'ice', 'timeStop', 'timeResume', 'perfect', 'clang', 'sear', 'growl', 'cry', 'howl', 'snort', 'chirp', 'flutter', 'babble', 'tick', 'charge', 'zap', 'hurt', 'enemyDie', 'roar', 'warn', 'fanfare', 'whoosh', 'grab', 'click', 'bell', 'menuOver', 'menuPress', 'menuPage', 'menuOpen', 'menuClose', 'menuNo', 'menuStart', 'restore', 'slash', 'thunder', 'wellStart', 'meteorFall', 'crack', 'jump', 'bump'] as const;
 type Sound = (typeof SOUNDS)[number];
 const RECIPES = {} as Record<Sound, unknown>;
 for (const n of SOUNDS) {

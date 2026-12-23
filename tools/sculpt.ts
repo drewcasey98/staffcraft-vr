@@ -1,5 +1,5 @@
 /**
- * Sculpts every enemy, the wizard's tower, the halls under the chapel, what the wizard wears, the townspeople and the street lanterns, and packs the result into `src/shapes.bin` and `src/shapes.json`.
+ * Sculpts every enemy, the wizard's tower, the halls under the chapel, what the wizard wears, the townspeople, the wild animals and the street lanterns, and packs the result into `src/shapes.bin` and `src/shapes.json`.
  *
  *   node tools/sculpt.ts            everything
  *   node tools/sculpt.ts golem      only shapes whose name starts with "golem" (the rest are kept as they are)
@@ -18,6 +18,7 @@ import { WEAR } from './wear.ts';
 import { PROPS } from './props.ts';
 import { TOWNSFOLK } from './people.ts';
 import { CRYPT } from './crypt.ts';
+import { ANIMALS } from './animals.ts';
 
 export interface Shape { f: F; /** A room: only the inside of it is wanted, cut off square where the box ends. */ open?: boolean; hot?: F; tris: number; cells?: number; crease?: number; lo?: V; hi?: V; /** A limb that is seen from everywhere is better kept even. */ even?: boolean; /** `hot` says which of two parts it is, not how hot. */ split?: boolean }
 interface Entry { at: V; size: V; v: number; n: number; i: number; k: number }
@@ -60,7 +61,7 @@ const old: Record<string, Entry> = existsSync(JSON_) ? JSON.parse(readFileSync(J
 const oldBin = existsSync(BIN) ? readFileSync(BIN) : Buffer.alloc(0);
 const vs: Buffer[] = [], out: Record<string, Entry> = {};
 let at = 0, tris = 0;
-for (const [name, make] of Object.entries({ ...BODIES, ...TOWER, ...GEAR, ...OUTPOST, ...WEAR, ...PROPS, ...TOWNSFOLK, ...CRYPT })) {
+for (const [name, make] of Object.entries({ ...BODIES, ...TOWER, ...GEAR, ...OUTPOST, ...WEAR, ...PROPS, ...TOWNSFOLK, ...CRYPT, ...ANIMALS })) {
   let vb: Buffer, ib: Buffer, e: Omit<Entry, 'v' | 'i'>;
   const was = old[name];
   if (was && only && !only.split(',').some((o) => name.startsWith(o))) {
