@@ -1088,6 +1088,29 @@ export class Physics {
 
   private flush() { for (const pool of this.pools) pool.flush(); }
 
+  /** One piece, as it was built. */
+  private back(p: Piece) {
+    if (p.gone) { p.gone = false; this.live.add(p); }
+    p.pending = false;
+    if (p.windowHome) this.setWindow(p, true);
+    if (p.kind === 'kinematic' && !this.carried.has(p)) return; // owned and animated by something else
+    this.dropBody(p);
+    p.kind = 'fixed';
+    this.loose.delete(p);
+    p.pos.copy(p.home.p);
+    p.quat.copy(p.home.q);
+    const was = this.moved.get(p);
+    if (was) { p.supports = was.supports; p.nSupports = was.n; p.grounded = was.grounded; this.unbucket(p); this.shelve(p); }
+    else if (p.bucket?.solid) this.makeCollider(p);
+    this.write(p);
+  }
+
+  /** Puts back pieces that were only out of the way for a while (what has been removed, and nothing else). */
+  recall(list: Piece[]) {
+    for (const p of list) if (p.gone && this.disturbed.delete(p)) this.back(p);
+    this.flush();
+  }
+
   /** Puts the whole village back together and clears all rubble. */
   restore() {
     // rubble goes; living things made of pieces (enemies) stay
@@ -1096,21 +1119,7 @@ export class Physics {
     this.fifoHead = 0;
     this.tempCount = 0;
     this.pendingList.length = 0;
-    for (const p of this.disturbed) {
-      if (p.gone) { p.gone = false; this.live.add(p); }
-      p.pending = false;
-      if (p.windowHome) this.setWindow(p, true);
-      if (p.kind === 'kinematic' && !this.carried.has(p)) continue; // owned and animated by something else
-      this.dropBody(p);
-      p.kind = 'fixed';
-      this.loose.delete(p);
-      p.pos.copy(p.home.p);
-      p.quat.copy(p.home.q);
-      const was = this.moved.get(p);
-      if (was) { p.supports = was.supports; p.nSupports = was.n; p.grounded = was.grounded; this.unbucket(p); this.shelve(p); }
-      else if (p.bucket?.solid) this.makeCollider(p);
-      this.write(p);
-    }
+    for (const p of this.disturbed) this.back(p);
     this.disturbed.clear();
     this.moved.clear();
     this.carried.clear();

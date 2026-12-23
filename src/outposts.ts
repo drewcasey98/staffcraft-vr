@@ -84,6 +84,8 @@ export class Outposts {
   private told = 0;
   private spots: THREE.Vector3[] = POSTS.map(() => new THREE.Vector3());
   private bench: Bench | null = null;
+  /** The player is down among them: what stands along the edge of the table is out of sight. */
+  private tucked = false;
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private rig = new THREE.Quaternion();
@@ -155,6 +157,7 @@ export class Outposts {
   close() { this.on = false; this.wait = -1; for (const p of [...this.posts]) if (p.state !== 'up') this.posts.splice(this.posts.indexOf(p), 1); }
   clear() {
     this.close();
+    this.tucked = false;
     this.posts.length = 0;
     for (const s of this.shots) if (s.rock) s.rock.visible = false;
     this.shots.length = 0;
@@ -348,7 +351,7 @@ export class Outposts {
   /** `points` are where each hand pinches, `tips` the same whether or not they are pinching (null when unseen). */
   update(realDt: number, dt: number, bench: Bench, points: (THREE.Vector3 | null)[], head: THREE.Vector3) {
     this.bench = bench;
-    this.layOut(realDt, bench, points, head);
+    if (!this.tucked) this.layOut(realDt, bench, points, head);
     // --- in hand, and on the way down
     const zone = { n: 0 };
     for (const p of [...this.posts]) {
@@ -532,6 +535,14 @@ export class Outposts {
   // ---------------------------------------------------------------- the row of stands
 
   /** They stand along the rim on the player's side, and come round after them if they walk to the other side. */
+  tuck(on: boolean) { if (on === this.tucked) return; this.tucked = on; if (on) for (const l of this.labels) l.visible = false; }
+
+  /** A place along the edge of the table, `k` stands along: in the land, and for a sign in front of it in the play space. */
+  beside(k: number, B: Bench) {
+    const r = B.real + AWAY, a = this.turn + (k - 3) * (APART / r), y = B.at.y + 0.002, put = (far: number, up: number) => new THREE.Vector3(B.at.x + Math.sin(a) * (r + far), y + up, B.at.z + Math.cos(a) * (r + far));
+    return { at: B.player.localToWorld(put(0, 0)), label: put(0.058, 0.012), turn: a, face: B.player.rotation.y + a };
+  }
+
   private layOut(dt: number, B: Bench, points: (THREE.Vector3 | null)[], head: THREE.Vector3) {
     const P = B.player, want = Math.atan2(head.x - B.at.x, head.z - B.at.z);
     let d = Math.atan2(Math.sin(want - this.turn), Math.cos(want - this.turn));
@@ -614,7 +625,8 @@ export class Outposts {
     const small = this.small, face = this.e.setFromQuaternion(this.rig, 'YXZ').y + this.turn + Math.PI;
     this.counts.base.fill(0); this.counts.crest = 0;
     const step = APART / (B.real + AWAY);
-    if (this.on) POSTS.forEach((k, i) => {
+    const edge = this.on && !this.tucked;
+    if (edge) POSTS.forEach((k, i) => {
       const n = this.near[i], can = k.cost <= this.gold;
       this.put(i, this.spots[i], face + (i - 3) * step + (k.id === 'wall' ? 0 : 0.5), face + (i - 3) * step + 0.5, small * (1 + 0.14 * n) * (k.id === 'wall' ? 0.78 : 1), 0, !can, 0, 0, (0.012 + 0.012 * n) * B.scale);
     });
@@ -633,14 +645,14 @@ export class Outposts {
     flush(this.crest, this.counts.crest); flush(this.dart, this.counts.dart);
     // the stands, the bell
     const wide = (0.041 * B.scale) / (0.62 * S);
-    if (this.on) for (let i = 0; i < 6; i++) this.stand.setMatrixAt(i, this.m.compose(this.spots[i], this.q.setFromEuler(this.e.set(0, face + i, 0)), this.s.setScalar(wide)));
-    flush(this.stand, this.on ? 6 : 0);
+    if (edge) for (let i = 0; i < 6; i++) this.stand.setMatrixAt(i, this.m.compose(this.spots[i], this.q.setFromEuler(this.e.set(0, face + i, 0)), this.s.setScalar(wide)));
+    flush(this.stand, edge ? 6 : 0);
     const bs = (0.082 * B.scale) / (1.1 * S), turn = face + 3 * step;
     this.gallows.setMatrixAt(0, this.m.compose(this.bellAt, this.q.setFromEuler(this.e.set(0, turn, 0)), this.s.setScalar(bs)));
-    flush(this.gallows, this.on ? 1 : 0);
+    flush(this.gallows, edge ? 1 : 0);
     const call = this.wait > 0 && this.wait < 6 ? 0.05 : 0;
     this.bell.setMatrixAt(0, this.m.compose(this.v.copy(this.bellAt).setY(this.bellAt.y + 0.96 * S * bs), this.q.setFromEuler(this.e.set((this.ding + call) * Math.sin(this.dingT * 11), turn, 0, 'YXZ')), this.s.setScalar(bs)));
-    flush(this.bell, this.on ? 1 : 0);
+    flush(this.bell, edge ? 1 : 0);
   }
 
   /** What is standing where, for tests and for pictures. */

@@ -65,6 +65,8 @@ export interface GameHooks {
   tell(who: string, key: string, o?: { after?: number; polite?: number; from?: () => THREE.Vector3 }): void;
   /** The story is read out. */
   read(mission: number, what: 'brief' | 'done', after?: number): void;
+  /** The player was beaten down there in the village on the table: out they go, and no worse. */
+  sent(): void;
   /** The village is wanted on the table. */
   table(): void;
   /** The dragon is wanted here and now. */
@@ -224,6 +226,8 @@ export class Game {
   /** Best scores are kept for every boss separately. */
   scoreKey(mode: Mode = this.mode) { return mode === 'colossus' ? this.foe.id : mode === 'duel' ? this.rival.id : mode === 'defend' ? 'town' : mode === 'table' && this.tableMap !== 'emberfall' ? `table-${this.tableMap}` : mode; }
 
+  /** The village is on the table and the player is down in it, where they can be hurt. */
+  walking = false;
   /** Which map goes on the table. */
   tableMap: RealmId = 'emberfall';
 
@@ -490,7 +494,7 @@ export class Game {
   }
 
   hurt(amount: number, from: THREE.Vector3) {
-    if (!this.playing || this.mode === 'trial' || this.mode === 'table' || this.state === 'over' || amount <= 0 || this.staged) return;
+    if (!this.playing || this.mode === 'trial' || (this.mode === 'table' && !this.walking) || this.state === 'over' || amount <= 0 || this.staged) return;
     // a moment of grace after each hit, so a crowd can't land everything at once
     if (this.sinceHurt < 0.45) return;
     if (amount > 4 && this.stage.boons.block()) { this.sinceHurt = 0; return; }
@@ -512,7 +516,10 @@ export class Game {
       this.stage.fx.sfx.perfect();
       this.hooks.banner('Second Wind', '', '#9fe39a', 1.8);
     }
-    if (this.hp <= 0) this.lose();
+    if (this.hp > 0) return;
+    if (this.mode !== 'table') { this.lose(); return; }
+    this.hp = this.maxHp; this.pain = 0; this.sinceHurt = -4;
+    this.hooks.sent();
   }
 
   private lose(why = '') {

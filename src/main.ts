@@ -173,7 +173,7 @@ async function start() {
   player.add(boundary.group);
   const room = new Room(stage, player, atlas);
   const posts = new Outposts(stage, horde, atlas, player);
-  const table = new Tabletop(stage, player, horde, posts);
+  const table = new Tabletop(stage, player, horde, posts, atlas);
   table.shelter = (at, real, least) => boundary.shelter(at, real, least);
   table.onAlone = (on) => { scenery.hidden = on; };
   posts.onNote = (title, sub) => ui.say(title, sub, '#ffd98a', 2.6);
@@ -181,10 +181,12 @@ async function start() {
   const wilds = new Wilds(stage, horde, locomotion);
   wilds.onNote = (title, sub, color) => ui.say(title, sub, color, 2.6);
   wilds.reset();
-  horde.edge = (p) => (table.on ? table.edge(p) : wilds.edge(p));
+  horde.edge = (p) => (table.on && !table.small ? table.edge(p) : wilds.edge(p));
   table.onNote = (title, sub) => ui.say(title, sub, '#ffd98a', 3.5);
   /** The middle of what there is to see: the player, or the village on the table. */
-  const here = () => (table.on ? table.centre : stage.head);
+  const here = () => (table.on && !table.small ? table.centre : stage.head);
+  /** The real room is all round the player, who moves by walking about in it. (Not so for someone who has gone down into the village on the table.) */
+  const inRoom = () => roomMode && !table.small;
 
   // --- Detail level
   let quality = standalone ? 3 : 4;
@@ -227,7 +229,7 @@ async function start() {
     for (const t of world.trees) physics.addTree(t);
     wilds.reset();
     if (touched) folk.resettle();
-    if (table.on) table.trim(); else if (roomMode) clearSite();
+    if (table.on) { if (!table.small) table.trim(); } else if (roomMode) clearSite();
     fx.clearMarks();
     fx.sfx.restore();
     renderer.shadowMap.needsUpdate = true;
@@ -235,7 +237,7 @@ async function start() {
 
   /** After a rebuild: if a house now stands where the player is, step them out onto open ground. */
   const clearOfHouses = (f: { x: number; z: number } = stage.feet) => {
-    if (roomMode || locomotion.flying) return;
+    if (inRoom() || locomotion.flying) return;
     const down = new THREE.Vector3(0, -1, 0);
     const blocked = (x: number, z: number) => {
       const g = terrain.height(x, z);
@@ -328,18 +330,19 @@ async function start() {
     });
   };
   const onJourney = (dt: number) => {
-    if (!journey) return;
+    const dark = table.shrink.dark;
+    if (!journey) { veil.visible = dark > 0; veil.material.opacity = Math.min(1, dark); return; }
     journey.t += dt;
     const k = journey.gone ? 1 - (journey.t - 0.15) / 0.7 : journey.t / 0.25;
-    veil.visible = k > 0;
-    veil.material.opacity = THREE.MathUtils.clamp(k, 0, 1);
+    veil.visible = k > 0 || dark > 0;
+    veil.material.opacity = THREE.MathUtils.clamp(Math.max(k, dark), 0, 1);
     if (!journey.gone && k > 1.2) {
       const j = journey;
       j.gone = true; j.t = 0; j.go();
       // one journey can lead straight on to another: stay in the dark until that one is done too
       if (journey !== j) journey.t = 0.25;
     }
-    else if (journey.gone && k <= 0) { journey = null; veil.visible = false; }
+    else if (journey.gone && k <= 0) { journey = null; veil.visible = dark > 0; }
   };
 
   // --- Which powers are equipped. A loadout is either the wizard's spells or the four elements.
@@ -508,6 +511,7 @@ async function start() {
     entrance: (e, brief) => cinema.entrance(e, brief),
     fell: (kind) => { if (kind === 'dragon' && mount.tame()) stage.after(3.5, () => ui.say('The dragon is yours', 'Hold your right arm straight up to call it', '#c8b8ff', 5)); if (kind === 'dragon') voices.tell('narrator', 'tamed', { after: 5 }); },
     build: () => { casting.end(); pushMenu(); ui.show('town'); },
+    sent: () => { table.grow(true); ui.say('Out of the village', 'They knocked you back to your own size', '#ff9a7a', 3.5); },
     guard: () => Math.max(bending.guard, titan.active ? 0.65 : 0),
   }, folk, village.buildings, posts);
   try { game.tableMap = realm(localStorage.getItem('staffcraft.table')).id; } catch { /* the village, then */ }
@@ -519,7 +523,7 @@ async function start() {
   locomotion.onHopOff = () => { bending.ride.drop(); mount.dismiss(); };
   mount.onMounted = () => { bending.ride.drop(); ui.say('Look where you want to fly', renderer.xr.isPresenting ? 'Close your right fist: it breathes lightning. Pinch left to hang still. Right arm up to get off' : 'F breathes lightning. S to hang still. Space to get off', '#c8b8ff', 5); };
   const callDragon = () => {
-    if (roomMode) return;
+    if (inRoom()) return;
     if (game.mode === 'trial' && !game.trials.trial.dragon) { ui.say('Not in this one', 'This trial is yours alone', '#c8b8ff', 2); return; }
     if (!mount.tamed) ui.say('It does not know you yet', 'Beat the Storm Dragon, in Boss Fight or at the end of the Story', '#c8b8ff', 3.5);
     else { ui.hide(); bending.ride.drop(); mount.call(); }
@@ -668,6 +672,17 @@ async function start() {
   let showMenuIn = -1;
   /** The headset is on: the title, once, and then the menu. */
   let titled = false;
+  // --- down into the village on the table, and back out of it
+  table.onSmall = (on) => {
+    casting.end();
+    game.walking = on;
+    locomotion.enabled = xr.canTeleport = on;
+    boundary.group.visible = on;
+    renderer.shadowMap.needsUpdate = true;
+    if (!on) { titan.stop(true); mount.reset(); bending.ride.drop(); return; }
+    ui.say('Down among them', renderer.xr.isPresenting ? 'Hold both arms up to the sky to grow back' : 'Press B to grow back', '#8fe0ff', 5);
+  };
+  table.settleAt = (x, z, yaw) => locomotion.place(x, z, yaw);
   const opening = () => {
     const menu = () => { pushMenu(); ui.show(); };
     if (titled) { menu(); return; }
@@ -758,7 +773,7 @@ async function start() {
       deskWheel.x = deskWheel.y = 0;
       openWheel(camera.getWorldPosition(new THREE.Vector3()).add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(0.55)));
     }
-    if (!e.repeat && desktopActive && (e.code === 'KeyZ' || e.code === 'KeyX' || e.code === 'KeyV' || (e.code === 'KeyB' && titan.ready))) {
+    if (!e.repeat && desktopActive && (e.code === 'KeyZ' || e.code === 'KeyX' || e.code === 'KeyV' || (e.code === 'KeyB' && (titan.ready || table.small)))) {
       const f = camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
       bodyMove(e.code === 'KeyZ' ? 'raise' : e.code === 'KeyX' ? 'shove' : e.code === 'KeyB' ? 'giant' : 'stomp', f);
     }
@@ -799,6 +814,7 @@ async function start() {
     casting.end();
     if (m === 'raise') bending.raiseWall(forward);
     else if (m === 'call') callDragon();
+    else if (m === 'giant' && table.small) table.grow();
     else if (m === 'giant') { bending.ride.drop(); mount.dismiss(); titan.start(power().move && loadout === ELEMENTS ? power().move!.element : 'earth'); }
     else if (m === 'shove') bending.shove(forward);
     else if (m === 'stomp' && !locomotion.slam()) bending.stomp();
@@ -842,7 +858,7 @@ async function start() {
       xr.dualCast = both;
       xr.update(realDt);
       titan.update(ui.open ? 0 : realDt, realDt, xr.handPositions());
-      xr.canTeleport = !roomMode && !mount.riding;
+      xr.canTeleport = !inRoom() && !mount.riding && !table.shrink.moving;
       if (!ui.open) mount.fly(realDt, camera.getWorldDirection(facing), -xr.move.y, mount.riding && xr.leftPinch && !both);
       locomotion.update(realDt, ui.open ? idle : xr.move, true);
       if (Math.hypot(xr.move.x, xr.move.y) > 0.4) tips.done[0] = true;
@@ -893,8 +909,8 @@ async function start() {
       const xrFrame = renderer.xr.getFrame() as XRFrame | null;
       const base = renderer.xr.getReferenceSpace();
       if (roomMode && !boundary.ready) { boundary.update(realDt, xrFrame, base, camera.position, [], elapsed); if (boundary.ready) table.sheltered(); }
-      if (table.on) table.scan(realDt, xrFrame, base, renderer.xr.getSession(), camera.position, facing.set(0, 0, -1).applyQuaternion(camera.quaternion));
-      else if (roomMode) {
+      if (table.on && !table.small) table.scan(realDt, xrFrame, base, renderer.xr.getSession(), camera.position, facing.set(0, 0, -1).applyQuaternion(camera.quaternion));
+      else if (roomMode && !table.on) {
         const wasBuilt = room.built;
         room.scan(realDt, xrFrame, base, renderer.xr.getSession(), camera.position);
         if (room.built && !wasBuilt) { roomNote = 9; ui.say('Your room', 'Everything in it can be broken', '#bfe8ff', 3.5); fx.sfx.fanfare(true); if (roomNext) { const next = roomNext; roomNext = null; setLoadout(battlePowers === 'elements' ? ELEMENTS : WIZARD, false); game.start(next as 'haunt'); } }
@@ -931,7 +947,7 @@ async function start() {
     const breathe = mount.riding ? bending.grips.R ?? bending.grips.L : null;
     if (mount.riding) bending.grips.R = bending.grips.L = null;
     mount.update(ui.open ? 0 : realDt, worldDt, breathe);
-    body.dragonReady = mount.tamed && !roomMode && !titan.active;
+    body.dragonReady = mount.tamed && !inRoom() && !titan.active;
 
     const aim = aimOverride !== undefined ? aimOverride : inVR ? xr.aim() : desktopActive ? desktopAim() : null;
     const bend = !!power().move;
@@ -958,7 +974,7 @@ async function start() {
     else { xr.cupping[0] = xr.cupping[1] = false; if (table.on) table.fingers.hush(); }
 
     // a table full of village is heard from close by, however far off your giant ears are
-    if (table.on) ear.copy(stage.head).sub(table.centre).multiplyScalar(0.2).add(table.centre); else ear.copy(stage.head);
+    if (table.on && !table.small) ear.copy(stage.head).sub(table.centre).multiplyScalar(0.2).add(table.centre); else ear.copy(stage.head);
     fx.sfx.listen(ear, camera.getWorldDirection(earFwd), earUp.set(0, 1, 0).applyQuaternion(camera.getWorldQuaternion(earTurn)));
     stage.brand = '';
     game.update(worldDt, realDt);
@@ -970,7 +986,7 @@ async function start() {
     horde.update(worldDt);
     titan.allowed = !roomMode;
     titan.watch(worldDt, horde.list, !game.playing);
-    body.giantReady = titan.ready;
+    body.giantReady = titan.ready || table.small;
     if (titan.ready && !giantWas && !ui.open && giantTold < (game.playing ? 4 : 1)) { giantTold++; ui.say('Giant form is ready', inVR ? 'Hold both arms up to the sky' : 'Press B', '#ffd98a', 3); fx.sfx.charge(0.6); }
     giantWas = titan.ready;
     folk.update(worldDt, horde.list);
@@ -978,10 +994,10 @@ async function start() {
     tower.update(ui.open ? 0 : realDt, worldDt);
     robes.update(realDt, camera, player.scale.x, true);
     robes.mirror(realDt, tower.stand, camera, TOWER_Y);
-    weather.indoors = roomMode;
+    weather.indoors = inRoom();
     weather.update(worldDt, realDt);
     nature.update(worldDt);
-    if (!roomMode) wilds.update(worldDt, ui.open ? 0 : realDt, game.fighting);
+    if (!inRoom()) wilds.update(worldDt, ui.open ? 0 : realDt, game.fighting);
     village.update(worldDt);
 
     // --- physics; when a huge collapse makes a step expensive, step every other frame so the view stays smooth
@@ -1018,21 +1034,21 @@ async function start() {
     // a cut mountain grinds as it slides
     if (world.rumbling && rumbleCd <= 0) { rumbleCd = 0.7; fx.sfx.rumble(1.6, 0.5); stage.onHaptic(0.35, 250); }
 
-    if (!roomMode && !ui.open) fx.motes(stage.head, realDt);
+    if (!inRoom() && !ui.open) fx.motes(stage.head, realDt);
     fx.eye.copy(stage.head);
     fx.update(dt > 0 ? dt : realDt * 0.2);
     shade!.update(realDt);
-    beams.update(realDt, elapsed, stage.head, world.sunDir, world.sunColor, roomMode || table.on ? 0 : world.beamK);
+    beams.update(realDt, elapsed, stage.head, world.sunDir, world.sunColor, inRoom() ? 0 : world.beamK);
     terrain.update(elapsed, here());
     meadow.update(here(), realDt);
     water.setLight(world.daylight, world.skyColor);
     scenery.update(realDt, world.daylight, world.skyColor);
     world.update(realDt);
     ui.update(realDt, game.pain, game.playing && game.hp < 30, elapsed);
-    hud.stand(table.on ? player : null, (bar) => table.sign(bar, camera.position));
-    hud.setVitals(!game.playing || boons.open || game.staged ? null : game.mode === 'table' ? { hp: game.townHp / TOWN_HP, hpText: String(game.townHp), status: `${game.status}   ·   ${game.level.name}`, shield: false, lift: null, giant: null, perks: [], town: null } : game.mode === 'trial' ? { clock: true, hp: game.trials.part, hpText: game.trials.clock, status: game.trials.status, shield: false, lift: null, giant: null, perks: [], town: null } : {
+    hud.stand(table.on && !table.small ? player : null, (bar) => table.sign(bar, camera.position));
+    hud.setVitals(!game.playing || boons.open || game.staged ? null : game.mode === 'table' && !table.small ? { hp: game.townHp / TOWN_HP, hpText: String(game.townHp), status: `${game.status}   ·   ${game.level.name}`, shield: false, lift: null, giant: null, perks: [], town: null } : game.mode === 'trial' ? { clock: true, hp: game.trials.part, hpText: game.trials.clock, status: game.trials.status, shield: false, lift: null, giant: null, perks: [], town: null } : {
       hp: game.hp / game.maxHp, hpText: String(Math.max(0, Math.ceil(game.hp))), status: `${game.status}   ·   ${game.level.name}`, shield: bending.guard > 0,
-      lift: roomMode ? null : locomotion.lift, giant: roomMode ? null : { k: titan.meter, on: titan.active }, perks: boons.held, town: game.mode === 'defend' ? { hp: game.townHp, max: TOWN_HP } : null,
+      lift: inRoom() ? null : locomotion.lift, giant: roomMode ? null : { k: titan.meter, on: titan.active }, perks: boons.held, town: game.mode === 'defend' || game.mode === 'table' ? { hp: game.townHp, max: TOWN_HP } : null,
     });
 
     // --- shadows are only redrawn when something that casts one has moved

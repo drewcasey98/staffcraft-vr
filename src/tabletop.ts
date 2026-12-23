@@ -10,6 +10,8 @@ import { rockGeometry } from './scenery';
 import type { Bench, Outposts } from './outposts';
 import { Fingers } from './fingers';
 import { Cup } from './cup';
+import { Shrink, type Setting } from './shrink';
+import type { Piece } from './pieces';
 import type { HandPose } from './gear';
 
 /**
@@ -21,7 +23,8 @@ import type { HandPose } from './gear';
  * Your hands reach right into it. Pinch a golem to pick it up and throw it,
  * sweep a hand through a crowd, or bring a palm down on the table. Either hand
  * takes hold of roofs, houses and trees (fingers.ts), scoops up water (cup.ts)
- * and moves the towers along the edge (outposts.ts). A left pinch on nothing
+ * and moves the towers along the edge (outposts.ts). A carved figure of you
+ * waits there as well: stood in a street, it takes you down there (shrink.ts). A left pinch on nothing
  * moves the whole village; with both hands, turns and sizes it.
  */
 export const TABLE = { x: 2, z: -4, r: 33 }; // the piece on show: it depends on the map
@@ -69,6 +72,11 @@ export class Tabletop {
   private v = new THREE.Vector3();
   readonly fingers: Fingers;
   readonly cup: Cup;
+  readonly shrink: Shrink;
+  /** What was taken off the table for being past its edge. */
+  private away: Piece[] = [];
+  /** The land closes round the player, who is as small as its people now, or lets go of them again. */
+  onSmall: (on: boolean) => void = () => {};
   private poses: (HandPose | null)[] = [null, null];
   private readonly within = (x: number, z: number, pad = 0) => this.inside(x, z, pad);
   onNote: (title: string, sub: string) => void = () => {};
@@ -79,9 +87,12 @@ export class Tabletop {
   /** The outline arrived late: until it has a place, it can still move. */
   sheltered() { if (this.on && !this.placed) { this.real = this.shelter(this.at, this.real, 0.34); this.apply(); } }
 
-  constructor(private stage: Stage, private player: THREE.Group, private horde: Horde, private posts: Outposts) {
+  constructor(private stage: Stage, private player: THREE.Group, private horde: Horde, private posts: Outposts, atlas: THREE.DataArrayTexture) {
     this.fingers = new Fingers(stage, horde);
     this.cup = new Cup(stage, horde);
+    this.setting = { player, scale: 66, turn: 0, home: new THREE.Vector3(), spot: new THREE.Vector3(), face: 0, inside: (x, z, pad) => this.inside(x, z, pad) };
+    this.shrink = new Shrink(stage, atlas, player);
+    this.shrink.onSmall = (on, at) => { if (on) this.enter(at); else this.leave(); };
     this.fingers.onNote = (title, sub) => this.onNote(title, sub);
     this.cup.onNote = (title, sub) => this.onNote(title, sub);
     this.hover = new THREE.Mesh(new THREE.TorusGeometry(1, 0.06, 6, 36).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffe07a', transparent: true, opacity: 0.9, fog: false, toneMapped: false }));
@@ -92,6 +103,8 @@ export class Tabletop {
     player.add(this.halo);
   }
 
+  /** The player is down in the village, and walks about in it. */
+  get small() { return this.on && this.shrink.small; }
   get scale() { return TABLE.r / this.real; }
   /** How much bigger a hand is than it was made for (1 on a table of the usual size). */
   private get reach() { return this.scale / 66; }
@@ -121,31 +134,74 @@ export class Tabletop {
       this.real = this.shelter(this.at, this.real, 0.34);
     }
     this.again = false;
-    KEEP.value.set(TABLE.x, TABLE.z, TABLE.r, 1);
-    s.world.bare = true;
-    this.onAlone(true);
-    s.world.keep = (x, z) => this.inside(x, z, 1.5);
-    s.terrain.crop(true);
+    this.cut(true);
     this.build();
     this.trim();
     this.apply();
   }
 
+  /** Only the piece on the table is there, or the whole land with its sky. */
+  private cut(on: boolean) {
+    const s = this.stage;
+    if (on) KEEP.value.set(TABLE.x, TABLE.z, TABLE.r, 1); else KEEP.value.w = 0;
+    s.world.bare = on;
+    this.onAlone(on);
+    s.world.keep = on ? (x, z) => this.inside(x, z, 1.5) : null;
+    s.terrain.crop(on);
+    for (const m of [this.slab, this.shade, this.skirt]) if (m) m.visible = on;
+  }
+
+  // ---------------------------------------------------------------- down into it and back
+
+  private readonly setting: Setting;
+  private get place(): Setting {
+    const S = this.setting, b = this.posts.beside(-1.15, this.bench);
+    S.scale = this.scale; S.turn = this.turn; this.home(S.home);
+    S.spot.copy(b.at); S.face = b.face;
+    this.shrink.sign(b.label, b.turn);
+    return S;
+  }
+
+  /** The dark lifts, and the street is a street. */
+  private enter(at: THREE.Vector3) {
+    this.fingers.hush(); this.cup.clear();
+    this.hover.visible = this.halo.visible = false;
+    this.cut(false);
+    this.stage.physics.recall(this.away);
+    this.away = [];
+    this.player.scale.setScalar(1);
+    this.player.rotation.set(0, this.turn, 0);
+    this.from = null; this.dragging = false;
+    this.onSmall(true);
+    this.settleAt(at.x, at.z, this.turn);
+  }
+  /** Stands the player somewhere, on their own feet. */
+  settleAt: (x: number, z: number, yaw: number) => void = () => {};
+
+  private leave() {
+    this.cut(true);
+    this.trim();
+    this.was = [null, null]; this.palmWas = [null, null]; this.leftWas = false;
+    this.onSmall(false);
+  }
+
+  /** Back to being a giant at a table. `sent`: knocked out of the village. */
+  grow(sent = false) { if (this.small) this.shrink.rise(sent); }
+
   /** `again`: only to put another map in its place. */
   end(again = false) {
     if (!this.on) return;
+    if (this.small) this.leave();
     this.on = false;
+    this.shrink.clear();
+    this.away = [];
     this.again = again;
     this.posts.clear();
     this.fingers.clear();
     this.cup.clear();
     this.held = null;
     this.hover.visible = this.halo.visible = false;
-    KEEP.value.w = 0;
-    this.stage.world.bare = false;
-    this.onAlone(false);
-    this.stage.world.keep = null;
-    this.stage.terrain.crop(false);
+    this.cut(false);
     for (const m of [this.slab, this.shade, this.skirt]) if (m) { this.stage.scene.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
     this.slab = this.shade = this.skirt = null;
     this.player.scale.setScalar(1);
@@ -154,7 +210,7 @@ export class Tabletop {
 
   /** Takes away every building that is not on the table. Whole ones only, so nothing is cut in half. Call after each rebuild, which brings them back. */
   trim() {
-    if (!this.on) return;
+    if (!this.on || this.small) return;
     const physics = this.stage.physics, keep = new Map<number, boolean | null>();
     for (const p of [...physics.pieces]) {
       if (p.gone || (p.owner && p.temp)) continue; // (golems are made of pieces too)
@@ -165,7 +221,7 @@ export class Tabletop {
         k = !box || box.max.x - box.min.x > 26 || box.max.y - box.min.y > 26 ? null : this.inside((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, 3);
         keep.set(p.structure, k);
       }
-      if (!(k ?? this.inside(p.pos.x, p.pos.z, 0.8)) || (p.kind === 'kinematic' && !this.inside(p.pos.x, p.pos.z, 7))) physics.remove(p);
+      if (!(k ?? this.inside(p.pos.x, p.pos.z, 0.8)) || (p.kind === 'kinematic' && !this.inside(p.pos.x, p.pos.z, 7))) { if (!p.temp) this.away.push(p); physics.remove(p); }
     }
   }
 
@@ -249,10 +305,14 @@ export class Tabletop {
     const K = this.scale, p = this.player;
     p.scale.setScalar(K);
     p.rotation.set(0, this.turn, 0);
-    this.v.copy(this.at).multiplyScalar(K).applyAxisAngle(THREE.Object3D.DEFAULT_UP, this.turn);
-    p.position.set(TABLE.x - this.v.x, this.low - this.v.y, TABLE.z - this.v.z);
+    this.home(p.position);
     p.updateMatrixWorld(true);
     this.centre.y = this.stage.terrain.height(TABLE.x, TABLE.z);
+  }
+
+  private home(out: THREE.Vector3) {
+    this.v.copy(this.at).multiplyScalar(this.scale).applyAxisAngle(THREE.Object3D.DEFAULT_UP, this.turn);
+    return out.set(TABLE.x - this.v.x, this.low - this.v.y, TABLE.z - this.v.z);
   }
 
   /** Somewhere to stand has been settled on: by finding a table, or by the player's own hand. */
@@ -268,7 +328,7 @@ export class Tabletop {
    * space is recentred, say).
    */
   scan(dt: number, frame: XRFrame | null, base: XRReferenceSpace | null, session: XRSession | null, head: THREE.Vector3, look: THREE.Vector3) {
-    if (!this.on || !frame || !base) return;
+    if (!this.on || this.small || this.shrink.moving || !frame || !base) return;
     this.waited += dt;
     if ((this.scanT -= dt) > 0) return;
     this.scanT = 0.4;
@@ -353,6 +413,13 @@ export class Tabletop {
   update(realDt: number, dt: number, palms: (THREE.Vector3 | null)[], points: (THREE.Vector3 | null)[], leftPinch: boolean, rightPinch: boolean, poses: (HandPose | null)[] = [null, null], flat: (THREE.Vector3 | null)[] = [null, null], head = new THREE.Vector3(0, 1.5, 0)) {
     if (!this.on || realDt <= 0) return;
     this.poses = poses;
+    const away = this.shrink.update(realDt, this.place, points, this.stage.camera.position) || this.small;
+    this.posts.tuck(away);
+    if (away) {
+      this.posts.update(realDt, dt, this.bench, [null, null], head);
+      this.leftWas = leftPinch;
+      return;
+    }
     // (a palm that faces up is holding something, not feeling for a table)
     this.feel(realDt, flat.map((p, i) => ((poses[i]?.up.y ?? -1) > 0 ? null : p)), head);
     if (this.way) {
@@ -363,10 +430,10 @@ export class Tabletop {
       if (k >= 1) { this.way = null; this.stage.fx.sfx.restore(); this.stage.fx.sfx.click(); this.stage.onHaptic(0.5, 50); }
     }
     // the left hand takes hold of a tower or a piece of the village, if there is one there, or else of all of it
-    if (leftPinch && !this.leftWas && !this.posts.grab(0, points[0]) && !this.cup.holds(0)) this.fingers.grab(0, points[0], poses[0], this.reach);
-    if (!leftPinch && this.leftWas) { this.posts.drop(0); this.fingers.drop(0, this.reach, this.within); }
+    if (leftPinch && !this.leftWas && !this.posts.grab(0, points[0]) && !this.shrink.grab(0, points[0], this.reach) && !this.cup.holds(0)) this.fingers.grab(0, points[0], poses[0], this.reach);
+    if (!leftPinch && this.leftWas) { this.posts.drop(0); this.shrink.drop(0, this.place); this.fingers.drop(0, this.reach, this.within); }
     this.leftWas = leftPinch;
-    const [busyL, busyR] = [this.posts.holds(0) || this.fingers.holds(0) || this.cup.holds(0), !!this.held || this.posts.holds(1) || this.fingers.holds(1)];
+    const [busyL, busyR] = [this.posts.holds(0) || this.shrink.holds(0) || this.fingers.holds(0) || this.cup.holds(0), !!this.held || this.posts.holds(1) || this.shrink.holds(1) || this.fingers.holds(1)];
     this.move(points, leftPinch && !busyL, rightPinch && !busyR);
     const s = this.stage, fx = s.fx, K = this.scale, big = this.reach;
     this.posts.update(realDt, dt, this.bench, points, head);
@@ -383,7 +450,7 @@ export class Tabletop {
     this.hover.visible = !!near || !!post;
     if (post) { this.hover.position.copy(post.at).setY(post.at.y + 0.3); this.hover.scale.setScalar(post.r); }
     this.cup.update(realDt, poses, [leftPinch, rightPinch], K, this.low, this.within);
-    this.fingers.update(realDt, points, poses, [leftPinch || this.cup.open(0) || !!this.posts.hintFor(points[0]), busyR || !!near || !!post || this.cup.open(1) || rightPinch || (leftPinch && !busyL)], big, this.low, this.within);
+    this.fingers.update(realDt, points, poses, [leftPinch || this.cup.open(0) || !!this.posts.hintFor(points[0]) || this.shrink.hint(points[0], this.reach) || this.shrink.holds(0), busyR || this.shrink.hint(points[1], this.reach) || !!near || !!post || this.cup.open(1) || rightPinch || (leftPinch && !busyL)], big, this.low, this.within);
     if (near) { this.hover.position.copy(near.root).setY(near.root.y + 0.3); this.hover.scale.setScalar(near.radius * 1.7); }
 
     // --- a hand swept through them, or brought down flat
@@ -422,10 +489,11 @@ export class Tabletop {
 
   /** The right hand pinched. True if it caught someone. */
   grab(at: THREE.Vector3 | null) {
-    if (!this.on || !at) return false;
+    if (!this.on || !at || this.small) return false;
+    if (this.shrink.moving) return true;
     if (this.cup.holds(1)) return true; // a hand full of water casts nothing
     const e = this.nearest(at);
-    if (!e) return this.posts.grab(1, at) || this.fingers.grab(1, at, this.poses[1], this.reach);
+    if (!e) return this.posts.grab(1, at) || this.shrink.grab(1, at, this.reach) || this.fingers.grab(1, at, this.poses[1], this.reach);
     this.held = e;
     e.carried = true;
     this.last.copy(at);
@@ -436,10 +504,12 @@ export class Tabletop {
   }
 
   /** Is the left hand busy with the whole village? */
-  get steering() { return this.leftWas && !this.posts.holds(0) && !this.fingers.holds(0) && !this.cup.holds(0); }
+  get steering() { return !this.small && this.leftWas && !this.posts.holds(0) && !this.shrink.holds(0) && !this.fingers.holds(0) && !this.cup.holds(0); }
 
   letGo() {
+    if (this.small) return;
     this.posts.drop(1);
+    this.shrink.drop(1, this.place);
     this.fingers.drop(1, this.reach, this.within);
     const e = this.held;
     if (!e) return;
