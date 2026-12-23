@@ -346,6 +346,8 @@ export class Beams {
 
 /** Called every frame with the sun as it stands. */
 /** What lights smoke, dust and spray: the sun on one side of a puff, the open sky all round it. */
+/** The height of a real floor, where smoke thins out instead of being cut off by it. */
+export const puffFloor = { value: -1e4 };
 export const puffSun = { value: new THREE.Color(1, 1, 1) }, puffSky = { value: new THREE.Color(1, 1, 1) }, sunAt = uHazeDir;
 /** The same as one colour, for streams and ribbons. Never quite dark, so that a power can be seen at night. */
 export const flowLight = { value: new THREE.Color(1, 1, 1) };

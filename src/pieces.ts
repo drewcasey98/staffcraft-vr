@@ -1137,6 +1137,16 @@ export class Physics {
     this.write(p);
   }
 
+  /** Takes pieces out of sight and out of the way, or brings them back, without anything that rests on them noticing. */
+  veil(list: Piece[], on: boolean) {
+    for (const p of list) {
+      if (p.gone) continue;
+      p.locked = on; p.collider?.setEnabled(!on);
+      if (on) p.pool?.hide(p); else this.write(p);
+    }
+    this.flush();
+  }
+
   /** Puts back pieces that were only out of the way for a while (what has been removed, and nothing else). */
   recall(list: Piece[]) {
     for (const p of list) if (p.gone && this.disturbed.delete(p)) this.back(p);

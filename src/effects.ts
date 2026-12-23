@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SPELLS, airy, puffSky, puffSun, spellAt, spellColor, sunAt } from './light';
+import { SPELLS, airy, puffFloor, puffSky, puffSun, spellAt, spellColor, sunAt } from './light';
 import { BURN, CLOUD, DOT, FLAME, GLINT, SPLASH, STREAK, pictureOf, spriteAtlas } from './sprites';
 import { Sfx } from './sound';
 import { FLOW_STYLES, Flows, flowMaterial, noiseTexture } from './flow';
@@ -72,11 +72,11 @@ export class Particles {
     }
     const smoke = !additive && !flame;
     mat.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, { uNow: clock, uNoise: { value: noiseTexture() }, uSunAt: sunAt, uPuffSun: puffSun, uPuffSky: puffSky, uSpellAt: spellAt, uSpellColor: spellColor });
+      Object.assign(shader.uniforms, { uNow: clock, uNoise: { value: noiseTexture() }, uSunAt: sunAt, uPuffSun: puffSun, uPuffSky: puffSky, uFloor: puffFloor, uSpellAt: spellAt, uSpellColor: spellColor });
       shader.vertexShader = /* glsl */ `
         attribute float aSize; attribute vec4 aLook; varying vec4 vLook; varying float vNear;
         ${additive ? 'attribute vec3 aVel;' : ''}
-        ${smoke ? `uniform vec3 uSunAt; uniform vec4 uSpellAt[${SPELLS}]; uniform vec3 uSpellColor[${SPELLS}]; varying vec3 vSun; varying vec3 vGlow;` : ''}
+        ${smoke ? `uniform vec3 uSunAt; uniform vec4 uSpellAt[${SPELLS}]; uniform vec3 uSpellColor[${SPELLS}]; uniform float uFloor; varying vec2 vAbove; varying vec3 vSun; varying vec3 vGlow;` : ''}
       ` + shader.vertexShader
         .replace('gl_PointSize = size;', /* glsl */ `
           float grown = size * aSize;
@@ -91,6 +91,7 @@ export class Particles {
           vLook.y -= atan(viewMatrix[1].x, viewMatrix[1].y);
           vNear = smoothstep(0.12, 0.75, - mvPosition.z);
           ${smoke ? /* glsl */ `
+          vAbove = vec2(position.y - uFloor, grown / projectionMatrix[1][1]);
           vSun = normalize(mat3(viewMatrix) * uSunAt);
           vGlow = vec3(0.0);
           for (int i = 0; i < ${SPELLS}; i++) { float d = distance(position, uSpellAt[i].xyz) / max(uSpellAt[i].w, 0.01); vGlow += uSpellColor[i] * max(0.0, 1.0 - d) / (1.0 + d * d * 30.0); }
@@ -101,11 +102,14 @@ export class Particles {
       // each particle turns its picture by its own angle
       shader.fragmentShader = /* glsl */ `
         varying vec4 vLook; varying float vNear; uniform sampler2D uNoise; uniform float uNow;
-        ${smoke ? 'uniform vec3 uPuffSun; uniform vec3 uPuffSky; varying vec3 vSun; varying vec3 vGlow;' : ''}
+        ${smoke ? 'uniform vec3 uPuffSun; uniform vec3 uPuffSky; varying vec2 vAbove; varying vec3 vSun; varying vec3 vGlow;' : ''}
         ${flame ? BURN : ''}
       ` + shader.fragmentShader
         .replace('#include <map_particle_fragment>', /* glsl */ `
           vec2 pc = gl_PointCoord - 0.5;
+          // the picture gets pulled about below, so it has to be gone before the edge of its square
+          vec2 rim2 = abs(pc); float inside = 1.0 - smoothstep(0.38, 0.5, max(rim2.x, rim2.y));
+          ${smoke ? 'inside *= smoothstep(0.0, 0.22, abs(vAbove.x + (0.5 - gl_PointCoord.y) * vAbove.y));' : ''}
           float cs = cos(vLook.y), sn = sin(vLook.y);
           pc = vec2(pc.x * cs - pc.y * sn, pc.x * sn + pc.y * cs);
           ${flame ? /* glsl */ `
@@ -125,10 +129,10 @@ export class Particles {
           // a big roll of fire chokes on its own soot
           float soot = puff * (1.0 - smoothstep(0.0, 0.42, heat)) * smoothstep(0.25, 0.7, age);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.028, 0.022, 0.02), soot * 0.86);
-          diffuseColor.a *= body * vNear;
+          diffuseColor.a *= body * vNear * inside;
           float cover = mix(0.72, 0.94, max(soot, puff * 0.6));` : smoke ? /* glsl */ `
           float eaten = age * age * 0.5;
-          diffuseColor.a *= smoothstep(eaten, eaten + (vLook.x > 12.5 ? 0.2 : 0.4), pic.r) * vNear;
+          diffuseColor.a *= smoothstep(eaten, eaten + (vLook.x > 12.5 ? 0.2 : 0.4), pic.r) * vNear * inside;
           vec2 lean = pic.gb * 2.0 - 1.0;
           lean = vec2(lean.x * cs - lean.y * sn, lean.x * sn + lean.y * cs);
           vec3 out3 = vec3(lean, sqrt(max(0.0, 1.0 - dot(lean, lean))));

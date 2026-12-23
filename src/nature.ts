@@ -60,6 +60,9 @@ export class Nature {
   private srcOpen: THREE.Vector3 | null = null;
   private fountainMesh: THREE.Mesh;
   private wellMesh: THREE.Mesh;
+  /** While the land isn't to be seen at all. */
+  set hidden(on: boolean) { this.unseen = on; this.showVessels(); }
+  private unseen = false;
   private v = new THREE.Vector3();
   private c = new THREE.Color();
 
@@ -75,9 +78,9 @@ export class Nature {
 
   private showVessels() {
     const f = this.fountain / FOUNTAIN.full, w = this.well / WELL.full;
-    this.fountainMesh.visible = f > 0.01;
+    this.fountainMesh.visible = f > 0.01 && !this.unseen;
     this.fountainMesh.scale.y = 0.06 + 0.46 * f;
-    this.wellMesh.visible = w > 0.01;
+    this.wellMesh.visible = w > 0.01 && !this.unseen;
     this.wellMesh.scale.y = 0.05 + 0.6 * w;
   }
 

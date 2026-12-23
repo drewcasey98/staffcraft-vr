@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Stage } from './stage';
 import type { Piece } from './pieces';
 import { TILE, pieceMaterial } from './atlas';
-import type { Cover, Den } from './imps';
+import type { Cover, Den, Doorway } from './imps';
 import { within } from './route';
 
 /** A flat surface of the real room, as the headset reports it. The surface lies in its own XZ plane. */
@@ -43,6 +43,7 @@ function material(label: string): { tile: number; tint: string } {
  * appears, because you can still bump into the real thing.
  */
 export class Room implements Den {
+  door: (() => Doorway) | null = null;
   /** True once the room has been built from a scan. */
   built = false;
   /** A short description of what was found, for the wrist display. */
@@ -51,7 +52,9 @@ export class Room implements Den {
   readonly covers: Cover[] = [];
   private min = new THREE.Vector2();
   private max = new THREE.Vector2();
-  private walls: { at: THREE.Vector3; into: THREE.Vector3 }[] = [];
+  private walls: { at: THREE.Vector3; into: THREE.Vector3; wide: number }[] = [];
+  /** The walls and the ceiling. */
+  private shell = -1;
   private pieces: Piece[] = [];
   private structures = new Set<number>();
   private ghostCount = 0;
@@ -218,7 +221,7 @@ export class Room implements Den {
     interface Block { p: THREE.Vector3; q: THREE.Quaternion; size: THREE.Vector3; label: string; structure: number }
     const blocks: Block[] = [];
     const shell = physics.newStructure();
-    this.structures.add(shell);
+    this.structures.add(shell); this.shell = shell;
     const pos = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), normal = new THREE.Vector3();
     const extent = new THREE.Box3();
     let walls = 0, things = 0;
@@ -249,7 +252,7 @@ export class Room implements Den {
         if (pl.label && pl.label !== 'wall' && pl.label !== 'other') continue;
         slab(pl.matrix, x0, x1, Math.min(0, away * WALL_T), Math.max(0, away * WALL_T), z0, z1, 0.55, 'wall', shell);
         walls++;
-        if (x1 - x0 > 1.2) this.walls.push({ at: pos.clone(), into: normal.clone().multiplyScalar(-away).setY(0).normalize() });
+        if (x1 - x0 > 1.2) this.walls.push({ at: pos.clone(), into: normal.clone().multiplyScalar(-away).setY(0).normalize(), wide: x1 - x0 });
       } else if (pl.label === 'floor' || pos.y < 0.15) {
         continue; // the floor is made below, as one unbreakable piece
       } else if (pl.label === 'ceiling' || pos.y > 1.9) {
@@ -341,6 +344,26 @@ export class Room implements Den {
       return new THREE.Vector3(x, this.floorY, z);
     }
     return null;
+  }
+
+  get floor() { return this.floorY; }
+
+  /** The wall that is best placed to open something in: in front of the player, wide enough, nothing standing against it. */
+  facing(head: THREE.Vector3, look: THREE.Vector3) {
+    let best: (typeof this.walls)[number] | null = null, bs = -Infinity;
+    for (const w of this.walls) {
+      const dx = w.at.x - head.x, dz = w.at.z - head.z, d = Math.hypot(dx, dz) || 1, deep = -(dx * w.into.x + dz * w.into.z);
+      if (deep < 0.6) continue;
+      let s = ((dx * look.x + dz * look.z) / d) * 2 + Math.min(1, w.wide / 2.4) - Math.abs(deep - 2.2) * 0.25;
+      for (const c of this.covers) if (within(c, w.at.x + w.into.x * 0.4, w.at.z + w.into.z * 0.4, 0.5)) s -= c.height > 0.5 ? 1.2 : 0.4;
+      if (s > bs) { bs = s; best = w; }
+    }
+    return best;
+  }
+
+  /** The blocks of a wall within this far (along it) of a point. */
+  blocksAt(at: THREE.Vector3, into: THREE.Vector3, r: number) {
+    return this.pieces.filter((p) => { if (p.structure !== this.shell || !p.windowHome) return false; const dx = p.pos.x - at.x, dz = p.pos.z - at.z; return Math.abs(dx * into.x + dz * into.z) < 0.22 && Math.abs(dx * into.z - dz * into.x) < r; });
   }
 
   breach() {

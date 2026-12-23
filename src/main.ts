@@ -11,7 +11,7 @@ import { land, type RealmId } from './realm';
 import { realm, REALMS, settle } from './realms';
 import { Scenery } from './scenery';
 import { Wilds } from './wilds';
-import { Terrain } from './terrain';
+import { KEEP, Terrain } from './terrain';
 import { World } from './world';
 import { Mount } from './mount';
 import { TABLE, Tabletop } from './tabletop';
@@ -22,7 +22,7 @@ import { SKIES, Weather } from './weather';
 import { Meadow, Water } from './field';
 import { Nature } from './nature';
 import { Fx } from './effects';
-import { Beams, Shade, softLights } from './light';
+import { Beams, Shade, puffFloor, softLights } from './light';
 import { Stage } from './stage';
 import { Spellbook, SPELLS, type Aim } from './spells';
 import { Bending, MOVES } from './elements';
@@ -36,6 +36,8 @@ import './rival';
 import './squad';
 import './masters';
 import './imps';
+import { Warden } from './warden';
+import { Rift } from './rift';
 import { Boons } from './boons';
 import { Villagers } from './villagers';
 import { BOSSES, Game, RIVALS, TOWN_HP, type Mode } from './game';
@@ -178,6 +180,12 @@ async function start() {
   if (land.now.id === 'own') table.shop.sow();
   table.shelter = (at, real, least) => boundary.shelter(at, real, least);
   table.onAlone = (on) => { scenery.hidden = on; };
+  const rift = new Rift(stage, room);
+  rift.onAlone = (on) => {
+    if (on) KEEP.value.set(0, 0, 0.01, 1); else KEEP.value.w = 0;
+    world.bare = on; scenery.hidden = on; nature.hidden = on; world.keep = on ? () => false : null; terrain.crop(on);
+  };
+  Warden.gap = rift;
   posts.onNote = (title, sub) => ui.say(title, sub, '#ffd98a', 2.6);
   const tower = new Tower(stage, horde, atlas);
   const wilds = new Wilds(stage, horde, locomotion);
@@ -232,7 +240,7 @@ async function start() {
     wilds.reset();
     if (touched) folk.resettle();
     if (land.now.id === 'own') table.shop.mow();
-    if (table.on) { if (!table.small) table.trim(); } else if (roomMode) clearSite();
+    if (table.on) { if (!table.small) table.trim(); } else if (roomMode) { clearSite(); rift.trim(); }
     fx.clearMarks();
     fx.sfx.restore();
     renderer.shadowMap.needsUpdate = true;
@@ -418,7 +426,7 @@ async function start() {
       room: roomMode, fighting: game.playing, best: game.best, difficulty: game.difficulty, powers: battlePowers,
       foes: BOSSES.map((b) => ({ ...b, ...here[b.id] })), foe: game.pick, rivals: RIVALS.map((r) => ({ ...r, ...here[r.id] })), rival: game.rivalPick,
       mission: game.story.index, open: game.saga.open, stars: game.saga.stars, trial: game.trials.index, medals: game.trials.medals, trialNotes: game.trials.notes,
-      table: game.tableMap, guest: game.guest, works: { coins: game.works.coins, rows: game.works.rows }, wear: wardrobe.list, map, sky: weather.pick, tamed: mount.tamed,
+      table: game.tableMap, guest: game.guest, hole: game.hole, works: { coins: game.works.coins, rows: game.works.rows }, wear: wardrobe.list, map, sky: weather.pick, tamed: mount.tamed,
       where: (mode, index) => (mode === 'table' ? game.tableMap : roomMode || game.homeOnly(mode, realm(map), index, index) ? 'emberfall' : map),
       music: music.volume, voice: Voices.recorded ? voices.volume : null, sound: fx.sfx.volume, snap: locomotion.snapTurn, buzz,
     });
@@ -497,6 +505,7 @@ async function start() {
     buzz: (on) => { buzz = on; try { localStorage.setItem('staffcraft.buzz', on ? '1' : '0'); } catch { /* private browsing */ } pushMenu(); },
     pick: (row, index) => { game.choose(row as Mode, index); pushMenu(); },
     dragon: () => callDragon(),
+    hole: (n) => { game.hole = n; pushMenu(); },
     guest: (n) => { game.guest = n; pushMenu(); },
     table: (id) => { game.tableMap = realm(id).id; try { localStorage.setItem('staffcraft.table', game.tableMap); } catch { /* private browsing */ } pushMenu(); },
     build: (id) => { const ok = game.works.buy(id); if (ok) { wardrobe.check(game.done); pushMenu(); } return ok; },
@@ -682,6 +691,15 @@ async function start() {
   }
 
   /** Mixed reality: stand the player's real floor on a level spot outside the village gate, clear of trees. */
+  /** The rift in the wall is there for as long as the battle that comes out of it. */
+  const riftUpdate = (dt: number) => {
+    const wanted = roomMode && !table.on && room.built && game.torn && game.playing;
+    if (wanted && !rift.on) { if (rift.begin(facing.set(0, 0, -1).applyQuaternion(stage.look))) room.door = () => rift.way(); }
+    else if (!wanted && rift.on && (rift.want = 0, rift.open < 0.04 || !roomMode || table.on || !room.built)) { room.door = null; rift.end(); }
+    if (wanted) rift.want = game.gape;
+    puffFloor.value = roomMode && !table.on && room.built ? room.floor : -1e4;
+    rift.update(dt, stage.head);
+  };
   const enterRoom = () => {
     game.start('free');
     const top = clearSite();
@@ -1021,6 +1039,7 @@ async function start() {
     fx.sfx.listen(ear, camera.getWorldDirection(earFwd), earUp.set(0, 1, 0).applyQuaternion(camera.getWorldQuaternion(earTurn)));
     stage.brand = '';
     game.update(worldDt, realDt);
+    riftUpdate(realDt);
     music.play(tower.on ? 'hearth' : game.tune, tower.on ? 0 : game.heat, game.closing);
     cinema.update(ui.open ? 0 : realDt);
     voices.update(realDt, ui.open || cinema.titles);
@@ -1155,7 +1174,7 @@ async function start() {
         setRoomMode: (on: boolean) => { if (on) { roomMode = true; enterRoom(); } else leaveRoom(); },
         setLook: (y: number, p: number) => { yaw = y; pitch = p; },
         setQuality: (q: number) => { quality = q; applyQuality(); },
-        gear, wardrobe, robes, wearing, dye: { setDye, recolor }, curled, JOINTS, setWorn: (f: typeof testWorn) => { testWorn = f; }, cinema, snap, tower, goHome, setTips: (f: typeof testTips) => { testTips = f; }, pushMenu, titan, weather, mount, table, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
+        gear, wardrobe, robes, wearing, dye: { setDye, recolor }, curled, JOINTS, setWorn: (f: typeof testWorn) => { testWorn = f; }, cinema, snap, tower, goHome, setTips: (f: typeof testTips) => { testTips = f; }, pushMenu, titan, weather, mount, table, rift, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
         setGrips: (f: (() => Aim | null) | null) => { testGrips = f; },
         meadow, water, nature, voices, body, bodyMove, wilds, scenery, land, travel, setMap: (id: RealmId) => { map = id; },
       },

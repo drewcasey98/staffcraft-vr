@@ -1,9 +1,12 @@
 import * as THREE from 'three';
-import { Enemy, golemParts, Horde } from './enemies';
+import { ease, Enemy, golemParts, Horde } from './enemies';
 import { crosses, detour, within, type Block } from './route';
 
 /** Something in the real room to hide behind. */
 export interface Cover extends Block { height: number; structure: number }
+
+/** A way in from somewhere else: along a path, over a sill, onto the floor. */
+export interface Doorway { path: THREE.Vector3[]; sill: THREE.Vector3; inside: THREE.Vector3 }
 
 /** What the golems that get into the house know about it. */
 export interface Den {
@@ -17,6 +20,8 @@ export interface Den {
   stands(c: Cover): boolean;
   /** Knock a hole in a wall and return the place in front of it. */
   breach(): THREE.Vector3 | null;
+  /** Set while there is a rift in the wall: everybody uses that. */
+  door?: (() => Doorway) | null;
 }
 
 const STONE = '#c9a56a';
@@ -33,7 +38,9 @@ function indoors(big: boolean) {
  * than arm's length: the player is in a real room and shouldn't back into it.
  */
 export class Imp extends Enemy {
-  private state: 'rise' | 'run' | 'lurk' | 'lean' | 'throw' | 'windup' | 'recover' | 'sink' = 'rise';
+  private door: Doorway | null = null;
+  private step = 0;
+  private state: 'climb' | 'rise' | 'run' | 'lurk' | 'lean' | 'throw' | 'windup' | 'recover' | 'sink' = 'rise';
   private t = 0;
   private phase = Math.random() * 6;
   private readonly spot = new THREE.Vector3();
@@ -54,6 +61,8 @@ export class Imp extends Enemy {
     this.lift = -this.height;
     this.radius *= 0.75;
     if (big) this.addBar(0.8);
+    this.door = horde.den?.door?.() ?? null;
+    if (this.door) { this.state = 'climb'; this.lift = 0; this.root.copy(this.door.path[0]); return; }
     this.dust(1);
     this.stage.fx.sfx.at(this.root).crack();
   }
@@ -61,7 +70,7 @@ export class Imp extends Enemy {
   private get den() { return this.horde.den; }
   private dust(n: number) { for (let i = 0; i < 3 * n; i++) this.stage.fx.dust(this.way.set(this.root.x + (Math.random() - 0.5) * 0.4, this.root.y + 0.05, this.root.z + (Math.random() - 0.5) * 0.4).clone(), 0.35 * this.scale * 2); }
 
-  protected reeling() { if (this.state !== 'rise') { this.state = 'recover'; this.t = 0.3; } this.lift = 0; this.duck = 0; }
+  protected reeling() { if (this.state !== 'rise' && this.state !== 'climb') { this.state = 'recover'; this.t = 0.3; } this.lift = 0; this.duck = 0; }
   protected hurt() { if (this.state === 'lurk') this.wait = 0; }
 
   /** Choose what to do next: a rush, or another hiding place. */
@@ -128,6 +137,29 @@ export class Imp extends Enemy {
     this.duck += ((this.state === 'lurk' ? 1 : 0) - this.duck) * Math.min(1, dt * 9);
     this.lean = this.duck * 0.75;
     switch (this.state) {
+      case 'climb': {
+        // over the stones at a run, up to the edge, and in with both feet
+        const d = this.door!, path = d.path, last = path.length - 1, from = this.way, inn = this.step > last;
+        this.phase += dt * 11;
+        const sw = Math.sin(this.phase);
+        if (!inn) {
+          const to = path[this.step], gap = this.root.distanceTo(to), go = this.speed * 1.5 * dt;
+          if (gap <= go) { this.root.copy(to); this.step++; this.t = 0; } else this.root.addScaledVector(from.subVectors(to, this.root).normalize(), go);
+          this.face(d.inside, dt, 9);
+          A.legL = sw * 0.9; A.legR = -sw * 0.9; A.armL = -sw * 0.8; A.armR = sw * 0.8; this.lift = Math.abs(Math.cos(this.phase)) * 0.12 * this.scale;
+          return;
+        }
+        const a = path[last], T = 0.42, HANG = this.big ? 0.75 : 0.45;
+        this.face(d.inside, dt, 9);
+        if (this.t < T) { const k = ease(this.t, 0, T); this.root.lerpVectors(a, d.sill, k).y += Math.sin(k * Math.PI) * 0.12; A.armL = A.armR = -2.9 * k; A.legL = 0.5 * k; A.legR = -0.9 * k; }
+        else if (this.t < T + HANG) { this.root.copy(d.sill); A.armL = -2.2; A.armR = -2.2; A.legL = -1.1; A.legR = -1.1; this.lean = 0.4; A.head = Math.sin(this.time * 6) * 0.2 - 0.3; }
+        else {
+          const k = Math.min(1, (this.t - T - HANG) / 0.4);
+          this.root.lerpVectors(d.sill, d.inside, k).y += Math.sin(k * Math.PI) * 0.35; A.armL = A.armR = -2.6 * (1 - k); A.legL = 0.6 * (1 - k); A.legR = -0.6 * (1 - k);
+          if (k >= 1) { this.door = null; this.dust(1); stage.fx.sfx.at(this.root).thud(0.8); A.armL = A.armR = A.legL = A.legR = 0; this.plan(); }
+        }
+        return;
+      }
       case 'rise': {
         const k = Math.max(0, 1 - this.t / 0.9);
         this.lift = -this.height * k;

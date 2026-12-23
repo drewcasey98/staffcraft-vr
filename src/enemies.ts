@@ -91,7 +91,7 @@ export type BossKind = 'colossus' | 'serpent' | 'dragon' | 'cinder';
 export interface Board { centre: THREE.Vector3; r: number; low: number; big: number; scale: number; folk: Villagers | null; inside: (x: number, z: number, pad?: number) => boolean; small: boolean }
 /** Enemies with a job in a squad (squad.ts). */
 export type SquadKind = 'archer' | 'guard' | 'burrower' | 'harrier';
-export type EnemyKind = 'golem' | 'brute' | SquadKind | 'rival' | 'ashka' | 'maren' | 'orrin' | 'sael' | 'totem' | 'board' | 'imp' | 'ogre' | 'drake' | BossKind;
+export type EnemyKind = 'golem' | 'brute' | SquadKind | 'rival' | 'ashka' | 'maren' | 'orrin' | 'sael' | 'totem' | 'board' | 'imp' | 'ogre' | 'drake' | 'warden' | BossKind;
 /** Where a bone is in the world this frame. */
 export interface Bone { p: THREE.Vector3; q: THREE.Quaternion }
 

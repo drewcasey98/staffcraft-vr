@@ -126,6 +126,8 @@ From the start page, choose **Break your own room**, then **Enter Mixed Reality*
 
 **Golems in the House** (on the menu in this mode) sends small golems up through your floor. They run behind your real furniture, duck, and lean out to throw stones; break what they hide behind and they have to find something else. Every fourth wave something bigger comes through a wall. They never come closer than arm's length, and only you break the room, apart from that wall. There are upgrades between waves here too. Clear some space first: you can win without taking a step.
 
+Its menu page also asks **how they get in**. Choose *A rift in the wall* and the wall you are facing tears open instead, on a broken sky with a dead sun. Lean close and the tear widens, so you can put your head through and look around. Golems run up to the sill, climb over it and drop into the room, for four waves. The fifth is the Warden, which is far too big to fit: it looks in, gropes about, and punches through. Its eyes and the jewels in its fists are where it hurts. Beat it and the tear closes.
+
 The real things are of course still there. Where you have destroyed one, a red grid appears as you get close to it, so you do not walk into it. If the headset has no scan of the room it offers to make one; if that brings nothing, you get a plain room around you. You move by really walking: sticks, teleport and flight are off in this mode.
 
 ## A world that powers feed on and change (version 3)
@@ -343,6 +345,8 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/xrInput.ts` | Controllers, hand tracking, staff, teleport arc, palm-push and fist gestures, ring twisting |
 | `src/boundary.ts` | The play-area outline on the floor |
 | `src/room.ts` | Mixed reality: the real room as breakable blocks |
+| `src/rift.ts` | The tear in a real wall, and the place behind it |
+| `src/warden.ts` | The giant that reaches through the tear |
 
 ## Tuning notes
 

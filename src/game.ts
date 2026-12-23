@@ -46,6 +46,9 @@ export const RIVALS: { id: 'duel' | MasterKind; name: string; blurb: string; col
   { id: 'sael', name: 'Sael, Air', blurb: 'Among hanging stones on the castle green. Fire hurts him.', color: '#c8baff', intro: 'The wind is holding up the stones', at: [0, -54], you: [0, -34, 0], end: 'The wind drops' },
 ];
 
+/** How many waves come out of the rift before it can be closed. */
+const RIFTS = 5;
+
 export interface GameHooks {
   /** Goes to the map this kind of game is played on. True if that meant leaving another one, which leaves nothing to rebuild. */
   land(mode: Mode): boolean;
@@ -146,7 +149,7 @@ export class Game {
   private state: 'idle' | 'fight' | 'pause' | 'choose' | 'over' = 'idle';
   private timer = 0;
   private sinceHurt = 99;
-  private toSpawn: { kind: 'golem' | 'brute' | 'imp' | 'ogre' | SquadKind | BossKind | 'drake'; at: number }[] = [];
+  private toSpawn: { kind: 'golem' | 'brute' | 'imp' | 'ogre' | SquadKind | BossKind | 'drake' | 'warden'; at: number }[] = [];
   private clock = 0;
   private addTimer = 0;
   readonly story: Story;
@@ -224,7 +227,7 @@ export class Game {
   get fighting() { return this.playing && (this.state === 'fight' || this.state === 'pause'); }
   private get master() { return this.mode === 'duel' && this.rivalPick > 0; }
   /** Best scores are kept for every boss separately. */
-  scoreKey(mode: Mode = this.mode) { return mode === 'colossus' ? this.foe.id : mode === 'duel' ? this.rival.id : mode === 'defend' ? 'town' : mode === 'table' && this.guest ? 'drake' : mode === 'table' && this.tableMap !== 'emberfall' ? `table-${this.tableMap}` : mode; }
+  scoreKey(mode: Mode = this.mode) { return mode === 'colossus' ? this.foe.id : mode === 'duel' ? this.rival.id : mode === 'defend' ? 'town' : mode === 'table' && this.guest ? 'drake' : mode === 'haunt' && this.hole ? 'rift' : mode === 'table' && this.tableMap !== 'emberfall' ? `table-${this.tableMap}` : mode; }
 
   /** The village is on the table and the player is down in it, where they can be hurt. */
   walking = false;
@@ -232,6 +235,11 @@ export class Game {
   tableMap: RealmId = 'emberfall';
   /** What comes for it: waves of golems (0), or the Magpie Drake (1). */
   guest = 0;
+  /** How the golems get into the house: up through the floor (0), or out of a rift in the wall (1). */
+  hole = 0;
+  get torn() { return this.mode === 'haunt' && this.hole === 1; }
+  /** How wide the rift in the wall ought to be just now. */
+  get gape() { return !this.torn || (this.state === 'over' && !this.boss) ? 0 : this.wave === 0 ? (this.timer < 1.2 ? 0.5 : 0.16) : this.boss ? 1.22 : this.state === 'fight' ? 1 : 0.42; }
   private get thief() { return this.mode === 'table' && this.guest === 1; }
 
   /** Chooses which boss, rival, mission or trial comes next. Missions can be played as far as the story has been reached. */
@@ -378,7 +386,7 @@ export class Game {
     if (mode === 'trial') { const t = this.trials.trial; this.hooks.place(...t.you); this.trials.prepare(); this.timer = t.dragon ? 6.4 : 5.4; if (t.dragon) this.hooks.dragon(); this.hooks.banner(t.name, t.blurb, '#8fe0ff', 2.2); }
     if (mode === 'siege') { this.hooks.place(...land.now.stand); this.hooks.banner('Golem Siege', 'They are coming out of the ground', '#ffb040', 2.6); }
     if (mode === 'table') { this.hooks.table(); this.posts.open(170); this.timer = 24; this.folk.start(TABLE, TABLE.r - 4); for (const w of this.folk.wards) this.stage.physics.sturdy.set(w.b.structure, { hold: 0.62, spare: true }); this.hooks.banner(land.now.id === 'emberfall' ? 'Tabletop' : land.now.name, 'Lift a tower from the row and set it down', '#ffd98a', 4); }
-    if (mode === 'haunt') this.hooks.banner('Golems in the House', 'They are under the floor. Stay where you have room to move', '#7affd0', 3);
+    if (mode === 'haunt') { if (this.hole) { this.timer = 4.2; this.hooks.banner('The Rift', 'Something is behind the wall', '#a88aff', 3); } else this.hooks.banner('Golems in the House', 'They are under the floor. Stay where you have room to move', '#7affd0', 3); }
     if (mode === 'defend') { this.folk.start(); this.hooks.place(0, 9, 0); this.hooks.banner('Save the Village', 'They have come for the town, not for you', '#7ae0c0', 3); }
     if (mode === 'duel') { const r = this.rival; this.hooks.place(...r.you); this.stage.clearSight(r.you, r.at); if (this.master) dressArena(this.stage, r.id, new THREE.Vector3(r.at[0], 0, r.at[1])); this.hooks.banner('', r.intro, r.color, 2.6); }
     if (mode === 'colossus') { const f = this.foe; this.hooks.place(...f.you); this.stage.clearSight(f.you, f.at); this.hooks.banner('', f.intro, f.color, 2.6); }
@@ -442,7 +450,7 @@ export class Game {
   /** Before wins were written down: who must have been beaten, going by scores (a lost fight never comes to this much) and by how far the story got. */
   private recall() {
     const f: Record<string, number> = {};
-    for (const [key, score] of Object.entries(this.best)) if (score >= 2000 && !['siege', 'town', 'haunt', 'drake'].includes(key) && !key.startsWith('table')) f[key === 'duel' ? 'rival' : key] = 1;
+    for (const [key, score] of Object.entries(this.best)) if (score >= 2000 && !['siege', 'town', 'haunt', 'drake', 'rift'].includes(key) && !key.startsWith('table')) f[key === 'duel' ? 'rival' : key] = 1;
     MISSIONS.forEach((m, i) => { if (this.saga.stars[i] && (m.goal.do === 'boss' || m.goal.do === 'duel')) f[m.goal.who] ??= 1; });
     return f;
   }
@@ -542,6 +550,7 @@ export class Game {
   }
 
   private killed(e: Enemy) {
+    if (this.torn && e.kind === 'warden') { this.toSpawn.length = 0; this.stage.after(0.9, () => { for (const o of [...this.horde.list]) o.damage(1e6, 'impact'); }); }
     if (this.thief && e.kind === 'drake') {
       // nobody wants to be on the table without it
       this.toSpawn.length = 0;
@@ -617,6 +626,16 @@ export class Game {
     if (this.raid) { this.nextRaid(); return; }
     if (this.mode === 'haunt') {
       // never more than a room can hold at once
+      if (this.hole) {
+        const last = this.wave === RIFTS;
+        for (let i = 0; i < (last ? 5 : 2 + this.wave); i++) this.toSpawn.push({ kind: 'imp', at: last ? 16 + i * 9 : 0.4 + i * 1.7 });
+        if (this.wave === 3) this.toSpawn.push({ kind: 'ogre', at: 5 });
+        if (last) this.toSpawn.push({ kind: 'warden', at: 0.6 });
+        this.hooks.banner(last ? 'The Warden' : `Wave ${this.wave} of ${RIFTS}`, last ? 'It wants to know who opened this. Hit it when it looks in' : this.wave === 1 ? 'They are climbing out of it' : this.wave === 3 ? 'One of them hardly fits' : '', '#a88aff', 2.6);
+        this.stage.fx.sfx.warn();
+        this.clock = 0;
+        return;
+      }
       const n = Math.min(10, 2 + this.wave), ogre = this.wave % 4 === 0;
       for (let i = 0; i < n; i++) this.toSpawn.push({ kind: 'imp', at: i < 4 ? i * 0.8 : i * 2.6 });
       if (ogre) this.toSpawn.push({ kind: 'ogre', at: 4 });
@@ -785,8 +804,9 @@ export class Game {
       if (s.at > this.clock) continue;
       this.toSpawn.splice(i, 1);
       if (this.mode === 'table' && Math.random() < 0.3) this.heading = Math.random() * 6.283;
+      if (s.kind === 'warden') { const f = this.stage.feet; this.boss = this.horde.spawn('warden', f.x, f.z); continue; }
       if (s.kind === 'imp' || s.kind === 'ogre') {
-        const p = s.kind === 'ogre' ? this.horde.den?.breach() : this.horde.den?.spot(1.6);
+        const p = this.horde.den?.door ? null : s.kind === 'ogre' ? this.horde.den?.breach() : this.horde.den?.spot(1.6);
         const e = this.horde.spawn(s.kind, p?.x ?? this.stage.feet.x, p?.z ?? this.stage.feet.z - 2);
         if (s.kind === 'ogre') this.boss = e;
         continue;
@@ -826,6 +846,7 @@ export class Game {
     } else if (this.mode === 'siege' || this.mode === 'haunt') {
       if (this.toSpawn.length === 0 && this.horde.alive === 0) {
         this.score += Math.round(this.wave * 50 * this.level.score);
+        if (this.torn && this.wave >= RIFTS) { this.win('The rift is closed', 'The wall is only a wall', 1500 + Math.ceil(this.hp) * 10); return; }
         this.record();
         this.state = 'pause';
         this.timer = 2.2;
