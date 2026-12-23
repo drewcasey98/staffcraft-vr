@@ -513,6 +513,9 @@ export class XRInput {
   /** True while a bare hand is clenched (the game holds its casting while it is). */
   fistOf(side: Side) { const h = this.bySide[side]; return !!h && h.isHand && h.fist; }
 
+  /** Closed on something: a fist, or the grip of a controller held. */
+  grasp(side: Side) { const h = this.bySide[side]; return !!h && !!h.source && (h.isHand ? h.fist : h.squeeze); }
+
   /** The hands are casting, gripping, clenched, teleporting or on the wheel: not free for a gesture. */
   get handsBusy() {
     if (this.wheelGrip || this.ringHeld) return true;

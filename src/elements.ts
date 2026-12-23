@@ -94,7 +94,7 @@ interface Shot { mesh: THREE.Object3D; vel: THREE.Vector3; age: number; el: Elem
 /** A stone still on its way out of the ground: where it leaves from, and where it goes once it is up (null: wherever the hand points by then). */
 interface Rise { from: THREE.Vector3; to: THREE.Vector3 | null; t: number; dur: number }
 interface Zone { pos: THREE.Vector3; t: number; dur: number; el: Element; n: P; tick: number; ribs: Ribbon[]; crown: number }
-interface Vortex { pos: THREE.Vector3; dir: THREE.Vector3; t: number; el: Element; n: P; tick: number; ang: number; ribs: Ribbon[] }
+interface Vortex { pos: THREE.Vector3; dir: THREE.Vector3; t: number; el: Element; n: P; tick: number; ang: number; ribs: Ribbon[]; /** Led by a hand: it goes where it is put, and lasts until it is let go. */ led?: boolean }
 interface Rain { center: THREE.Vector3; t: number; made: number; el: Element; n: P }
 interface Shield { pits: THREE.Vector3[]; t: number; n: P; el: Element; tick: number; mesh: THREE.Mesh | null; ribs: Ribbon[]; rocks: THREE.Mesh[] }
 
@@ -1445,9 +1445,22 @@ export class Bending {
     this.vortices.push({ pos: point, dir, t: 0, el, n, tick: 0, ang: 0, ribs });
     this.hoop(STYLE[el], point.clone().setY(point.y + 0.3), n.radius, 0.6, 0.3);
     this.fx.sfx.whoosh();
-    this.fx.sfx.rumble(n.dur, 0.45);
+    this.fx.sfx.rumble(Math.min(4, n.dur), 0.45);
     if (n.radius > 12) { this.stage.world.setMood('#3a4658', 0.55, 0.7); this.stage.hitStop(0.06); }
     this.stage.onHaptic(0.9, 200);
+  }
+
+  /** A whirlwind that somebody leads about. `lead`: where it is now, how wide, and how much it tears loose. */
+  whirl(at: THREE.Vector3, radius: number) {
+    this.spin(at.clone(), new THREE.Vector3(), 'air', { ...MOVES.find((m) => m.id === 'twister')!.n, radius, dur: 1e6, speed: 0, rip: 0, dmg: 0 });
+    const vx = this.vortices[this.vortices.length - 1];
+    vx.led = true;
+    for (const r of vx.ribs) this.flows.release(r); // (whoever leads it draws it)
+    vx.ribs = [];
+    return {
+      lead: (to: THREE.Vector3, r: number, rip: number) => { vx.pos.x = to.x; vx.pos.z = to.z; vx.n.radius += (r - vx.n.radius) * 0.08; vx.n.rip = rip; },
+      end: () => { if (vx.n.dur > 1e5) vx.n.dur = vx.t + 0.5; },
+    };
   }
 
   private updateVortices(dt: number) {
@@ -1485,10 +1498,10 @@ export class Bending {
       vx.tick -= dt;
       const rip = vx.tick <= 0;
       if (rip) vx.tick = 0.12;
-      this.physics.attract(center, R * 1.5, 24, dt, rip ? R * 0.55 : 0, rip ? n.rip : 0);
+      this.physics.attract(center, R * 1.5, 24, dt, rip && n.rip ? R * 0.55 : 0, rip ? n.rip : 0);
       if (rip) {
         for (const t of stage.targets) if (t.alive && Math.hypot(t.pos.x - vx.pos.x, t.pos.z - vx.pos.z) < R * 0.7 + t.radius) t.damage(n.dmg * 0.12 * 2.5, 'blast', vx.pos);
-        if (Math.random() < 0.4) this.fellTrees(vx.pos, R * 0.45);
+        if (n.rip && Math.random() < 0.4) this.fellTrees(vx.pos, R * 0.45);
         if (vx.el === 'fire') {
           stage.terrain.burn(vx.pos, R * 0.5, 0.35);
           if (Math.random() < 0.3) stage.fx.fire(vx.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * R, 0, (Math.random() - 0.5) * R)), 1, 5);
@@ -1497,6 +1510,7 @@ export class Bending {
         stage.shake(vx.pos, R > 12 ? 0.9 : 0.4);
       }
       if (vx.t >= n.dur) {
+        if (vx.led) { this.vortices.splice(i, 1); for (const r of vx.ribs) this.flows.release(r); this.hoop(STYLE.air, center, R, 0.5, R * 0.04); continue; }
         this.physics.explode(center, R * 1.6, 11, { release: 0.01, lift: 0.6, damage: n.dmg });
         this.hoop(STYLE[vx.el], center, R * 1.5, 0.6, R * 0.05);
         this.pinwheel(STYLE[vx.el], vx.pos.clone().setY(vx.pos.y + 0.3), R * 1.4, 7, 0.6, R * 0.05, 2);

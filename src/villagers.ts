@@ -79,23 +79,23 @@ const PEOPLE: ({ name: string; temper: Temper; size?: number } & Outfit)[] = [
 ];
 
 /** What each kind of person says, and when. */
-type When = 'up' | 'high' | 'down' | 'palm' | 'fall' | 'throw' | 'edge' | 'roof' | 'look' | 'chimney' | 'near' | 'wet';
+type When = 'up' | 'high' | 'down' | 'palm' | 'fall' | 'throw' | 'edge' | 'roof' | 'look' | 'chimney' | 'near' | 'wet' | 'rain' | 'wind';
 const LINES: Record<Temper, Record<When, string[]>> = {
   merry: {
     up: ['Wheeee!', 'I can fly!', 'Higher! Higher!'], high: ['I can see my house from here!', 'Hello, big face!', 'You have enormous eyes.'], down: ['Again! Again!', 'Best day of my life.', 'My turn is over already?'], palm: ['It is warm up here.', 'This beats walking.', 'Onward, giant!'],
-    fall: ['Ha! Bouncy!', 'I meant to do that.'], throw: ['WAAAHOOO!'], edge: ['The world just stops here!', 'What a view!'], roof: ['Oh! Hello up there!', 'That roof leaked anyway.'], look: ['It is waving at us!', 'Hello up there!', 'Look at the size of that thumb!'], chimney: ['Down I go!'], near: ['You are real!', 'Did you see the giant too?', 'Lovely day, wizard!'], wet: ['Splash!'],
+    fall: ['Ha! Bouncy!', 'I meant to do that.'], throw: ['WAAAHOOO!'], edge: ['The world just stops here!', 'What a view!'], roof: ['Oh! Hello up there!', 'That roof leaked anyway.'], look: ['It is waving at us!', 'Hello up there!', 'Look at the size of that thumb!'], chimney: ['Down I go!'], near: ['You are real!', 'Did you see the giant too?', 'Lovely day, wizard!'], wet: ['Splash!'], rain: ['Puddles!', 'It is raining on ME!'], wind: ['Wheeeee!'],
   },
   shy: {
     up: ['Oh no oh no oh no!', 'Please, I have a cat!', 'Eeek!'], high: ['Is... is it looking at me?', 'Do not look down. Do not look down.', 'Please do not eat me.'], down: ['Thank you. Thank you. Thank you.', 'I need to sit down.', 'Ground! Dear ground!'], palm: ['Please hold still.', 'It is... actually rather nice.', 'You are quite gentle.'],
-    fall: ['Ow.', 'I knew it.'], throw: ['Nooooo!'], edge: ['Help! Somebody!', 'There is NOTHING down there!'], roof: ['I was not dressed for this!', 'A... a knock would be nice.'], look: ['Do not move. It can see us.', 'It is looking this way.', 'Maybe it is friendly?'], chimney: ['Oh, home. Good.'], near: ['Oh! You startled me.', 'Is it gone? The big one?', 'Good day...'], wet: ['Cold! Cold! Cold!'],
+    fall: ['Ow.', 'I knew it.'], throw: ['Nooooo!'], edge: ['Help! Somebody!', 'There is NOTHING down there!'], roof: ['I was not dressed for this!', 'A... a knock would be nice.'], look: ['Do not move. It can see us.', 'It is looking this way.', 'Maybe it is friendly?'], chimney: ['Oh, home. Good.'], near: ['Oh! You startled me.', 'Is it gone? The big one?', 'Good day...'], wet: ['Cold! Cold! Cold!'], rain: ['My washing!', 'Oh, my hair!'], wind: ['Not agaaaain!'],
   },
   cross: {
     up: ['Put me DOWN!', 'Oi! Hands off!', 'Unhand me!'], high: ['I have work to do, you know.', 'Your fingernails need a wash.', 'I will be writing to somebody about this.'], down: ['And stay up there!', 'About time.', 'The nerve!'], palm: ['Well? Where are we going?', 'I am not a hat stand.', 'Mind the thumb.'],
-    fall: ['Who raised you?!', 'My back!'], throw: ['You will regret thiiiis!'], edge: ['Who built this place?!', 'A railing would be nice!'], roof: ['Do you MIND?!', 'I just thatched that!'], look: ['Shoo! Shoo!', 'What is it now?', 'Keep your fingers to yourself!'], chimney: ['There is a door, you know!'], near: ['Mind the flowers.', 'You break it, you mend it.', 'Hmph. Wizards.'], wet: ['These are my good boots!'],
+    fall: ['Who raised you?!', 'My back!'], throw: ['You will regret thiiiis!'], edge: ['Who built this place?!', 'A railing would be nice!'], roof: ['Do you MIND?!', 'I just thatched that!'], look: ['Shoo! Shoo!', 'What is it now?', 'Keep your fingers to yourself!'], chimney: ['There is a door, you know!'], near: ['Mind the flowers.', 'You break it, you mend it.', 'Hmph. Wizards.'], wet: ['These are my good boots!'], rain: ['Very funny.', 'I can see you doing that!'], wind: ['I have had ENOUGH!'],
   },
   brave: {
     up: ['Ha! So it is you!', 'Easy now!', 'I am not afraid of you!'], high: ['The river looks lovely from here.', 'So this is what birds see.', 'Turn me round, would you?'], down: ['Same time tomorrow?', 'Much obliged.', 'You have a steady hand.'], palm: ['Take me to the mill, please.', 'Steady as she goes.', 'I could get used to this.'],
-    fall: ['I am all right!', 'Is that all?'], throw: ['Geronimooo!'], edge: ['I have got it! I have got it!', 'So that is what holds us up.'], roof: ['Fresh air! Thank you!', 'Come in, come in.'], look: ['Good morning, big one!', 'Need a hand? You have two.', 'We see you!'], chimney: ['Quickest way home!'], near: ['Good to see you, wizard.', 'Thank you for the other night.', 'We are holding up.'], wet: ['Refreshing!'],
+    fall: ['I am all right!', 'Is that all?'], throw: ['Geronimooo!'], edge: ['I have got it! I have got it!', 'So that is what holds us up.'], roof: ['Fresh air! Thank you!', 'Come in, come in.'], look: ['Good morning, big one!', 'Need a hand? You have two.', 'We see you!'], chimney: ['Quickest way home!'], near: ['Good to see you, wizard.', 'Thank you for the other night.', 'We are holding up.'], wet: ['Refreshing!'], rain: ['The beans needed that!', 'Inside, everyone!'], wind: ['Hold on to your hats!'],
   },
 };
 /** The part of town the fight is about. */
@@ -252,6 +252,28 @@ export class Villagers {
       // on a quiet day it only sends them flying
       this.fling(p, this.v.set(p.pos.x - at.x, 0, p.pos.z - at.z).setLength(5 + 4 * (1 - d / r)).setY(16));
       this.speak(p, 'throw');
+    }
+  }
+
+  /** It is raining here, out of a clear sky. They run home from it. */
+  shower(at: THREE.Vector3, r: number) {
+    if (!this.active) return;
+    for (const p of this.people) {
+      if ((p.state !== 'stroll' && p.state !== 'look') || Math.hypot(p.pos.x - at.x, p.pos.z - at.z) > r) continue;
+      if (p.child && this.quiet) { this.be(p, 'cheer', 2); this.speak(p, 'rain', false); continue; } // (not the children)
+      this.speak(p, 'rain', false);
+      this.seek(p, null); this.be(p, 'run');
+    }
+  }
+  /** A whirlwind goes over: up they go. It sets them down again, giddy but whole. */
+  whirl(at: THREE.Vector3, r: number) {
+    if (!this.active) return;
+    for (const p of this.people) {
+      const dx = p.pos.x - at.x, dz = p.pos.z - at.z, d = Math.hypot(dx, dz) || 1;
+      if (!abroad(p) || d > r) continue;
+      this.fling(p, this.v.set((-dz / d) * 13 + dx * 0.4, 24 + Math.random() * 8, (dx / d) * 13 + dz * 0.4));
+      p.spin.set(0, 14, 0); p.dizzy = 3;
+      this.speak(p, 'wind');
     }
   }
 

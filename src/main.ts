@@ -522,7 +522,7 @@ async function start() {
   });
   horde.onFirestorm = (at) => bending.firestorm(at);
   const folk = new Villagers(stage, village.buildings, atlas);
-  table.folk = folk;
+  table.folk = folk; table.sky.bending = bending;
   let lived = '';
   /** On a quiet day the people of the town go about their business. */
   const day = () => {
@@ -911,7 +911,9 @@ async function start() {
       ring.twist(xr.twist);
       ring.touch(xr.ringHeld || wheel.isOpen ? null : xr.pokeTip(), xr.rightIsHand ? 0.02 : 0.03);
       // the power wheel follows the left fist (or the squeezed left grip)
-      xr.canWheel = !ui.open;
+      const cloud = table.on && !ui.open ? table.sky.claims : [false, false];
+      table.sky.fists[0] = xr.grasp('left'); table.sky.fists[1] = xr.grasp('right');
+      xr.canWheel = !ui.open && !cloud[0];
       const grip = xr.wheelGrip ? xr.wheelPoint() : null;
       if (grip && !wheel.isOpen) openWheel(grip);
       if (wheel.isOpen) {
@@ -920,8 +922,8 @@ async function start() {
         if (!xr.wheelGrip) wheel.close(!xr.wheelLost);
       }
       // grips (or aimed fists) pour fire from the hands whatever power is chosen, and that is also how you fly
-      bending.grips.R = ui.open || wheel.isOpen ? null : xr.flameAim('right');
-      bending.grips.L = ui.open || wheel.isOpen ? null : xr.flameAim('left');
+      bending.grips.R = ui.open || wheel.isOpen || cloud[1] ? null : xr.flameAim('right');
+      bending.grips.L = ui.open || wheel.isOpen || cloud[0] ? null : xr.flameAim('left');
       if (xr.fistOf('right') && casting.held) casting.end();
       hands = xr.handPositions();
       body.update(realDt, hands, stage.head, camera.getWorldDirection(facing), camera.position.y, player.scale.x, ui.open || wheel.isOpen || boons.open || casting.held || xr.handsBusy);

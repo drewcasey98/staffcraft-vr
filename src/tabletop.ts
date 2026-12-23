@@ -14,6 +14,7 @@ import { Cup } from './cup';
 import { Shrink, type Setting } from './shrink';
 import type { Piece } from './pieces';
 import { Workshop } from './workshop';
+import { SkyHand } from './skyhand';
 import type { HandPose } from './gear';
 
 /**
@@ -75,6 +76,8 @@ export class Tabletop {
   readonly fingers: Fingers;
   readonly cup: Cup;
   readonly shrink: Shrink;
+  /** The clouds over it, and the wind. */
+  readonly sky: SkyHand;
   /** The box of buildings, while a village is being built. */
   readonly shop: Workshop;
   /** What was taken off the table for being past its edge. */
@@ -94,6 +97,8 @@ export class Tabletop {
   constructor(private stage: Stage, private player: THREE.Group, private horde: Horde, private posts: Outposts, atlas: THREE.DataArrayTexture) {
     this.fingers = new Fingers(stage, horde);
     this.cup = new Cup(stage, horde);
+    this.sky = new SkyHand(stage, horde);
+    this.sky.onNote = (title, sub) => this.onNote(title, sub);
     this.shop = new Workshop(stage, posts, atlas, player);
     this.setting = { player, scale: 66, turn: 0, home: new THREE.Vector3(), spot: new THREE.Vector3(), face: 0, inside: (x, z, pad) => this.inside(x, z, pad) };
     this.shrink = new Shrink(stage, atlas, player);
@@ -174,7 +179,7 @@ export class Tabletop {
 
   /** The dark lifts, and the street is a street. */
   private enter(at: THREE.Vector3) {
-    this.fingers.hush(); this.cup.clear(); this.folk?.release();
+    this.fingers.hush(); this.cup.clear(); this.sky.clear(); this.folk?.release();
     this.hover.visible = this.halo.visible = false;
     this.cut(false);
     this.stage.physics.recall(this.away);
@@ -210,6 +215,7 @@ export class Tabletop {
     this.posts.clear();
     this.folk?.release();
     this.fingers.clear();
+    this.sky.clear();
     this.cup.clear();
     this.held = null;
     this.hover.visible = this.halo.visible = false;
@@ -443,17 +449,20 @@ export class Tabletop {
       if (k >= 1) { this.way = null; this.stage.fx.sfx.restore(); this.stage.fx.sfx.click(); this.stage.onHaptic(0.5, 50); }
     }
     // the left hand takes hold of a tower or a piece of the village, if there is one there, or else of all of it
-    if (this.shop.on) { if (leftPinch && !this.leftWas && !this.cup.holds(0) && !this.shrink.grab(0, points[0], this.reach) && !this.folk?.grab(0, points[0])) this.shop.grab(0, points[0], poses[0]); }
-    else if (leftPinch && !this.leftWas && !this.posts.grab(0, points[0]) && !this.shrink.grab(0, points[0], this.reach) && !this.cup.holds(0) && !this.folk?.grab(0, points[0])) this.fingers.grab(0, points[0], poses[0], this.reach);
+    const cloudy = this.sky.hint(points[0], this.scale);
+    if (this.shop.on) { if (leftPinch && !this.leftWas && !cloudy && !this.cup.holds(0) && !this.shrink.grab(0, points[0], this.reach) && !this.folk?.grab(0, points[0])) this.shop.grab(0, points[0], poses[0]); }
+    else if (leftPinch && !this.leftWas && !cloudy && !this.posts.grab(0, points[0]) && !this.shrink.grab(0, points[0], this.reach) && !this.cup.holds(0) && !this.folk?.grab(0, points[0])) this.fingers.grab(0, points[0], poses[0], this.reach);
     if (!leftPinch && this.leftWas) { this.posts.drop(0); this.shop.drop(0); this.shrink.drop(0, this.place); this.fingers.drop(0, this.reach, this.within); this.folk?.drop(0); }
     this.leftWas = leftPinch;
-    const [busyL, busyR] = [this.posts.holds(0) || this.shop.holds(0) || this.shrink.holds(0) || this.fingers.holds(0) || this.cup.holds(0) || !!this.folk?.holds(0), !!this.held || this.posts.holds(1) || this.shop.holds(1) || this.shrink.holds(1) || this.fingers.holds(1) || !!this.folk?.holds(1)];
+    const [busyL, busyR] = [this.posts.holds(0) || this.shop.holds(0) || this.shrink.holds(0) || this.fingers.holds(0) || this.cup.holds(0) || !!this.folk?.holds(0) || this.sky.holds(0) || (leftPinch && cloudy), !!this.held || this.posts.holds(1) || this.shop.holds(1) || this.shrink.holds(1) || this.fingers.holds(1) || !!this.folk?.holds(1) || this.sky.holds(1)];
     this.move(points, leftPinch && !busyL, rightPinch && !busyR);
     const s = this.stage, fx = s.fx, K = this.scale, big = this.reach;
     this.posts.update(realDt, dt, this.bench, points, head);
     if (this.folk) this.folk.giant = { big, scale: K, points, poses, closed: [leftPinch, rightPinch], inside: this.within, low: this.low, centre: this.centre };
 
     this.shop.update(realDt, this.bench, points, poses);
+    const full = (i: number) => this.posts.holds(i) || this.shop.holds(i) || this.shrink.holds(i) || this.fingers.holds(i) || this.cup.holds(i) || !!this.folk?.holds(i) || (i === 1 && !!this.held) || this.dragging;
+    this.sky.update(realDt, points, poses, [leftPinch, rightPinch], [full(0), full(1)], K, this.folk, this.within, this.centre, TABLE.r);
 
     // --- somebody between your fingers
     const tip = points[1];
@@ -477,7 +486,7 @@ export class Tabletop {
       this.rest[i] -= realDt;
       const p = palms[i], was = this.palmWas[i];
       this.palmWas[i] = p ? p.clone() : null;
-      if (!p || !was || dt <= 0 || (i === 0 && leftPinch) || (i === 1 && busyR) || this.cup.open(i)) continue;
+      if (!p || !was || dt <= 0 || (i === 0 && leftPinch) || (i === 1 && busyR) || this.cup.open(i) || this.sky.holds(i) || this.sky.spinning(i)) continue;
       const v = p.clone().sub(was).divideScalar(realDt * K), fast = v.length(), ground = s.ground(p.x, p.z);
       if (fast > 6 || fast < 1 || this.rest[i] > 0 || !this.inside(p.x, p.z, -4)) continue;
       if (v.y < -1 && p.y < ground + 9 * big) {
@@ -510,6 +519,7 @@ export class Tabletop {
   grab(at: THREE.Vector3 | null) {
     if (!this.on || !at || this.small) return false;
     if (this.shrink.moving) return true;
+    if (this.sky.holds(1) || this.sky.hint(at, this.scale)) return true; // a hand on a cloud
     if (this.cup.holds(1)) return true; // a hand full of water casts nothing
     const e = this.nearest(at);
     if (!e && this.shop.on) return this.shrink.grab(1, at, this.reach) || !!this.folk?.grab(1, at) || this.shop.grab(1, at, this.poses[1]);
@@ -524,7 +534,7 @@ export class Tabletop {
   }
 
   /** Is the left hand busy with the whole village? */
-  get steering() { return !this.small && this.leftWas && !this.posts.holds(0) && !this.shop.holds(0) && !this.shrink.holds(0) && !this.fingers.holds(0) && !this.cup.holds(0) && !this.folk?.holds(0); }
+  get steering() { return !this.small && this.leftWas && !this.posts.holds(0) && !this.shop.holds(0) && !this.shrink.holds(0) && !this.fingers.holds(0) && !this.cup.holds(0) && !this.folk?.holds(0) && !this.sky.holds(0); }
 
   letGo() {
     if (this.small) return;
