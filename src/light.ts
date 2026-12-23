@@ -54,7 +54,7 @@ export function airy<M extends THREE.Material>(mat: M, key?: string): M {
         float inMap = uDeep * step(abs(airUv.x - 0.5), 0.496) * step(abs(airUv.y - 0.5), 0.496);
         float near = clamp(above.x * 0.62, 0.0, 1.0), wide = clamp(above.y * 0.24, 0.0, 1.0);
         near = near * (2.0 - near);
-        float open = 1.0 - inMap * (1.0 - (1.0 - 0.6 * near) * (1.0 - 0.45 * wide));
+        float open = 1.0 - inMap * (1.0 - (1.0 - 0.5 * near) * (1.0 - 0.32 * wide));
         // what light does get into a corner has been off warm stone and wood already
         reflectedLight.indirectDiffuse *= mix(vec3(open), vec3(sqrt(open), open, open * open * 0.4 + open * 0.6), 0.35);
         reflectedLight.directDiffuse *= mix(1.0, open, 0.25);
@@ -81,15 +81,27 @@ export function softLights() {
   const c = THREE.ShaderChunk.lights_fragment_begin, a = c.indexOf('#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )'), b = c.indexOf('#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )');
   if (a < 0 || b < 0) throw new Error('the light loop has moved');
   THREE.ShaderChunk.lights_fragment_begin = c.slice(0, a) + /* glsl */ `
+#if defined( LAMBERT ) && defined( GLOSSY )
+  vec3 spellShine = vec3( 0.0 );
+#endif
 #if ( NUM_POINT_LIGHTS > 0 ) && defined( LAMBERT )
   {
-    vec3 spell = vec3( 0.0 ), sl; float sd, sk;
+    vec3 spell = vec3( 0.0 ), sl; float sd, sk, sr;
+    #ifdef GLOSSY
+      vec3 mirrored = reflect( - geometryViewDir, geometryNormal );
+      float tight = exp2( 2.0 + 5.0 * gloss );
+    #endif
     #pragma unroll_loop_start
     for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {
       sl = pointLights[ i ].position - geometryPosition;
       sd = dot( sl, sl );
       sk = max( 0.0, 1.0 - sd / ( pointLights[ i ].distance * pointLights[ i ].distance + 0.001 ) );
-      spell += pointLights[ i ].color * ( sk * sk / ( 1.6 + 0.7 * sd ) * max( 0.0, dot( geometryNormal, sl ) * inversesqrt( sd + 0.01 ) * 0.76 + 0.24 ) );
+      sr = inversesqrt( sd + 0.01 );
+      sk = sk * sk / ( 1.6 + 0.7 * sd );
+      spell += pointLights[ i ].color * ( sk * max( 0.0, dot( geometryNormal, sl ) * sr * 0.76 + 0.24 ) );
+      #ifdef GLOSSY
+        if ( uFine > 0.5 ) spellShine += pointLights[ i ].color * ( sk * pow( max( 0.0, dot( mirrored, sl ) * sr ), tight ) );
+      #endif
     }
     #pragma unroll_loop_end
     reflectedLight.directDiffuse += spell * diffuseColor.rgb * RECIPROCAL_PI;

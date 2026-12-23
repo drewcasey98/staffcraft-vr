@@ -10,9 +10,15 @@ export const TILE = {
   stone: 0, cobble: 1, timber: 2, plaster: 3, planks: 4, beam: 5, roof: 6, thatch: 7, door: 8, window: 9,
   hay: 10, golem: 11, ice: 12, crate: 13, brick: 14, cloth: 15, glow: 16, marble: 17, metal: 18, lava: 19, earth: 20, flowers: 21,
   plate: 22, scales: 23, hide: 24, bone: 25,
+  // what trees, rocks and the ground wear
+  leaves: 26, bark: 27, crag: 28, soil: 29, snow: 30, needles: 31,
 } as const;
-const LAYERS = 26;
+const LAYERS = 32;
+/** The tiles are laid out on a 256-square, painted at twice that, and carved (relief) at that size. */
 const S = 256;
+const PX = 512;
+/** Relief is kept as a share of this many metres. */
+const DEEP = 0.05;
 /** How many metres of wall one tile covers before it repeats. */
 export const TILE_M = 1.8;
 
@@ -81,8 +87,139 @@ function grain(g: G, r: () => number, vertical: boolean, n: number, alpha: numbe
   }
 }
 
-const PAINT: Record<number, (g: G, r: () => number) => void> = {
-  [TILE.stone]: (g, r) => { blocks(g, r, 4, 2, 38, 20, 62, 78, '#8a7a64'); speckle(g, r, 2600, 0.1, 0.12); },
+/** One stone (or brick, or plank): a slightly crooked slab with worn edges, painted and carved at once. */
+function slab(g: G, h: G, r: () => number, x: number, y: number, w: number, t: number, fill: string, high: number, crook = 2, bevel = 3) {
+  const j = () => (r() - 0.5) * 2 * crook, c = bevel * (1 + r());
+  // eight corners: each of the four is knocked off by a different amount
+  const cut = [c * (0.5 + r()), c * (0.5 + r()), c * (0.5 + r()), c * (0.5 + r() * 1.6)];
+  const pts: [number, number][] = [[cut[0], j()], [w - cut[1], j()], [w + j(), cut[1]], [w + j(), t - cut[2]], [w - cut[2], t + j()], [cut[3], t + j()], [j(), t - cut[3]], [j(), cut[0]]];
+  const mid = (r() - 0.5) * 0.1, seed = r();
+  wrap(x, y, w, t, (ox, oy) => {
+    const path = (c2: G, inset: number) => {
+      const kx = (w - inset * 2) / w, ky = (t - inset * 2) / t;
+      c2.beginPath(); pts.forEach(([px, py], i) => { const X = ox + inset + px * kx, Y = oy + inset + py * ky; if (i) c2.lineTo(X, Y); else c2.moveTo(X, Y); }); c2.closePath();
+    };
+    path(g, 0); g.fillStyle = fill; g.fill();
+    for (let k = 0; k <= 4; k++) { path(h, (k / 4) * bevel * 1.3); h.fillStyle = grey(high * (0.45 + 0.55 * Math.sqrt(k / 4)) + mid * (k / 4)); h.fill(); }
+    // no two lie quite level
+    const gr = h.createLinearGradient(ox, oy, ox + w * (seed - 0.3), oy + t);
+    gr.addColorStop(0, `rgba(255,255,255,${0.12 * seed})`); gr.addColorStop(1, `rgba(0,0,0,${0.14 * (1 - seed)})`);
+    path(h, bevel); h.fillStyle = gr; h.fill();
+  });
+}
+const grey = (v: number) => { const k = Math.round(Math.max(0, Math.min(1, v)) * 255); return `rgb(${k},${k},${k})`; };
+
+/** Courses of stone or brick, each row cut into lengths of its own. */
+function courses(g: G, h: G, r: () => number, rows: number, per: number, paint: () => string, mortar: string, gap: number, uneven: number, crook: number, bevel: number) {
+  g.fillStyle = mortar; g.fillRect(0, 0, S, S);
+  h.fillStyle = grey(0.18); h.fillRect(0, 0, S, S);
+  const rh = S / rows;
+  for (let row = 0; row < rows; row++) {
+    const cuts = Array.from({ length: per }, (_, i) => ((i + (row % 2) * 0.5 + (r() - 0.5) * uneven) / per) * S);
+    for (let i = 0; i < per; i++) {
+      const a = cuts[i], b = i + 1 < per ? cuts[i + 1] : cuts[0] + S;
+      slab(g, h, r, a + gap / 2, row * rh + gap / 2, b - a - gap, rh - gap, paint(), 0.72 + r() * 0.24, crook, bevel);
+    }
+  }
+}
+
+/** Scars, chips and pits: dark in the paint, cut into the relief. */
+function wear(g: G, h: G, r: () => number, n: number, size: number, tone = 0.12) {
+  for (let i = 0; i < n; i++) {
+    const w = size * (0.3 + r()), q = w * (0.4 + r() * 0.6), a = r() * 3.1;
+    const up = r() < 0.35, k = 0.5 + r() * 0.5;
+    wrap(r() * S, r() * S, w, q, (x, y) => {
+      for (const [c, col] of [[g, up ? `rgba(255,250,240,${tone * k})` : `rgba(30,22,14,${tone * k})`], [h, up ? `rgba(255,255,255,${0.14 * k})` : `rgba(0,0,0,${0.2 * k})`]] as const) {
+        c.fillStyle = col; c.beginPath(); c.ellipse(x + w / 2, y + q / 2, w / 2, q / 2, a, 0, 7); c.fill();
+      }
+    });
+  }
+}
+
+/** Cracks, thin and forking. */
+function cracks(g: G, h: G, r: () => number, n: number, deep = 0.6) {
+  for (let i = 0; i < n; i++) {
+    let x = r() * S, y = r() * S; const path: [number, number][] = [[x, y]];
+    for (let k = 0; k < 7; k++) { x += (r() - 0.5) * 46; y += (r() - 0.5) * 46; path.push([x, y]); }
+    for (const [c, w, a] of [[g, 1.4, 0.4], [h, 2.6, deep * 0.6], [h, 1.2, deep]] as const) {
+      c.strokeStyle = `rgba(8,6,4,${a})`; c.lineWidth = w; c.beginPath(); path.forEach(([px, py], j) => (j ? c.lineTo(px, py) : c.moveTo(px, py))); c.stroke();
+    }
+  }
+}
+
+/** Wood: long grooves with a knot here and there, inside a rectangle. */
+function wood(g: G, h: G, r: () => number, x: number, y: number, w: number, t: number, upright: boolean, hue: number, sat: number, light: number, high = 0.8) {
+  for (const c of [g, h]) { c.save(); c.beginPath(); c.rect(x, y, w, t); c.clip(); }
+  g.fillStyle = hsl(hue, sat, light); g.fillRect(x, y, w, t);
+  h.fillStyle = grey(high); h.fillRect(x, y, w, t);
+  const long = upright ? t : w, wide = upright ? w : t, n = Math.ceil(wide / 1.7);
+  const at = (a: number, b: number): [number, number] => (upright ? [x + b, y + a] : [x + a, y + b]);
+  const knots = Array.from({ length: Math.floor((long * wide) / 5200 + r() * 0.8) }, () => [r() * long, wide * (0.25 + r() * 0.5), 2.5 + r() * 3.5]);
+  for (let i = 0; i < n; i++) {
+    const b = (i + r()) * (wide / n), dark = r(), wob = (r() - 0.5) * 3;
+    for (const [c, col] of [[g, dark < 0.6 ? `rgba(20,10,4,${0.1 + dark * 0.35})` : `rgba(255,225,180,${(dark - 0.6) * 0.3})`], [h, dark < 0.6 ? `rgba(0,0,0,${0.12 + dark * 0.4})` : `rgba(255,255,255,${(dark - 0.6) * 0.35})`]] as const) {
+      c.strokeStyle = col; c.lineWidth = 0.6 + dark * 1.1; c.beginPath();
+      for (let k = 0; k <= 12; k++) {
+        const a = (k / 12) * long;
+        let bb = b + Math.sin(k * 0.52) * wob;
+        for (const [ka, kb, kr] of knots) { const d = (a - ka) / (kr * 4); bb += Math.sign(b - kb || 1) * kr * 1.3 * Math.exp(-d * d) * Math.exp(-Math.abs(b - kb) / (kr * 2.4)); }
+        const [px, py] = at(a, bb);
+        if (k) c.lineTo(px, py); else c.moveTo(px, py);
+      }
+      c.stroke();
+    }
+  }
+  for (const [ka, kb, kr] of knots) {
+    const [px, py] = at(ka, kb);
+    for (let k = 3; k > 0; k--) for (const [c, col] of [[g, `rgba(24,12,5,0.3)`], [h, `rgba(0,0,0,0.22)`]] as const) { c.fillStyle = col; c.beginPath(); c.ellipse(px, py, (upright ? kr * 0.7 : kr * 1.2) * k / 3, (upright ? kr * 1.2 : kr * 0.7) * k / 3, 0, 0, 7); c.fill(); }
+  }
+  for (const c of [g, h]) c.restore();
+}
+
+/** An iron band or plate with a rolled edge, and its nails. */
+function iron(g: G, h: G, x: number, y: number, w: number, t: number, col = '#2a2b30', nails = 0) {
+  g.fillStyle = col; g.fillRect(x, y, w, t);
+  for (let k = 0; k < 4; k++) { h.fillStyle = grey(0.86 + k * 0.035); h.fillRect(x + k, y + k, w - k * 2, t - k * 2); }
+  for (let i = 0; i < nails; i++) stud(g, h, x + ((i + 0.5) / nails) * w, y + t / 2, Math.min(5, t * 0.24), '#4a4c54');
+}
+function stud(g: G, h: G, x: number, y: number, q: number, col: string) {
+  g.fillStyle = 'rgba(0,0,0,0.4)'; g.beginPath(); g.arc(x, y + 0.6, q * 1.25, 0, 7); g.fill();
+  g.fillStyle = col; g.beginPath(); g.arc(x, y, q, 0, 7); g.fill();
+  const gr = h.createRadialGradient(x, y, 0, x, y, q); gr.addColorStop(0, '#fff'); gr.addColorStop(0.6, '#f0f0f0'); gr.addColorStop(1, '#a0a0a0');
+  h.fillStyle = gr; h.beginPath(); h.arc(x, y, q, 0, 7); h.fill();
+}
+
+/** How deep each tile is carved (metres), how much it shines, and how rough its grain is. Tiles left out take their relief from their paint. */
+const CUT: Record<number, [deep: number, gloss: number, grain: number]> = {
+  [TILE.stone]: [0.032, 0.16, 0.5], [TILE.cobble]: [0.05, 0.3, 0.35], [TILE.timber]: [0.04, 0.08, 0.3], [TILE.plaster]: [0.014, 0.05, 0.6], [TILE.planks]: [0.022, 0.16, 0.2], [TILE.beam]: [0.02, 0.14, 0.25],
+  [TILE.roof]: [0.045, 0.22, 0.3], [TILE.thatch]: [0.04, 0.05, 0.2], [TILE.door]: [0.045, 0.24, 0.2], [TILE.window]: [0.05, 0.5, 0.05], [TILE.hay]: [0.035, 0.05, 0.2], [TILE.golem]: [0.045, 0.14, 0.6],
+  [TILE.ice]: [0.02, 0.72, 0.1], [TILE.crate]: [0.04, 0.12, 0.2], [TILE.brick]: [0.026, 0.12, 0.6], [TILE.cloth]: [0.012, 0.06, 0.2], [TILE.glow]: [0, 0, 0], [TILE.marble]: [0.006, 0.6, 0.1],
+  [TILE.metal]: [0.02, 0.8, 0.25], [TILE.lava]: [0.05, 0.1, 0.2], [TILE.earth]: [0.05, 0.1, 0.6], [TILE.flowers]: [0.04, 0.1, 0.2], [TILE.plate]: [0.03, 0.88, 0.12], [TILE.scales]: [0.05, 0.6, 0.15],
+  [TILE.hide]: [0.03, 0.3, 0.5], [TILE.bone]: [0.02, 0.35, 0.3], [TILE.leaves]: [0.05, 0.3, 0.1], [TILE.bark]: [0.05, 0.08, 0.4], [TILE.crag]: [0.05, 0.12, 0.7], [TILE.soil]: [0.03, 0.08, 0.7], [TILE.snow]: [0.02, 0.4, 0.4], [TILE.needles]: [0.035, 0.18, 0.1],
+};
+/** Tiles carved by hand below. */
+const CARVED = new Set<number>([TILE.stone, TILE.cobble, TILE.timber, TILE.plaster, TILE.planks, TILE.beam, TILE.roof, TILE.door, TILE.window, TILE.crate, TILE.brick, TILE.metal, TILE.plate, TILE.scales, TILE.marble, TILE.leaves, TILE.bark, TILE.crag, TILE.soil, TILE.snow, TILE.needles, TILE.cloth, TILE.golem, TILE.earth]);
+
+/** Broken rock: facets leaning every way, split by cracks. */
+function facets(g: G, h: G, r: () => number, n: number, hue: number, sat: number, lo: number, hi: number) {
+  for (let i = 0; i < n; i++) {
+    const w = 34 + r() * 74, q = 26 + r() * 60, l = lo + r() * (hi - lo), a = 0.45 + r() * 0.4, k = 5 + Math.floor(r() * 3), at = Array.from({ length: k }, (_, j) => [(j + r() * 0.7) / k * 6.283, 0.7 + r() * 0.3]), dir = r() * 6.28, up = 0.35 + r() * 0.55;
+    wrap(r() * S - w / 2, r() * S - q / 2, w, q, (x, y) => {
+      const path = (c: G) => { c.beginPath(); at.forEach(([t, d], j) => { const X = x + w / 2 + Math.cos(t) * d * w / 2, Y = y + q / 2 + Math.sin(t) * d * q / 2; if (j) c.lineTo(X, Y); else c.moveTo(X, Y); }); c.closePath(); };
+      path(g); g.fillStyle = hsl(hue + (r() - 0.5) * 8, sat, l, a * 0.7); g.fill();
+      const gr = h.createLinearGradient(x + w / 2 - Math.cos(dir) * w / 2, y + q / 2 - Math.sin(dir) * q / 2, x + w / 2 + Math.cos(dir) * w / 2, y + q / 2 + Math.sin(dir) * q / 2);
+      gr.addColorStop(0, `rgba(${up * 255},${up * 255},${up * 255},${a})`); gr.addColorStop(1, `rgba(${(up - 0.3) * 255},${(up - 0.3) * 255},${(up - 0.3) * 255},${a})`);
+      path(h); h.fillStyle = gr; h.fill();
+    });
+  }
+}
+
+const PAINT: Record<number, (g: G, r: () => number, h: G) => void> = {
+  [TILE.stone]: (g, r, h) => {
+    courses(g, h, r, 4, 2, () => hsl(35 + r() * 8, 11 + r() * 8, 64 + r() * 18), '#8a7c68', 4, 0.34, 2.2, 4);
+    wear(g, h, r, 130, 22, 0.1); wear(g, h, r, 260, 5, 0.2);
+    speckle(g, r, 1600, 0.08, 0.1, 2);
+  },
   [TILE.flowers]: (g, r) => {
     g.fillStyle = '#2f7a2c'; g.fillRect(0, 0, S, S);
     for (let i = 0; i < 260; i++) { g.fillStyle = hsl(95 + r() * 40, 55, 22 + r() * 26); const w = 8 + r() * 16; wrap(r() * S, r() * S, w, w, (x, y) => { g.beginPath(); g.ellipse(x, y, w / 2, w / 4, r() * 3, 0, 7); g.fill(); }); }
@@ -92,129 +229,145 @@ const PAINT: Record<number, (g: G, r: () => number) => void> = {
       wrap(r() * S, r() * S, w, w, (x, y) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, w / 2, 0, 7); g.fill(); g.fillStyle = 'rgba(255,230,120,0.9)'; g.beginPath(); g.arc(x, y, w / 6, 0, 7); g.fill(); });
     }
   },
-  [TILE.cobble]: (g, r) => {
-    g.fillStyle = '#3d3a34'; g.fillRect(0, 0, S, S);
-    for (let i = 0; i < 70; i++) {
-      const w = 22 + r() * 22, h = 18 + r() * 16, l = 40 + r() * 22, hue = 30 + r() * 20;
-      wrap(r() * S, r() * S, w, h, (x, y) => {
-        g.fillStyle = hsl(hue, 8, l);
-        g.beginPath(); g.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, 7); g.fill();
-        g.fillStyle = hsl(hue, 8, l + 10, 0.5);
-        g.beginPath(); g.ellipse(x + w / 2 - 2, y + h / 2 - 3, w / 3, h / 4, 0, 0, 7); g.fill();
+  [TILE.cobble]: (g, r, h) => {
+    g.fillStyle = '#39352e'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.1); h.fillRect(0, 0, S, S);
+    // stones set in staggered rows, no two alike, each one domed
+    for (let row = 0; row < 8; row++) for (let i = 0; i < 7; i++) {
+      const w = 33 + r() * 7, q = 28 + r() * 7, l = 42 + r() * 22, hue = 28 + r() * 22, a = (r() - 0.5) * 0.5, up = 0.75 + r() * 0.25;
+      wrap((i + (row % 2) * 0.5) * (S / 7) + (r() - 0.5) * 6, row * 32 + (r() - 0.5) * 6, w, q, (x, y) => {
+        // more a worn block than a ball
+        const path = (c: G, t: number) => { c.beginPath(); for (let j = 0; j < 14; j++) { const f = (j / 14) * 6.283 + a, cx = Math.cos(f), sy = Math.sin(f), m = 1 / Math.pow(Math.pow(Math.abs(cx), 3.2) + Math.pow(Math.abs(sy), 3.2), 1 / 3.2), k = m * (0.95 + 0.07 * Math.sin(j * 2.3 + hue)) * t, X = x + w / 2 + cx * k * w / 2, Y = y + q / 2 + sy * k * q / 2; if (j) c.lineTo(X, Y); else c.moveTo(X, Y); } c.closePath(); };
+        path(g, 1); g.fillStyle = hsl(hue, 9, l); g.fill();
+        for (let k = 0; k < 7; k++) { const t = 1 - k / 9; h.fillStyle = grey(up * Math.sqrt(1 - Math.pow(t, 3) * 0.86)); path(h, t); h.fill(); }
       });
     }
-    speckle(g, r, 1500, 0.08, 0.12);
+    wear(g, h, r, 120, 10, 0.14); speckle(g, r, 1500, 0.08, 0.12, 2);
   },
-  [TILE.timber]: (g, r) => {
-    g.fillStyle = '#eadfc6'; g.fillRect(0, 0, S, S);
+  [TILE.timber]: (g, r, h) => {
+    g.fillStyle = '#eadfc6'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.45); h.fillRect(0, 0, S, S);
     for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(150,120,70,${r() * 0.07})`; g.beginPath(); g.ellipse(r() * S, r() * S, 10 + r() * 40, 6 + r() * 20, r() * 3, 0, 7); g.fill(); }
-    speckle(g, r, 1800, 0.06, 0.07);
-    const beam = (x: number, y: number, w: number, h: number) => wrap(x, y, w, h, (bx, by) => {
-      g.fillStyle = '#4b3423'; g.fillRect(bx, by, w, h);
-      g.fillStyle = 'rgba(255,220,170,0.12)'; g.fillRect(bx, by, w, 2);
-      g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(bx + (w > h ? 0 : w - 2), by + (w > h ? h - 2 : 0), w > h ? w : 2, w > h ? 2 : h);
-    });
-    beam(-11, 0, 22, S); beam(S / 2 - 9, 0, 18, S); beam(0, -11, S, 22);
-    // a diagonal brace in one bay
-    g.save(); g.translate(S * 0.75, S * 0.5); g.rotate(-0.95); g.fillStyle = '#4b3423'; g.fillRect(-S * 0.42, -8, S * 0.84, 16); g.restore();
-    beam(-11, 0, 22, S); beam(S / 2 - 9, 0, 18, S);
+    wear(g, h, r, 60, 26, 0.05); cracks(g, h, r, 2, 0.3);
+    const beam = (x: number, y: number, w: number, t: number) => {
+      // plaster dips where it meets the wood
+      for (const ox of [0, S]) for (const oy of [0, S]) { if (x + ox - 3 > S || y + oy - 3 > S) continue; h.fillStyle = grey(0.3); h.fillRect(x + ox - 3, y + oy - 3, w + 6, t + 6); g.fillStyle = 'rgba(70,48,28,0.35)'; g.fillRect(x + ox - 2, y + oy - 2, w + 4, t + 4); wood(g, h, r, x + ox, y + oy, w, t, t > w, 24, 34, 22, 0.95); }
+    };
+    g.save(); h.save();
+    for (const c of [g, h]) { c.translate(S * 0.75, S * 0.5); c.rotate(-0.95); }
+    wood(g, h, r, -S * 0.42, -8, S * 0.84, 16, false, 24, 34, 21, 0.9);
+    g.restore(); h.restore();
+    beam(0, -11, S, 22); beam(-11, 0, 22, S); beam(S / 2 - 9, 0, 18, S);
+    for (const [x, y] of [[S / 2, 0], [S / 2, S], [0, 0], [S, 0], [0, S], [S, S]]) stud(g, h, x, y, 2.6, '#2b2019');
   },
-  [TILE.plaster]: (g, r) => {
-    g.fillStyle = '#e6dcc6'; g.fillRect(0, 0, S, S);
+  [TILE.plaster]: (g, r, h) => {
+    g.fillStyle = '#e6dcc6'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.6); h.fillRect(0, 0, S, S);
     for (let i = 0; i < 50; i++) { g.fillStyle = `rgba(140,110,70,${r() * 0.07})`; g.beginPath(); g.ellipse(r() * S, r() * S, 10 + r() * 50, 6 + r() * 24, r() * 3, 0, 7); g.fill(); }
-    speckle(g, r, 2500, 0.07, 0.08);
+    // the sweep of the trowel
+    for (let i = 0; i < 70; i++) { const x = r() * S, y = r() * S, q = 20 + r() * 34, a = r() * 6.3; h.strokeStyle = r() < 0.5 ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.12)'; h.lineWidth = 3 + r() * 8; h.beginPath(); h.arc(x, y, q, a, a + 1 + r()); h.stroke(); }
+    wear(g, h, r, 60, 16, 0.07); cracks(g, h, r, 4, 0.5); speckle(g, r, 1500, 0.05, 0.06, 2);
   },
-  [TILE.planks]: (g, r) => {
+  [TILE.planks]: (g, r, h) => {
+    g.fillStyle = '#120c08'; g.fillRect(0, 0, S, S); h.fillStyle = '#000'; h.fillRect(0, 0, S, S);
     const n = 8, w = S / n;
-    for (let i = 0; i < n; i++) { g.fillStyle = hsl(26 + r() * 8, 38, 30 + r() * 12); g.fillRect(i * w, 0, w, S); g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(i * w, 0, 2, S); }
-    grain(g, r, true, 90, 0.25);
-    for (let i = 0; i < n; i++) for (const y of [20, S - 20]) { g.fillStyle = '#1c1612'; g.beginPath(); g.arc(i * w + w / 2, y, 2.2, 0, 7); g.fill(); }
+    for (let i = 0; i < n; i++) wood(g, h, r, i * w + 1.2, 0, w - 2.4, S, true, 25 + r() * 8, 36, 29 + r() * 13, 0.66 + r() * 0.3);
+    for (let i = 0; i < n; i++) for (const y of [20, S - 20]) stud(g, h, i * w + w / 2, y, 2.4, '#26211f');
   },
-  [TILE.beam]: (g, r) => { g.fillStyle = '#4a3322'; g.fillRect(0, 0, S, S); grain(g, r, false, 120, 0.3); },
-  [TILE.roof]: (g, r) => {
-    // neutral shingles: the building's own colour tints them
-    g.fillStyle = '#8a857e'; g.fillRect(0, 0, S, S);
-    const rows = 8, rh = S / rows, sw = 32;
-    for (let row = 0; row < rows; row++) {
-      for (let i = 0; i < S / sw; i++) {
-        const l = 62 + r() * 22;
-        wrap(i * sw + (row % 2 ? sw / 2 : 0), row * rh, sw, rh, (x, y) => {
-          const gr = g.createLinearGradient(0, y, 0, y + rh);
-          gr.addColorStop(0, hsl(30, 4, l - 26)); gr.addColorStop(0.35, hsl(30, 4, l)); gr.addColorStop(1, hsl(30, 4, l + 6));
-          g.fillStyle = gr;
-          g.beginPath(); g.moveTo(x + 1, y); g.lineTo(x + sw - 1, y); g.lineTo(x + sw - 1, y + rh - 8); g.quadraticCurveTo(x + sw / 2, y + rh + 4, x + 1, y + rh - 8); g.closePath(); g.fill();
-        });
-      }
+  [TILE.beam]: (g, r, h) => { wood(g, h, r, 0, 0, S, S, false, 25, 36, 21, 0.8); wear(g, h, r, 30, 20, 0.12); cracks(g, h, r, 3, 0.5); },
+  [TILE.roof]: (g, r, h) => {
+    // neutral shingles: the building's own colour tints them. Each course lies over the one below, its lower edge standing proud
+    g.fillStyle = '#4a4744'; g.fillRect(0, 0, S, S); h.fillStyle = '#000'; h.fillRect(0, 0, S, S);
+    const rows = 8, rh = S / rows, n = 8, sw = S / n;
+    for (let row = rows - 1; row >= 0; row--) for (let i = 0; i < n; i++) {
+      const l = 60 + r() * 24, drop = (r() - 0.5) * 5, up = 0.78 + r() * 0.2, lean = (r() - 0.5) * 0.12;
+      wrap(i * sw + (row % 2 ? sw / 2 : 0), row * rh - 2, sw, rh + 10, (x, y) => {
+        for (const c of [g, h]) {
+          c.beginPath(); c.moveTo(x + 0.9, y); c.lineTo(x + sw - 0.9, y); c.lineTo(x + sw - 0.9, y + rh - 5 + drop); c.quadraticCurveTo(x + sw / 2, y + rh + 7 + drop, x + 0.9, y + rh - 5 + drop); c.closePath();
+        }
+        const gr = g.createLinearGradient(0, y, 0, y + rh); gr.addColorStop(0, hsl(30, 4, l - 20)); gr.addColorStop(0.4, hsl(30, 4, l)); gr.addColorStop(1, hsl(30, 5, l + 4));
+        g.fillStyle = gr; g.fill();
+        const hr = h.createLinearGradient(x, y, x + sw * lean * 6, y + rh); hr.addColorStop(0, grey(0.25)); hr.addColorStop(1, grey(up));
+        h.fillStyle = hr; h.fill();
+      });
     }
-    speckle(g, r, 1500, 0.08, 0.1);
+    wear(g, h, r, 90, 9, 0.16); speckle(g, r, 1300, 0.08, 0.1, 2);
   },
   [TILE.thatch]: (g, r) => {
     g.fillStyle = '#a88a48'; g.fillRect(0, 0, S, S);
     for (let i = 0; i < 900; i++) { g.strokeStyle = hsl(40 + r() * 10, 45, 32 + r() * 34, 0.7); g.lineWidth = 1 + r(); const x = r() * S, y = r() * S; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 6, y + 18 + r() * 30); g.stroke(); }
     for (let y = 0; y < S; y += 64) { g.fillStyle = 'rgba(40,25,5,0.25)'; g.fillRect(0, y, S, 7); }
   },
-  [TILE.door]: (g, r) => {
-    g.fillStyle = '#2e2018'; g.fillRect(0, 0, S, S);
-    for (let i = 0; i < 5; i++) { g.fillStyle = hsl(24, 42, 26 + r() * 9); g.fillRect(18 + i * 44, 14, 42, S - 14); }
-    grain(g, r, true, 60, 0.25);
-    g.fillStyle = '#1b1b1e'; for (const y of [56, 170]) g.fillRect(14, y, S - 28, 16);
-    g.fillStyle = '#c9a23a'; g.beginPath(); g.arc(S - 52, 128, 9, 0, 7); g.fill();
-    g.strokeStyle = '#1a120c'; g.lineWidth = 12; g.strokeRect(6, 6, S - 12, S);
+  [TILE.door]: (g, r, h) => {
+    g.fillStyle = '#1d140e'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.1); h.fillRect(0, 0, S, S);
+    for (let i = 0; i < 5; i++) wood(g, h, r, 18 + i * 44, 14, 42.4, S - 14, true, 23, 42, 25 + r() * 9, 0.42 + r() * 0.08);
+    for (const [x, y, w, t] of [[0, 0, 16, S], [S - 16, 0, 16, S], [0, 0, S, 14]]) wood(g, h, r, x, y, w, t, t > w, 22, 38, 15, 0.8);
+    for (const y of [56, 170]) iron(g, h, 16, y, S - 46, 16, '#232328', 6);
+    h.strokeStyle = grey(1); g.strokeStyle = '#c9a23a'; for (const c of [g, h]) { c.lineWidth = 4.5; c.beginPath(); c.arc(S - 50, 128, 10, 0, 7); c.stroke(); }
+    stud(g, h, S - 50, 117, 5, '#e2bc50');
   },
-  [TILE.window]: (g) => {
-    g.fillStyle = '#3a281b'; g.fillRect(0, 0, S, S);
+  [TILE.window]: (g, r, h) => {
+    g.fillStyle = '#3a281b'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.12); h.fillRect(0, 0, S, S);
     const gr = g.createRadialGradient(S / 2, S / 2, 10, S / 2, S / 2, S * 0.7);
     gr.addColorStop(0, '#fff0b0'); gr.addColorStop(0.6, '#ffc050'); gr.addColorStop(1, '#e07a20');
     g.fillStyle = gr; g.fillRect(26, 26, S - 52, S - 52);
-    g.fillStyle = '#3a281b'; g.fillRect(S / 2 - 7, 20, 14, S - 40); g.fillRect(20, S / 2 - 7, S - 40, 14);
-    g.strokeStyle = '#241710'; g.lineWidth = 8; g.strokeRect(12, 12, S - 24, S - 24);
+    // small leaded panes, each with its own waver
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const x = 26 + i * 51, y = 26 + j * 51; g.fillStyle = `rgba(${r() < 0.5 ? '255,250,220' : '160,70,10'},${r() * 0.2})`; g.fillRect(x, y, 51, 51); h.fillStyle = grey(0.1 + r() * 0.05); h.fillRect(x, y, 51, 51); }
+    g.strokeStyle = '#2a2320'; h.strokeStyle = grey(0.3);
+    for (const c of [g, h]) { c.lineWidth = 3; c.beginPath(); for (const k of [77, 179]) { c.moveTo(k, 26); c.lineTo(k, S - 26); c.moveTo(26, k); c.lineTo(S - 26, k); } c.stroke(); }
+    wood(g, h, r, S / 2 - 7, 20, 14, S - 40, true, 24, 38, 17, 0.6); wood(g, h, r, 20, S / 2 - 7, S - 40, 14, false, 24, 38, 17, 0.62);
+    for (const [x, y, w, t] of [[0, 0, S, 26], [0, S - 26, S, 26], [0, 0, 26, S], [S - 26, 0, 26, S]]) wood(g, h, r, x, y, w, t, t > w, 24, 38, 18, 0.95);
   },
   [TILE.hay]: (g, r) => {
     g.fillStyle = '#c9a64a'; g.fillRect(0, 0, S, S);
     for (let i = 0; i < 1100; i++) { g.strokeStyle = hsl(42 + r() * 10, 55, 38 + r() * 34, 0.7); g.lineWidth = 1 + r(); const x = r() * S, y = r() * S, a = r() * 6.3; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 22, y + Math.sin(a) * 22); g.stroke(); }
   },
-  [TILE.golem]: (g, r) => {
-    g.fillStyle = '#5b574f'; g.fillRect(0, 0, S, S);
-    for (let i = 0; i < 26; i++) { g.fillStyle = hsl(40, 5, 26 + r() * 26, 0.6); g.beginPath(); const x = r() * S, y = r() * S; g.moveTo(x, y); for (let k = 0; k < 5; k++) g.lineTo(x + (r() - 0.5) * 110, y + (r() - 0.5) * 110); g.fill(); }
-    for (let i = 0; i < 14; i++) { g.strokeStyle = 'rgba(10,8,6,0.75)'; g.lineWidth = 1 + r() * 2.5; let x = r() * S, y = r() * S; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (r() - 0.5) * 60; y += (r() - 0.5) * 60; g.lineTo(x, y); } g.stroke(); }
-    for (let i = 0; i < 12; i++) { g.fillStyle = hsl(95, 35, 24 + r() * 12, 0.55); g.beginPath(); g.ellipse(r() * S, r() * S, 8 + r() * 26, 6 + r() * 14, r() * 3, 0, 7); g.fill(); }
-    speckle(g, r, 2500, 0.1, 0.16);
+  [TILE.golem]: (g, r, h) => {
+    g.fillStyle = '#5b574f'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.5); h.fillRect(0, 0, S, S);
+    facets(g, h, r, 46, 40, 5, 26, 52); cracks(g, h, r, 12, 0.8);
+    for (let i = 0; i < 12; i++) { const x = r() * S, y = r() * S, w = 8 + r() * 26, q = 6 + r() * 14, a = r() * 3; g.fillStyle = hsl(95, 35, 24 + r() * 12, 0.55); g.beginPath(); g.ellipse(x, y, w, q, a, 0, 7); g.fill(); h.fillStyle = 'rgba(255,255,255,0.12)'; h.beginPath(); h.ellipse(x, y, w, q, a, 0, 7); h.fill(); }
+    wear(g, h, r, 160, 7, 0.2); speckle(g, r, 1500, 0.08, 0.12, 2);
   },
   [TILE.ice]: (g, r) => {
     const gr = g.createLinearGradient(0, 0, S, S); gr.addColorStop(0, '#d6f2ff'); gr.addColorStop(0.5, '#8fd0f5'); gr.addColorStop(1, '#c8ecff');
     g.fillStyle = gr; g.fillRect(0, 0, S, S);
     for (let i = 0; i < 40; i++) { g.strokeStyle = r() < 0.6 ? `rgba(255,255,255,${0.3 + r() * 0.5})` : 'rgba(40,110,170,0.5)'; g.lineWidth = 1 + r() * 2; const x = r() * S, y = r() * S; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 160, y + (r() - 0.5) * 160); g.stroke(); }
   },
-  [TILE.crate]: (g, r) => {
-    for (let i = 0; i < 6; i++) { g.fillStyle = hsl(30, 40, 38 + r() * 10); g.fillRect(0, (i * S) / 6, S, S / 6); g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, (i * S) / 6, S, 2); }
-    grain(g, r, false, 70, 0.2);
-    g.strokeStyle = '#5a3a1e'; g.lineWidth = 26; g.strokeRect(13, 13, S - 26, S - 26);
-    g.lineWidth = 22; g.beginPath(); g.moveTo(20, 20); g.lineTo(S - 20, S - 20); g.stroke();
-    g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 2; g.strokeRect(26, 26, S - 52, S - 52);
+  [TILE.crate]: (g, r, h) => {
+    g.fillStyle = '#1a110a'; g.fillRect(0, 0, S, S); h.fillStyle = '#000'; h.fillRect(0, 0, S, S);
+    for (let i = 0; i < 6; i++) wood(g, h, r, 0, (i * S) / 6 + 1.5, S, S / 6 - 3, false, 30, 40, 37 + r() * 10, 0.4 + r() * 0.1);
+    g.save(); h.save(); for (const c of [g, h]) { c.translate(S / 2, S / 2); c.rotate(Math.PI / 4); } wood(g, h, r, -S * 0.62, -12, S * 1.24, 24, false, 28, 44, 29, 0.72); g.restore(); h.restore();
+    for (const [x, y, w, t] of [[0, 0, 28, S], [S - 28, 0, 28, S], [0, 0, S, 28], [0, S - 28, S, 28]]) wood(g, h, r, x, y, w, t, t > w, 28, 46, 27, 0.92);
+    for (const x of [14, S - 14]) for (const y of [14, S - 14]) stud(g, h, x, y, 4, '#2a2724');
   },
-  [TILE.brick]: (g, r) => { blocks(g, r, 8, 4, 12, 45, 34, 46, '#b9ab96'); speckle(g, r, 1500, 0.08, 0.12); },
-  [TILE.cloth]: (g, r) => {
-    g.fillStyle = '#d8d2c8'; g.fillRect(0, 0, S, S);
-    for (let y = 0; y < S; y += 4) { g.fillStyle = `rgba(0,0,0,${0.03 + r() * 0.05})`; g.fillRect(0, y, S, 2); }
+  [TILE.brick]: (g, r, h) => {
+    courses(g, h, r, 9, 4, () => hsl(9 + r() * 9, 38 + r() * 12, 32 + r() * 15), '#b0a28d', 3.4, 0.16, 1.2, 2.2);
+    wear(g, h, r, 200, 7, 0.18); wear(g, h, r, 40, 26, 0.09); speckle(g, r, 1500, 0.08, 0.12, 2);
+  },
+  [TILE.cloth]: (g, r, h) => {
+    g.fillStyle = '#d8d2c8'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.5); h.fillRect(0, 0, S, S);
     for (let x = 0; x < S; x += 64) { g.fillStyle = 'rgba(0,0,0,0.16)'; g.fillRect(x, 0, 30, S); }
+    // the weave
+    for (let y = 0; y < S; y += 2) { const a = r() * 0.3; h.fillStyle = `rgba(0,0,0,${0.2 + a})`; h.fillRect(0, y, S, 0.9); g.fillStyle = `rgba(0,0,0,${0.03 + a * 0.12})`; g.fillRect(0, y, S, 1); }
+    for (let x = 0; x < S; x += 2) { h.fillStyle = `rgba(0,0,0,${0.12 + r() * 0.2})`; h.fillRect(x, 0, 0.8, S); }
   },
   [TILE.glow]: (g) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S); },
-  [TILE.marble]: (g, r) => {
-    g.fillStyle = '#e4e2dc'; g.fillRect(0, 0, S, S);
-    for (let i = 0; i < 16; i++) { g.strokeStyle = `rgba(110,115,125,${0.15 + r() * 0.3})`; g.lineWidth = 0.6 + r() * 2; let x = r() * S, y = r() * S; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 7; k++) { x += (r() - 0.3) * 50; y += (r() - 0.5) * 40; g.lineTo(x, y); } g.stroke(); }
-    speckle(g, r, 1200, 0.06, 0.06);
+  [TILE.marble]: (g, r, h) => {
+    g.fillStyle = '#e4e2dc'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.8); h.fillRect(0, 0, S, S);
+    for (let i = 0; i < 30; i++) { g.fillStyle = `rgba(150,155,170,${r() * 0.08})`; g.beginPath(); g.ellipse(r() * S, r() * S, 20 + r() * 50, 8 + r() * 20, 0.7, 0, 7); g.fill(); }
+    for (let i = 0; i < 16; i++) { g.strokeStyle = `rgba(110,115,125,${0.15 + r() * 0.3})`; g.lineWidth = 0.6 + r() * 2; let x = r() * S, y = r() * S; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 7; k++) { x += (r() - 0.3) * 50; y += (r() - 0.3) * 40; g.lineTo(x, y); } g.stroke(); }
+    wear(g, h, r, 14, 7, 0.1);
   },
-  [TILE.metal]: (g, r) => {
-    g.fillStyle = '#3c3f46'; g.fillRect(0, 0, S, S); grain(g, r, false, 80, 0.15);
-    for (let x = 16; x < S; x += 56) for (let y = 16; y < S; y += 56) { g.fillStyle = '#22242a'; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,0.25)'; g.beginPath(); g.arc(x - 1, y - 1, 2, 0, 7); g.fill(); }
+  [TILE.metal]: (g, r, h) => {
+    g.fillStyle = '#3c3f46'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.7); h.fillRect(0, 0, S, S);
+    grain(g, r, false, 80, 0.15);
+    // beaten by hand: shallow dents all over
+    for (let i = 0; i < 240; i++) { const x = r() * S, y = r() * S, q = 6 + r() * 10; const gr = h.createRadialGradient(x, y, 0, x, y, q); gr.addColorStop(0, 'rgba(0,0,0,0.2)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); h.fillStyle = gr; h.fillRect(x - q, y - q, q * 2, q * 2); g.fillStyle = `rgba(255,255,255,${r() * 0.05})`; g.beginPath(); g.arc(x, y, q * 0.7, 0, 7); g.fill(); }
+    for (let x = 16; x < S; x += 56) for (let y = 16; y < S; y += 56) stud(g, h, x, y, 5, '#565a64');
+    wear(g, h, r, 40, 12, 0.14);
   },
-  [TILE.earth]: (g, r) => {
+  [TILE.earth]: (g, r, h) => {
     // raised bedrock: grey-brown stone in broken facets, split by a few dark cracks
-    g.fillStyle = '#8d8272'; g.fillRect(0, 0, S, S);
-    for (let i = 0; i < 44; i++) { g.fillStyle = hsl(26 + r() * 14, 8 + r() * 12, 34 + r() * 28, 0.6); g.beginPath(); const x = r() * S, y = r() * S; g.moveTo(x, y); for (let k = 0; k < 5; k++) g.lineTo(x + (r() - 0.5) * 110, y + (r() - 0.5) * 110); g.fill(); }
-    for (let i = 0; i < 12; i++) { g.strokeStyle = `rgba(34,26,18,${0.4 + r() * 0.3})`; g.lineWidth = 1 + r() * 2.5; let x = r() * S, y = r() * S; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (r() - 0.5) * 70; y += (r() - 0.5) * 70; g.lineTo(x, y); } g.stroke(); }
-    for (let i = 0; i < 10; i++) { g.strokeStyle = 'rgba(255,246,230,0.16)'; g.lineWidth = 1 + r() * 2; let x = r() * S, y = r() * S; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 3; k++) { x += (r() - 0.5) * 60; y += (r() - 0.5) * 60; g.lineTo(x, y); } g.stroke(); }
-    speckle(g, r, 2600, 0.1, 0.16);
+    g.fillStyle = '#8d8272'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.5); h.fillRect(0, 0, S, S);
+    facets(g, h, r, 60, 33, 14, 34, 62); cracks(g, h, r, 11, 0.8); wear(g, h, r, 200, 7, 0.2);
+    speckle(g, r, 1600, 0.08, 0.14, 2);
   },
   [TILE.lava]: (g, r) => {
     g.fillStyle = '#ffb340'; g.fillRect(0, 0, S, S);
@@ -224,7 +377,7 @@ const PAINT: Record<number, (g: G, r: () => number) => void> = {
     }
   },
   // --- what bosses are made of. These are painted pale so a tint decides their colour.
-  [TILE.plate]: (g, r) => {
+  [TILE.plate]: (g, r, h) => {
     // a forged plate, meant to be stretched over one face: bevelled rim, engraved line, rivets
     const grad = g.createLinearGradient(0, 0, S * 0.35, S);
     grad.addColorStop(0, '#f2f4fa'); grad.addColorStop(0.45, '#bfc4d2'); grad.addColorStop(1, '#8f95a8');
@@ -238,16 +391,27 @@ const PAINT: Record<number, (g: G, r: () => number) => void> = {
     g.beginPath(); g.moveTo(74, S / 2); g.lineTo(S / 2, 84); g.lineTo(S - 74, S / 2); g.lineTo(S / 2, S - 84); g.closePath(); g.stroke();
     for (const x of [34, S - 34]) for (const y of [34, S - 34]) { g.fillStyle = '#5a5f76'; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); g.fillStyle = '#f4f6ff'; g.beginPath(); g.arc(x - 2, y - 3, 4, 0, 7); g.fill(); }
     for (let i = 0; i < 26; i++) { g.strokeStyle = `rgba(255,255,255,${0.1 + r() * 0.3})`; g.lineWidth = 0.8 + r(); const x = r() * S, y = r() * S; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 60, y + (r() - 0.5) * 60); g.stroke(); }
+    // the relief under it: a raised rim, a sunken field, the engraving cut in
+    h.fillStyle = grey(0.55); h.fillRect(0, 0, S, S);
+    for (let i = 0; i < 120; i++) { const x = r() * S, y = r() * S, q = 8 + r() * 14, gr2 = h.createRadialGradient(x, y, 0, x, y, q); gr2.addColorStop(0, 'rgba(0,0,0,0.1)'); gr2.addColorStop(1, 'rgba(0,0,0,0)'); h.fillStyle = gr2; h.fillRect(x - q, y - q, q * 2, q * 2); }
+    for (let k = 0; k < 5; k++) { h.lineWidth = 22 - k * 3; h.strokeStyle = grey(0.66 + k * 0.08); h.strokeRect(11, 11, S - 22, S - 22); }
+    h.lineWidth = 4; h.strokeStyle = grey(0.15);
+    h.beginPath(); h.moveTo(44, S / 2); h.quadraticCurveTo(S / 2, 44, S - 44, S / 2); h.quadraticCurveTo(S / 2, S - 44, 44, S / 2); h.stroke();
+    h.beginPath(); h.moveTo(74, S / 2); h.lineTo(S / 2, 84); h.lineTo(S - 74, S / 2); h.lineTo(S / 2, S - 84); h.closePath(); h.stroke();
+    for (const x of [34, S - 34]) for (const y of [34, S - 34]) stud(g, h, x, y, 9, '#8a90a8');
   },
-  [TILE.scales]: (g, r) => {
-    g.fillStyle = '#5d6570'; g.fillRect(0, 0, S, S);
-    const n = 6, w = S / n, h = S / 8;
+  [TILE.scales]: (g, r, h) => {
+    g.fillStyle = '#5d6570'; g.fillRect(0, 0, S, S); h.fillStyle = '#000'; h.fillRect(0, 0, S, S);
+    const n = 6, w = S / n, h2 = S / 8;
     for (let row = 0; row < 9; row++) for (let i = -1; i <= n; i++) {
-      const x = i * w + (row % 2 ? w / 2 : 0), y = row * h - h * 0.4, k = 0.86 + 0.14 * Math.sin(((i + n) % n) * 12.9 + (row % 8) * 78.2);
-      const grad = g.createLinearGradient(0, y, 0, y + h * 1.6);
+      const x = i * w + (row % 2 ? w / 2 : 0), y = row * h2 - h2 * 0.4, k = 0.86 + 0.14 * Math.sin(((i + n) % n) * 12.9 + (row % 8) * 78.2);
+      const grad = g.createLinearGradient(0, y, 0, y + h2 * 1.6);
       grad.addColorStop(0, `rgb(${110 * k},${116 * k},${128 * k})`); grad.addColorStop(0.75, `rgb(${222 * k},${230 * k},${238 * k})`); grad.addColorStop(1, `rgb(${255 * k},${255 * k},${255 * k})`);
       g.fillStyle = grad; g.strokeStyle = 'rgba(24,28,40,0.75)'; g.lineWidth = 3;
-      g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + h * 0.8); g.quadraticCurveTo(x + w / 2, y + h * 2.1, x + w, y + h * 0.8); g.lineTo(x + w, y); g.closePath(); g.fill(); g.stroke();
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + h2 * 0.8); g.quadraticCurveTo(x + w / 2, y + h2 * 2.1, x + w, y + h2 * 0.8); g.lineTo(x + w, y); g.closePath(); g.fill(); g.stroke();
+      const lift = h.createLinearGradient(0, y, 0, y + h2 * 1.6); lift.addColorStop(0, grey(0.1)); lift.addColorStop(1, grey(0.98));
+      h.fillStyle = lift; h.beginPath(); h.moveTo(x + 1, y); h.lineTo(x + 1, y + h2 * 0.8); h.quadraticCurveTo(x + w / 2, y + h2 * 2.1, x + w - 1, y + h2 * 0.8); h.lineTo(x + w - 1, y); h.closePath(); h.fill();
+      h.strokeStyle = 'rgba(255,255,255,0.3)'; h.lineWidth = 3; h.beginPath(); h.moveTo(x + w / 2, y + h2 * 0.5); h.lineTo(x + w / 2, y + h2 * 1.3); h.stroke();
     }
     speckle(g, r, 600, 0.06, 0.06);
   },
@@ -269,40 +433,169 @@ const PAINT: Record<number, (g: G, r: () => number) => void> = {
     grain(g, r, false, 60, 0.2);
     speckle(g, r, 900, 0.1, 0.12, 4);
   },
+  // --- the wild. These are neutral: whatever wears them brings its own colour.
+  [TILE.leaves]: (g, r, h) => {
+    g.fillStyle = '#3c3c3c'; g.fillRect(0, 0, S, S); h.fillStyle = '#000'; h.fillRect(0, 0, S, S);
+    for (let i = 0; i < 620; i++) {
+      const k = i / 620, w = 13 + r() * 10, q = w * (0.42 + r() * 0.16), a = r() * 6.28, l = 34 + k * 40 + r() * 16, up = 0.2 + k * 0.7;
+      wrap(r() * S - w, r() * S - w, w * 2, w * 2, (x, y) => {
+        for (const c of [g, h]) { c.save(); c.translate(x + w, y + w); c.rotate(a); c.beginPath(); c.moveTo(-w, 0); c.quadraticCurveTo(-w * 0.1, -q * 1.5, w, 0); c.quadraticCurveTo(-w * 0.1, q * 1.5, -w, 0); c.closePath(); }
+        g.fillStyle = hsl(70, 4, l); g.fill(); g.strokeStyle = `rgba(0,0,0,0.25)`; g.lineWidth = 0.8; g.stroke(); g.strokeStyle = 'rgba(255,255,255,0.18)'; g.beginPath(); g.moveTo(-w, 0); g.lineTo(w, 0); g.stroke();
+        const gr = h.createLinearGradient(0, -q, 0, q); gr.addColorStop(0, grey(up - 0.12)); gr.addColorStop(0.5, grey(up + 0.1)); gr.addColorStop(1, grey(up - 0.2)); h.fillStyle = gr; h.fill();
+        g.restore(); h.restore();
+      });
+    }
+  },
+  [TILE.needles]: (g, r, h) => {
+    g.fillStyle = '#6a6a6a'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.1); h.fillRect(0, 0, S, S);
+    // twigs hanging down, each with a comb of needles either side
+    for (let i = 0; i < 150; i++) {
+      const k = i / 150, a = 1.57 + (r() - 0.5) * 1.3, len = 34 + r() * 26, l = 40 + k * 32 + r() * 12, up = 0.25 + k * 0.6;
+      wrap(r() * S - len, r() * S - len, len * 2, len * 2, (x, y) => {
+        for (const [c, col] of [[g, hsl(80, 4, l)], [h, grey(up)]] as const) {
+          c.save(); c.translate(x + len, y + len); c.rotate(a); c.strokeStyle = col; c.lineWidth = 1.7; c.beginPath();
+          for (let q = 0; q < len; q += 2.6) { const n = 9 * Math.sin(Math.min(1, (q + 6) / len) * 2.6) + 2; c.moveTo(q, 0); c.lineTo(q + n * 0.8, n); c.moveTo(q, 0); c.lineTo(q + n * 0.8, -n); }
+          c.stroke(); c.strokeStyle = c === g ? hsl(40, 6, l * 0.6) : grey(up + 0.1); c.lineWidth = 1.4; c.beginPath(); c.moveTo(0, 0); c.lineTo(len, 0); c.stroke(); c.restore();
+        }
+      });
+    }
+  },
+  [TILE.bark]: (g, r, h) => {
+    g.fillStyle = '#8c8c8c'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.15); h.fillRect(0, 0, S, S);
+    for (let i = 0; i < 90; i++) {
+      const w = 9 + r() * 13, t = 40 + r() * 80, l = 48 + r() * 34, up = 0.5 + r() * 0.45;
+      wrap(r() * S, r() * S, w, t, (x, y) => {
+        for (const c of [g, h]) { c.beginPath(); c.moveTo(x + w / 2, y); c.quadraticCurveTo(x + w * 1.1, y + t * 0.3, x + w * 0.8, y + t * 0.7); c.lineTo(x + w / 2, y + t); c.quadraticCurveTo(x - w * 0.1, y + t * 0.6, x + w * 0.2, y + t * 0.3); c.closePath(); }
+        g.fillStyle = hsl(30, 5, l, 0.8); g.fill(); g.strokeStyle = 'rgba(0,0,0,0.4)'; g.lineWidth = 1.4; g.stroke();
+        const gr = h.createLinearGradient(x, 0, x + w, 0); gr.addColorStop(0, grey(up - 0.3)); gr.addColorStop(0.5, grey(up)); gr.addColorStop(1, grey(up - 0.35)); h.fillStyle = gr; h.fill();
+      });
+    }
+    wear(g, h, r, 60, 8, 0.15);
+  },
+  [TILE.crag]: (g, r, h) => {
+    g.fillStyle = '#b0aeaa'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.5); h.fillRect(0, 0, S, S);
+    facets(g, h, r, 70, 34, 3, 50, 84); cracks(g, h, r, 9, 0.8); wear(g, h, r, 220, 8, 0.2); speckle(g, r, 1400, 0.1, 0.14, 2);
+  },
+  [TILE.soil]: (g, r, h) => {
+    g.fillStyle = '#b4b2ae'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.35); h.fillRect(0, 0, S, S);
+    wear(g, h, r, 160, 34, 0.12);
+    // pebbles trodden into it
+    for (let i = 0; i < 210; i++) { const w = 3 + r() * r() * 13, q = w * (0.6 + r() * 0.4), l = 52 + r() * 40, a = r() * 3; wrap(r() * S, r() * S, w, q, (x, y) => { g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(x + w / 2, y + q / 2 + 0.8, w * 0.56, q * 0.56, a, 0, 7); g.fill(); g.fillStyle = hsl(35, 5, l); g.beginPath(); g.ellipse(x + w / 2, y + q / 2, w / 2, q / 2, a, 0, 7); g.fill(); for (let k = 0; k < 4; k++) { const t = 1 - k / 4.4; h.fillStyle = grey(0.5 + 0.5 * Math.sqrt(1 - t * t * 0.9)); h.beginPath(); h.ellipse(x + w / 2, y + q / 2, (w / 2) * t, (q / 2) * t, a, 0, 7); h.fill(); } }); }
+    cracks(g, h, r, 5, 0.3); speckle(g, r, 2200, 0.1, 0.16, 2);
+  },
+  [TILE.snow]: (g, r, h) => {
+    g.fillStyle = '#f0f0f0'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.5); h.fillRect(0, 0, S, S);
+    // ripples left by the wind, and the crust between them
+    for (let i = 0; i < 60; i++) { const y = r() * S, x = r() * S, w = 40 + r() * 90, a = 0.05 + r() * 0.14; for (const [c, k] of [[g, 0.4], [h, 1.4]] as const) { c.strokeStyle = r() < 0.5 ? `rgba(255,255,255,${a * k})` : `rgba(90,110,150,${a * k})`; c.lineWidth = 3 + r() * 9; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + w / 2, y + (r() - 0.5) * 30, x + w, y + (r() - 0.5) * 12); c.stroke(); } }
+    wear(g, h, r, 120, 6, 0.06);
+  },
 };
 
-export function buildAtlas(): THREE.DataArrayTexture {
-  const data = new Uint8Array(S * S * 4 * LAYERS);
-  const c = document.createElement('canvas');
-  c.width = c.height = S;
-  const g = c.getContext('2d', { willReadFrequently: true })!;
-  for (let layer = 0; layer < LAYERS; layer++) {
-    g.clearRect(0, 0, S, S);
-    g.fillStyle = '#888'; g.fillRect(0, 0, S, S);
-    g.save();
-    PAINT[layer]?.(g, rng(layer * 7919 + 13));
-    g.restore();
-    const img = g.getImageData(0, 0, S, S).data;
-    // canvas rows run top-down; texture rows run bottom-up
-    for (let y = 0; y < S; y++) data.set(img.subarray((S - 1 - y) * S * 4, (S - y) * S * 4), layer * S * S * 4 + y * S * 4);
+/** A square of soft noise that repeats, to roughen what was drawn with straight lines. */
+function grainCanvas(): HTMLCanvasElement {
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d')!, img = g.createImageData(S, S), r = rng(77), sum = new Float32Array(S * S);
+  for (const [n, k] of [[8, 0.3], [16, 0.25], [32, 0.2], [64, 0.16], [128, 0.14]] as const) {
+    const grid = Float32Array.from({ length: n * n }, r), step = S / n;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const gx = x / step, gy = y / step, ix = Math.floor(gx), iy = Math.floor(gy);
+      let fx = gx - ix, fy = gy - iy; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+      const x1 = (ix + 1) % n, y1 = (iy + 1) % n, p = grid[iy * n + ix], q = grid[iy * n + x1], u = grid[y1 * n + ix], v = grid[y1 * n + x1];
+      sum[y * S + x] += k * (p + (q - p) * fx + (u - p) * fy + (p - q - u + v) * fx * fy);
+    }
   }
-  const tex = new THREE.DataArrayTexture(data, S, S, LAYERS);
-  tex.format = THREE.RGBAFormat;
-  tex.type = THREE.UnsignedByteType;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.generateMipmaps = true;
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
-  return tex;
+  for (let i = 0; i < S * S; i++) { const v = Math.max(0, Math.min(255, 128 + (sum[i] / 1.05 - 0.5) * 560)); img.data.set([v, v, v, 255], i * 4); }
+  g.putImageData(img, 0, 0);
+  return c;
 }
+
+/** The tiles, and the relief carved into each: slope in red and green, height in blue, shine in alpha. */
+export const skins = {
+  /** How wet everything is, 0 to 1. */
+  uWet: { value: 0 },
+  /** 1: everything. 0: no depth up close and no shine, for a device that is falling behind. */
+  uFine: { value: 1 }, uAtlas: { value: null as THREE.DataArrayTexture | null }, uRelief: { value: null as THREE.DataArrayTexture | null } };
+
+export function buildAtlas(): THREE.DataArrayTexture {
+  const data = new Uint8Array(PX * PX * 4 * LAYERS), carve = new Uint8Array(S * S * 4 * LAYERS);
+  const canvas = (n: number) => { const c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true })!; return { c, g }; };
+  const paint = canvas(PX), high = canvas(PX), small = canvas(S), soft = canvas(S / 8), wide = canvas(PX), noise = grainCanvas();
+  const g = paint.g, h = high.g, H = new Float32Array(S * S);
+  const texel = TILE_M / S;
+  for (let layer = 0; layer < LAYERS; layer++) {
+    const [deep, gloss, rough] = CUT[layer] ?? [0.02, 0.1, 0.3];
+    for (const c of [g, h]) { c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; c.fillStyle = '#888'; c.fillRect(0, 0, PX, PX); c.save(); c.scale(PX / S, PX / S); }
+    PAINT[layer]?.(g, rng(layer * 7919 + 13), h);
+    g.restore(); h.restore();
+    if (!CARVED.has(layer)) { h.filter = 'grayscale(1)'; h.drawImage(paint.c, 0, 0); h.filter = 'none'; }
+    if (rough > 0) {
+      // the grain is laid twice, large and small
+      h.globalCompositeOperation = 'overlay'; h.globalAlpha = rough * 0.8; h.drawImage(noise, 0, 0, PX, PX); h.globalAlpha = rough * 0.6;
+      for (const x of [0, 1]) for (const y of [0, 1]) h.drawImage(noise, (x * PX) / 2, (y * PX) / 2, PX / 2, PX / 2);
+      h.globalCompositeOperation = 'source-over'; h.globalAlpha = 1;
+      g.globalCompositeOperation = 'overlay'; g.globalAlpha = rough * 0.3; g.drawImage(noise, 0, 0, PX, PX); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+    }
+    small.g.drawImage(high.c, 0, 0, S, S);
+    soft.g.drawImage(small.c, 0, 0, S / 8, S / 8);
+    wide.g.imageSmoothingEnabled = true; wide.g.drawImage(soft.c, 0, 0, PX, PX);
+    // hollows hold dirt and shade, whatever stands proud is worn pale
+    const img = g.getImageData(0, 0, PX, PX).data, hi = h.getImageData(0, 0, PX, PX).data, lo = wide.g.getImageData(0, 0, PX, PX).data, cav = Math.min(1, deep / 0.03) * 0.75;
+    // canvas rows run top-down; texture rows run bottom-up
+    for (let y = 0; y < PX; y++) {
+      let o = layer * PX * PX * 4 + (PX - 1 - y) * PX * 4, i = y * PX * 4;
+      for (let x = 0; x < PX; x++, o += 4, i += 4) {
+        const k = 1 + Math.max(-0.5, Math.min(0.22, ((hi[i] - lo[i]) / 255) * cav));
+        data[o] = Math.min(255, img[i] * k); data[o + 1] = Math.min(255, img[i + 1] * k); data[o + 2] = Math.min(255, img[i + 2] * k); data[o + 3] = 255;
+      }
+    }
+    const hs = small.g.getImageData(0, 0, S, S).data;
+    for (let i = 0; i < S * S; i++) H[i] = hs[i * 4] / 255;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const o = (layer * S * S + (S - 1 - y) * S + x) * 4, v = H[y * S + x];
+      const dx = (H[y * S + ((x + 1) % S)] - H[y * S + ((x + S - 1) % S)]) * deep / (2 * texel), dy = (H[((y + S - 1) % S) * S + x] - H[((y + 1) % S) * S + x]) * deep / (2 * texel);
+      carve[o] = 128 + Math.max(-127, Math.min(127, dx * 63)); carve[o + 1] = 128 + Math.max(-127, Math.min(127, dy * 63));
+      carve[o + 2] = 255 * (1 - (1 - v) * (deep / DEEP)); carve[o + 3] = Math.min(255, 255 * gloss * (0.55 + 0.6 * v));
+    }
+  }
+  const make = (bytes: Uint8Array, n: number, color: boolean) => {
+    const tex = new THREE.DataArrayTexture(bytes, n, n, LAYERS);
+    tex.format = THREE.RGBAFormat;
+    tex.type = THREE.UnsignedByteType;
+    if (color) tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = true;
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    return tex;
+  };
+  skins.uRelief.value = make(carve, S, false);
+  return (skins.uAtlas.value = make(data, PX, true));
+}
+
+/** What anything that shines adds to its light: the sun, the sky and the spells, mirrored as sharply as `gloss` says. */
+export const SHINE = /* glsl */ `#include <lights_fragment_end>
+  if (uFine > 0.5) {
+    vec3 shR = reflect(-geometryViewDir, normal);
+    float shG = gloss * gloss, shF = 0.25 + 0.75 * pow(1.0 - max(dot(normal, geometryViewDir), 0.0), 4.0);
+    vec3 shTint = mix(vec3(1.0), diffuseColor.rgb * 2.2, smoothstep(0.7, 0.8, gloss));
+    #if NUM_DIR_LIGHTS > 0
+      float shH = max(dot(normal, normalize(directionalLights[0].direction + geometryViewDir)), 0.0);
+      totalEmissiveRadiance += directLight.color * shTint * pow(shH, exp2(3.0 + 5.5 * gloss)) * (0.02 + shG * 0.85);
+    #endif
+    #if NUM_HEMI_LIGHTS > 0
+      float shUp = (shR * mat3(viewMatrix)).y;
+      totalEmissiveRadiance += mix(hemisphereLights[0].groundColor * 0.25, hemisphereLights[0].skyColor * 0.55, smoothstep(-0.25, 0.35, shUp)) * shTint * shF * shG;
+    #endif
+    totalEmissiveRadiance += spellShine * shTint * (0.05 + shG);
+  }`;
 
 /**
  * The shared material for every box in the world. Each instance picks its tile,
  * and the texture is laid out in real-world metres so neighbouring wall panels
- * (and the fragments they break into) line up seamlessly.
+ * (and the fragments they break into) line up seamlessly. The surface is
+ * carved: seen from close by, the joints between stones really do lie deeper.
  */
 export function pieceMaterial(atlas: THREE.DataArrayTexture, solid = false): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
@@ -310,47 +603,70 @@ export function pieceMaterial(atlas: THREE.DataArrayTexture, solid = false): THR
   mat.customProgramCacheKey = () => (solid ? 'piece-solid' : 'piece');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uAtlas = { value: atlas };
+    shader.uniforms.uRelief = skins.uRelief; shader.uniforms.uWet = skins.uWet; shader.uniforms.uFine = skins.uFine;
     shader.vertexShader = `
       attribute vec3 aTile;   // x: layer, y: 1 = stretch to fit the face, z: glow amount
       attribute vec3 aUvOff;
       varying vec3 vTileUv;
-      varying float vGlow;
-      varying vec3 vBox;
-      varying vec3 vHalfSz;
-      varying vec3 vFaceN;
+      varying vec2 vGlow;     // glow, and whether the tile is stretched
+      varying vec4 vFace;     // where on the face this is, and how far the face reaches (metres)
+      varying vec3 vAlong;    // the two directions the tile runs in, seen from the eye
+      varying vec3 vUp;
       varying float vWy;
     ` + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-      vBox = position * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
-      vHalfSz = 0.5 * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
-      vFaceN = abs(normal);
-      vWy = (instanceMatrix * vec4(position, 1.0)).y;
       vec3 isz = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+      vWy = (instanceMatrix * vec4(position, 1.0)).y;
       bool fit = aTile.y > 0.5;
       vec3 lp = fit ? position + 0.5 : position * isz / ${TILE_M.toFixed(2)} + aUvOff;
-      vec3 an = abs(normal);
-      vec2 tuv = an.x > 0.5 ? vec2(lp.z, lp.y) : (an.y > 0.5 ? vec2(lp.x, lp.z) : vec2(lp.x, lp.y));
+      vec3 an = abs(normal), box = position * isz;
+      vec2 tuv; vec3 along, upward;
+      if (an.x > 0.5) { tuv = lp.zy; vFace = vec4(box.zy, isz.zy * 0.5); along = instanceMatrix[2].xyz / isz.z; upward = instanceMatrix[1].xyz / isz.y; }
+      else if (an.y > 0.5) { tuv = lp.xz; vFace = vec4(box.xz, isz.xz * 0.5); along = instanceMatrix[0].xyz / isz.x; upward = instanceMatrix[2].xyz / isz.z; }
+      else { tuv = lp.xy; vFace = vec4(box.xy, isz.xy * 0.5); along = instanceMatrix[0].xyz / isz.x; upward = instanceMatrix[1].xyz / isz.y; }
+      // the grain of a post or a beam runs the long way
+      if (aTile.x == 5.0 && vFace.w > vFace.z) { tuv = tuv.yx; vFace = vFace.yxwz; vec3 t = along; along = upward; upward = t; }
+      vAlong = normalMatrix * along; vUp = normalMatrix * upward;
       vTileUv = vec3(tuv, aTile.x);
-      vGlow = aTile.z;`);
+      vGlow = vec2(aTile.z, aTile.y);`);
     shader.fragmentShader = `
+      #define GLOSSY
       precision highp sampler2DArray;
       uniform sampler2DArray uAtlas;
+      uniform sampler2DArray uRelief; uniform float uWet; uniform float uFine;
       varying vec3 vTileUv;
-      varying float vGlow;
-      varying vec3 vBox;
-      varying vec3 vHalfSz;
-      varying vec3 vFaceN;
+      varying vec2 vGlow;
+      varying vec4 vFace;
+      varying vec3 vAlong;
+      varying vec3 vUp;
       varying float vWy;
+      float gloss = 0.0;
     ` + shader.fragmentShader
-      .replace('#include <map_fragment>', `vec4 texel = texture(uAtlas, vTileUv); diffuseColor *= texel;
-      // every block gets a dark seam and a worn, lighter edge, and walls darken toward the ground
-      vec3 toEdge = vHalfSz - abs(vBox) + vFaceN * 9.0;
-      float edge = min(toEdge.x, min(toEdge.y, toEdge.z));
-      float seam = smoothstep(0.0, 0.035, edge);
-      diffuseColor.rgb *= mix(0.58, 1.0, seam) * (1.0 + 0.1 * seam * (1.0 - smoothstep(0.04, 0.1, edge)));
+      .replace('#include <map_fragment>', `
+      vec3 faceN = normalize(vNormal), eyeD = normalize(vViewPosition);
+      // look past the surface to where the line of sight meets the carving
+      vec2 perM = vGlow.y > 0.5 ? 0.5 / vFace.zw : vec2(${(1 / TILE_M).toFixed(4)});
+      vec2 slant = vec2(dot(eyeD, vAlong), dot(eyeD, vUp)) / max(dot(eyeD, faceN), 0.35);
+      float close = smoothstep(9.0, 4.0, length(vViewPosition)) * ${DEEP.toFixed(3)};
+      vec3 tuv = vTileUv;
+      if (uFine > 0.5) tuv.xy -= slant * perM * close * (1.0 - textureLod(uRelief, tuv, 0.0).b);
+      if (vGlow.y > 0.5) tuv.xy = clamp(tuv.xy, 0.003, 0.997);
+      vec4 texel = texture(uAtlas, tuv), cut = texture(uRelief, tuv);
+      diffuseColor *= texel;
+      gloss = mix(cut.a, 0.62, uWet * (0.35 + 0.65 * cut.b));
+      diffuseColor.rgb *= 1.0 - 0.3 * uWet * (1.0 - cut.a);
+      // edges are worn round, with a dark joint where one block meets the next
+      vec2 toEdge = vFace.zw - abs(vFace.xy);
+      float round = min(0.035, 0.3 * min(vFace.z, vFace.w));
+      vec2 bend = smoothstep(vec2(round), vec2(0.0), toEdge);
+      float seam = smoothstep(0.0, round * 0.7, min(toEdge.x, toEdge.y));
+      diffuseColor.rgb *= mix(0.62, 1.0, seam) * (1.0 + 0.16 * max(bend.x, bend.y) * seam);
       diffuseColor.rgb *= mix(0.8, 1.0, smoothstep(-0.2, 0.9, vWy));`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += max(vGlow, 0.0) * diffuseColor.rgb * smoothstep(0.35, 0.8, texel.r) * 1.6;')
+      .replace('#include <normal_fragment_maps>', `
+      normal = normalize(normal + vAlong * (bend.x * sign(vFace.x) * 0.9 - (cut.r - 0.502) * 4.0) + vUp * (bend.y * sign(vFace.y) * 0.9 - (cut.g - 0.502) * 4.0));`)
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += max(vGlow.x, 0.0) * diffuseColor.rgb * smoothstep(0.35, 0.8, texel.r) * 1.6;')
+      .replace('#include <lights_fragment_end>', SHINE)
       // a negative glow marks a "window": nothing is drawn, so the camera feed of the real room shows there
-      .replace('#include <dithering_fragment>', solid ? '#include <dithering_fragment>' : '#include <dithering_fragment>\n      if (vGlow < -0.5) gl_FragColor = vec4(0.0);');
+      .replace('#include <dithering_fragment>', solid ? '#include <dithering_fragment>' : '#include <dithering_fragment>\n      if (vGlow.x < -0.5) gl_FragColor = vec4(0.0);');
   };
   return airy(mat);
 }

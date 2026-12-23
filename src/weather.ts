@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { skins } from './atlas';
 import type { Stage } from './stage';
 import type { Piece } from './pieces';
 import { land } from './realm';
@@ -202,6 +203,7 @@ export class Weather {
     const blow = WIND[kind] * (1 + 0.45 * Math.sin(this.u.uTime.value * 0.7) + 0.25 * Math.sin(this.u.uTime.value * 1.9));
     nature.breeze.set(Math.cos(this.angle) * blow, 0, Math.sin(this.angle) * blow);
     nature.rain = this.wet;
+    skins.uWet.value = land.now.snow ? 0 : this.wet;
     if (kind === 'wind' && Math.random() < realDt * 26) {
       // leaves and petals going past
       const a = this.angle + Math.PI + (Math.random() - 0.5) * 1.6, r = 6 + Math.random() * 10;

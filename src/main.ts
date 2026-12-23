@@ -4,7 +4,7 @@ import '@fontsource/barlow/latin-500.css';
 import '@fontsource/barlow/latin-600.css';
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
-import { buildAtlas } from './atlas';
+import { buildAtlas, skins } from './atlas';
 import { Physics } from './pieces';
 import { SPAWN } from './village';
 import { land, type RealmId } from './realm';
@@ -66,9 +66,11 @@ const ROOM_PAGE = new URLSearchParams(location.search).has('room');
 
 /** Detail levels. The game starts at one that suits the device and steps down by itself if frames run slow. */
 const QUALITY = [
-  { name: 'low', shadow: 0, grass: 0.4, rubble: 380, solver: 2, awake: 380 },
-  { name: 'medium', shadow: 1024, grass: 0.7, rubble: 520, solver: 3, awake: 520 },
-  { name: 'high', shadow: 2048, grass: 1, rubble: 760, solver: 4, awake: 700 },
+  { name: 'lowest', shadow: 0, grass: 0.35, rubble: 380, solver: 2, awake: 380, fine: 0, scale: 0.72 },
+  { name: 'low', shadow: 1024, grass: 0.45, rubble: 440, solver: 2, awake: 440, fine: 0, scale: 0.8 },
+  { name: 'plain', shadow: 1024, grass: 0.6, rubble: 480, solver: 3, awake: 480, fine: 0, scale: 0.9 },
+  { name: 'medium', shadow: 1024, grass: 0.7, rubble: 520, solver: 3, awake: 520, fine: 1, scale: 1 },
+  { name: 'high', shadow: 2048, grass: 1, rubble: 760, solver: 4, awake: 700, fine: 1, scale: 1 },
 ];
 
 async function start() {
@@ -166,7 +168,7 @@ async function start() {
   const here = () => (table.on ? table.centre : stage.head);
 
   // --- Detail level
-  let quality = standalone ? 1 : 2;
+  let quality = standalone ? 3 : 4;
   const applyQuality = () => {
     const q = QUALITY[quality];
     world.sun.castShadow = q.shadow > 0;
@@ -179,6 +181,7 @@ async function start() {
     physics.maxTemp = q.rubble;
     physics.maxAwake = q.awake;
     physics.world.numSolverIterations = q.solver;
+    skins.uFine.value = q.fine;
     renderer.shadowMap.needsUpdate = true;
   };
   applyQuality();
@@ -915,10 +918,15 @@ async function start() {
     }
 
     // --- if frames are running slow in the headset, give up some detail
+    if (inVR && QUALITY[quality].scale < 1) {
+      // fewer dots in each eye: the browser grants it from the next frame on, where it can
+      const ref = renderer.xr.getReferenceSpace(), views = ref && renderer.xr.getFrame()?.getViewerPose(ref)?.views;
+      if (views) for (const v of views) (v as XRView & { requestViewportScale?: (k: number) => void }).requestViewportScale?.(QUALITY[quality].scale);
+    }
     if (inVR && quality > 0) {
       qualityHold -= realDt;
       slowTime = realDt > 0.0165 ? slowTime + realDt : Math.max(0, slowTime - realDt * 0.5);
-      if (qualityHold <= 0 && slowTime > 2.5) { quality--; applyQuality(); slowTime = 0; qualityHold = 6; }
+      if (qualityHold <= 0 && slowTime > 1.6) { quality--; applyQuality(); slowTime = 0; qualityHold = 6; }
     }
 
     xr.crystal.scale.setScalar(1 + Math.sin(elapsed * 6) * 0.12);

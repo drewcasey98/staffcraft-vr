@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SHINE, TILE, skins } from './atlas';
 import { airy } from './light';
 import { land } from './realm';
 
@@ -167,6 +168,9 @@ export class Terrain {
   private uRock = { value: new THREE.Vector4(0, 0, 0, 0) };
   private uUnder = { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] };
   /** How brightly the ground glows near the liquid, and how far over an edge the ground still reaches. */
+  /** The paved squares: where, and how far they reach. */
+  private uPlaza = { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, 0, -9)) };
+  private uSnow = { value: 0 };
   private uHeat = { value: new THREE.Vector2(0, 9) };
 
   constructor(scene: THREE.Scene, keepouts: Keepout[]) {
@@ -188,9 +192,12 @@ export class Terrain {
       shader.uniforms.uState = { value: this.stateTex };
       shader.uniforms.uDetail = { value: this.detailTex };
       shader.uniforms.uWater = this.uWater; shader.uniforms.uTime = this.uTime;
-      Object.assign(shader.uniforms, { uKeep: KEEP, uEdge: this.uEdge, uRock: this.uRock, uUnder: this.uUnder, uHeat: this.uHeat });
+      Object.assign(shader.uniforms, { uKeep: KEEP, uEdge: this.uEdge, uRock: this.uRock, uUnder: this.uUnder, uHeat: this.uHeat, uAtlas: skins.uAtlas, uRelief: skins.uRelief, uWet: skins.uWet, uFine: skins.uFine, uPlaza: this.uPlaza, uSnow: this.uSnow });
       shader.vertexShader = 'attribute float aDig;\nvarying vec3 vGround;\nvarying float vDig;\nvarying float vLevel;\nvarying float vOver;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vGround = position; vDig = aDig; vLevel = normal.y; vOver = position.y < -50.0 ? 1.0 : 0.0;');
       shader.fragmentShader = `
+        #define GLOSSY
+        precision highp sampler2DArray; uniform sampler2DArray uAtlas; uniform sampler2DArray uRelief; uniform float uWet; uniform float uFine; uniform vec3 uPlaza[6]; uniform float uSnow;
+        float gloss = 0.0; vec2 carved = vec2(0.0);
         uniform sampler2D uState; uniform sampler2D uDetail; uniform float uWater; uniform vec4 uKeep;
         uniform vec3 uEdge; uniform vec4 uRock; uniform vec3 uUnder[4]; uniform vec2 uHeat; uniform float uTime;
         varying vec3 vGround; varying float vDig; varying float vLevel; varying float vOver;
@@ -206,6 +213,18 @@ export class Terrain {
         // toward the edge of the map the painted ground gives way to plain meadow
         float edge = smoothstep(${(HALF - 16).toFixed(1)}, ${(HALF - 2).toFixed(1)}, max(abs(vGround.x), abs(vGround.z)));
         alb = mix(alb, uEdge * (0.7 + det.r * 0.6), edge);
+        // near the feet the ground is carved: cobbles in the squares, pebbles trodden into the earth, ripples in the snow
+        float close = smoothstep(26.0, 9.0, length(vViewPosition)), paved = 0.0;
+        for (int i = 0; i < 6; i++) paved = max(paved, smoothstep(0.35, -0.25, distance(vGround.xz, uPlaza[i].xy) - uPlaza[i].z + (det.g - 0.5) * 0.9));
+        vec3 bed = vec3(vGround.xz / (paved > 0.5 ? 2.3 : uSnow > 0.5 ? 3.4 : 2.6), paved > 0.5 ? ${TILE.cobble}.0 : uSnow > 0.5 ? ${TILE.snow}.0 : ${TILE.soil}.0);
+        // the cobbles really do stand up out of their joints
+        vec3 eye = normalize(vViewPosition) * mat3(viewMatrix);
+        if (uFine > 0.5) bed.xy -= eye.xz / max(eye.y, 0.35) * smoothstep(8.0, 3.0, length(vViewPosition)) * 0.02 * paved * (1.0 - textureLod(uRelief, bed, 0.0).b);
+        vec4 bedCut = texture(uRelief, bed);
+        vec3 bedCol = texture(uAtlas, bed).rgb;
+        alb = mix(alb * mix(1.0, dot(bedCol, vec3(0.7)) * (uSnow > 0.5 ? 0.64 : 1.4), close * (paved > 0.5 ? 0.0 : 0.85)), bedCol * (0.95 + 0.5 * broad), paved);
+        carved = (bedCut.rg - 0.502) * 4.0 * mix(close, 1.0, paved);
+        gloss = bedCut.a * mix(0.8, 1.0, paved);
         // too steep for anything to lie on: bare rock, in layers
         float cliff = uRock.w * smoothstep(0.84, 0.68, vLevel + (det.r - 0.5) * 0.16);
         alb = mix(alb, uRock.rgb * (0.66 + det.r * 0.35 + det.g * 0.2 + 0.13 * sin(vGround.y * 1.9 + broad * 4.0 + det.g * 2.0)), cliff);
@@ -225,7 +244,13 @@ export class Terrain {
         alb = mix(alb, mix(vec3(0.16, 0.42, 0.6), vec3(0.42, 0.72, 0.86), broad) + vec3(0.6) * min(1.0, crack), sheet * 0.9);
         // wet and dark at the waterline and below it
         alb *= mix(0.5, 1.0, smoothstep(uWater - 0.15, uWater + 0.3, vGround.y)) * (1.0 - st.a * 0.35);
-        diffuseColor.rgb *= alb;`).replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
+        float damp = max(uWet, max(st.a * 0.8, smoothstep(uWater + 0.35, uWater + 0.02, vGround.y) * step(uHeat.x, 0.5) * step(uHeat.y, 5.0 + 9.0)));
+        gloss = mix(gloss, 0.7, damp * (0.5 + 0.5 * smoothstep(0.62, 0.4, bedCut.b + (broad - 0.5) * 0.7)));
+        gloss = mix(gloss, 0.82, sheet);
+        alb *= 1.0 - 0.28 * uWet;
+        carved *= 1.0 - 0.8 * max(sheet, damp * smoothstep(0.55, 0.35, bedCut.b));
+        diffuseColor.rgb *= alb;`).replace('#include <normal_fragment_maps>', /* glsl */ `
+        normal = normalize(normal - mat3(viewMatrix) * vec3(carved.x, 0.0, carved.y));`).replace('#include <lights_fragment_end>', SHINE).replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
         // rock beside lava, and the rock under a hot mountain, glows through its cracks
         if (uHeat.x > 0.0) {
           float seam = smoothstep(0.09, 0.0, abs(texture2D(uDetail, vGround.xz * 0.07).g - 0.5)) + 0.7 * smoothstep(0.07, 0.0, abs(texture2D(uDetail, vGround.xz * 0.19 + 0.4).g - 0.5));
@@ -306,6 +331,8 @@ export class Terrain {
     this.uRock.value.set(...paint.rock, paint.steep);
     paint.under.forEach((u, i) => this.uUnder.value[i].set(...u));
     this.uHeat.value.set(liquid === 'lava' ? 1 : 0, isles ? 0.02 : 9);
+    this.uSnow.value = land.now.snow ? 1 : 0;
+    this.uPlaza.value.forEach((v, i) => { const p = plazas[i]; if (p) v.set(p.x, p.z, p.r); else v.set(0, 0, -9); });
     for (const t of this.tiles) {
       this.shapeTile(t);
       // the box a tile is looked for in reaches from its lowest ground to its highest, with room for pillars and pits
