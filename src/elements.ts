@@ -7,6 +7,7 @@ import { Wedge } from './slice';
 import { CLOUD, FLAME, GLINT, SPLASH, STREAK } from './effects';
 import { Gather } from './gather';
 import { Ride } from './ride';
+import { recolor } from './dye';
 import { flowMaterial, orbGeometry, type FlowStyle, type Ribbon, type Stream, type StreamOpts } from './flow';
 
 /**
@@ -208,6 +209,8 @@ export class Bending {
   /** Fire from the hands themselves, whatever power is equipped: set each frame by the grips or fists. */
   readonly grips: { R: Aim | null; L: Aim | null } = { R: null, L: null };
 
+  /** The colour of the player's fire has changed. */
+  tone() { this.coreMat.fire.color.copy(recolor(new THREE.Color('#fff0c2'), false)); }
   select(move: Move) { this.end(); this.move = move; }
 
   private get fx() { return this.stage.fx; }

@@ -46,7 +46,10 @@ import { Cinema } from './cinema';
 import { Hud } from './hud';
 import { XRInput } from './xrInput';
 import { Ring } from './ring';
-import { Gear, curled, type Worn } from './gear';
+import { mine, recolor, setDye } from './dye';
+import { Wardrobe, type Slot } from './unlocks';
+import { Robes } from './wardrobe';
+import { FINISH, Gear, curled, type Worn } from './gear';
 import { JOINTS } from './hand';
 import { Wheel } from './wheel';
 import { Boundary } from './boundary';
@@ -301,6 +304,7 @@ async function start() {
       locomotion.place(d.x, d.z, d.yaw);
     });
   };
+  tower.onDress = () => { casting.end(); pushMenu(); ui.show('wardrobe'); };
   tower.onLeap = () => { locomotion.haven = false; ui.say(land.now.name, 'Point flame at the ground to fly', land.now.color, 2.6); };
   tower.onTravel = (to, x, z) => {
     map = to;
@@ -356,7 +360,7 @@ async function start() {
     bending.end();
     const p = power();
     if (p.spell !== undefined) spells.select(p.spell); else bending.select(p.move!);
-    powerColor.set(p.color);
+    powerColor.copy(recolor(new THREE.Color(p.color), p.spell !== undefined));
     xr.setSpellColor(powerColor);
     gear.choose(p.glyph, powerColor);
     if (changedGroup || how === 'group') ring.setItems(group.items, groups, gi, ii);
@@ -386,8 +390,8 @@ async function start() {
 
   const casting = {
     held: false,
-    begin(aim: Aim) { if (table.on && (table.steering || table.grab(xr.pinchPoints()[1]))) return; this.held = true; if (power().move) bending.begin(aim); else spells.begin(aim); },
-    end() { table.letGo(); this.held = false; spells.end(); bending.end(); },
+    begin(aim: Aim) { if (table.on && (table.steering || table.grab(xr.pinchPoints()[1]))) return; this.held = true; if (power().move) mine(() => bending.begin(aim), false); else mine(() => spells.begin(aim), true); },
+    end() { table.letGo(); this.held = false; mine(() => spells.end(), true); mine(() => bending.end(), false); },
   };
 
   const ear = new THREE.Vector3(), earFwd = new THREE.Vector3(), earUp = new THREE.Vector3(), earTurn = new THREE.Quaternion();
@@ -400,7 +404,7 @@ async function start() {
       room: roomMode, fighting: game.playing, best: game.best, difficulty: game.difficulty, powers: battlePowers,
       foes: BOSSES.map((b) => ({ ...b, ...here[b.id] })), foe: game.pick, rivals: RIVALS.map((r) => ({ ...r, ...here[r.id] })), rival: game.rivalPick,
       mission: game.story.index, open: game.saga.open, stars: game.saga.stars, trial: game.trials.index, medals: game.trials.medals, trialNotes: game.trials.notes,
-      table: game.tableMap, works: { coins: game.works.coins, rows: game.works.rows }, map, sky: weather.pick, tamed: mount.tamed,
+      table: game.tableMap, works: { coins: game.works.coins, rows: game.works.rows }, wear: wardrobe.list, map, sky: weather.pick, tamed: mount.tamed,
       where: (mode, index) => (mode === 'table' ? game.tableMap : roomMode || game.homeOnly(mode, realm(map), index, index) ? 'emberfall' : map),
       music: music.volume, voice: Voices.recorded ? voices.volume : null, sound: fx.sfx.volume, snap: locomotion.snapTurn, buzz,
     });
@@ -433,6 +437,7 @@ async function start() {
       if (mapFor(choice) !== land.now.id) journeyTo(() => game.start(choice)); else game.start(choice);
     }
   };
+  const wardrobe = new Wardrobe();
   const music = new Music(fx.sfx), voices = new Voices(scene, camera, fx.sfx);
   const ui = new UI(scene, camera, {
     start: (choice) => {
@@ -456,7 +461,9 @@ async function start() {
     pick: (row, index) => { game.choose(row, index); pushMenu(); },
     dragon: () => callDragon(),
     table: (id) => { game.tableMap = realm(id).id; try { localStorage.setItem('staffcraft.table', game.tableMap); } catch { /* private browsing */ } pushMenu(); },
-    build: (id) => { const ok = game.works.buy(id); if (ok) pushMenu(); return ok; },
+    build: (id) => { const ok = game.works.buy(id); if (ok) { wardrobe.check(game.done); pushMenu(); } return ok; },
+    wear: (slot, id) => { const ok = wardrobe.wear(slot, id); if (ok) { fx.sfx.plates(); pushMenu(); } return ok; },
+    seen: () => { if (wardrobe.news.size) { wardrobe.news.clear(); pushMenu(); } },
     sky: (index) => { weather.take(index); try { localStorage.setItem('staffcraft.sky', SKIES[index].id); } catch { /* private browsing */ } pushMenu(); },
     music: (level) => { music.setVolume(level); pushMenu(); },
     voice: (level) => { voices.setVolume(level); pushMenu(); },
@@ -484,7 +491,7 @@ async function start() {
     land: (mode) => { const to = mapFor(mode); if (to === land.now.id) return false; travel(to); return true; },
     rebuild: (keep) => { rebuild(); if (keep) clearOfHouses(); },
     place: (x, z, yaw) => { titan.stop(true); mount.reset(); if (!roomMode) locomotion.place(x, z, yaw); },
-    finished: (report) => { casting.end(); pushMenu(); if (report) ui.results(report); else ui.show(); },
+    finished: (report) => { casting.end(); for (const u of wardrobe.check(game.done)) report?.earned.push({ text: `${u.what}: ${u.name}`, color: u.color }); pushMenu(); if (report) ui.results(report); else ui.show(); },
     tell: (who, key, o) => voices.tell(who, key, o),
     read: (i, what, after) => voices.mission(i, what, after),
     sting: (what) => { if (music.volume) music.sting(what); else fx.sfx.fanfare(what === 'won'); },
@@ -540,7 +547,22 @@ async function start() {
   scene.add(ring.group);
   // gloves and gauntlets, on both hands
   const gear = new Gear(scene, atlas);
-  gear.choose(power().glyph, powerColor.set(power().color));
+  const robes = new Robes(scene, atlas, gear.hands, gear.double);
+  gear.finish = (kind) => ({ kind, finish: wardrobe.metal.finish ?? FINISH[kind] });
+  /** Whatever has been put on, everywhere it shows. */
+  const wearing = (slot?: Slot) => {
+    if (!slot || slot === 'outfit') robes.dress(wardrobe.garb);
+    if (!slot || slot === 'finish') gear.refit();
+    if (!slot || slot === 'fire' || slot === 'magic') {
+      setDye('fire', wardrobe.hue('fire')); setDye('magic', wardrobe.hue('magic'));
+      spells.tone(); bending.tone();
+      const p = power();
+      powerColor.copy(recolor(new THREE.Color(p.color), p.spell !== undefined));
+      xr.setSpellColor(powerColor); gear.choose(p.glyph, powerColor);
+    }
+  };
+  wardrobe.onChange = wearing;
+  wearing();
   gear.onChange = (at, color) => { for (const p of at) fx.sparks(p, color, 10); fx.sfx.plates(); xr.haptic(0.35, 60); xr.haptic(0.35, 60, 'left'); };
   ring.setItems(loadout.groups[0].items, loadout.groups, 0, 0);
 
@@ -906,14 +928,14 @@ async function start() {
     if (ui.open) {
       ui.point(aim, inVR);
       guide.hide();
-      spells.update(0, null);
-      bending.update(0, null);
+      mine(() => spells.update(0, null), true);
+      mine(() => bending.update(0, null), false);
     } else {
       // a power that fires from both hands uses the left hand too (on a flat screen the one "hand" counts as both)
       const left = !both ? null : inVR && aimOverride === undefined ? xr.leftAim() : casting.held ? aim : null;
-      spells.update(dt, bend ? null : aim);
+      mine(() => spells.update(dt, bend ? null : aim), true);
       bending.active = bend;
-      bending.update(dt, bend ? aim : null, left);
+      mine(() => bending.update(dt, bend ? aim : null, left), false);
       // the laser hides while a beam or tether is already showing the line
       const holding = bend ? bending.holding : spells.holding;
       guide.update(realDt, holding || tower.busy ? null : aim, powerColor, camera, bend ? bending.area : spells.area, bend || !spells.beaming);
@@ -941,6 +963,8 @@ async function start() {
     folk.update(worldDt, horde.list);
     tower.show(!roomMode && !table.on);
     tower.update(ui.open ? 0 : realDt, worldDt);
+    robes.update(realDt, camera, player.scale.x, true);
+    robes.mirror(realDt, tower.stand, camera, TOWER_Y);
     weather.indoors = roomMode;
     weather.update(worldDt, realDt);
     nature.update(worldDt);
@@ -1040,6 +1064,7 @@ async function start() {
   });
 
   statusEl.textContent = navigator.xr ? 'Ready.' : 'Ready. (This browser has no WebXR, so you can play in desktop mode.)';
+  wardrobe.check(game.done);
   pushMenu();
   ui.menu.warm();
   // powers that haven't been cast yet would otherwise make the picture stutter the first time
@@ -1056,7 +1081,7 @@ async function start() {
         setRoomMode: (on: boolean) => { if (on) { roomMode = true; enterRoom(); } else leaveRoom(); },
         setLook: (y: number, p: number) => { yaw = y; pitch = p; },
         setQuality: (q: number) => { quality = q; applyQuality(); },
-        gear, curled, JOINTS, setWorn: (f: typeof testWorn) => { testWorn = f; }, cinema, snap, tower, goHome, setTips: (f: typeof testTips) => { testTips = f; }, pushMenu, titan, weather, mount, table, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
+        gear, wardrobe, robes, wearing, dye: { setDye, recolor }, curled, JOINTS, setWorn: (f: typeof testWorn) => { testWorn = f; }, cinema, snap, tower, goHome, setTips: (f: typeof testTips) => { testTips = f; }, pushMenu, titan, weather, mount, table, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
         setGrips: (f: (() => Aim | null) | null) => { testGrips = f; },
         meadow, water, nature, voices, body, bodyMove, wilds, scenery, land, travel, setMap: (id: RealmId) => { map = id; },
       },

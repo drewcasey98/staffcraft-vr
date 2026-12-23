@@ -1,3 +1,4 @@
+import { dyed } from './dye';
 import * as THREE from 'three';
 import { noiseTexture } from './flow';
 import { BURN } from './sprites';
@@ -102,7 +103,7 @@ export function energyMaterial(kind: EnergyKind, color: THREE.ColorRepresentatio
   const solid = kind === 'magma';
   return new THREE.ShaderMaterial({
     defines: { KIND: KIND[kind] },
-    uniforms: { uNoise: { value: noiseTexture() }, uColor: { value: new THREE.Color(color) }, uK: { value: k }, uNow: energyClock, uFrom: { value: new THREE.Vector3() } },
+    uniforms: { uNoise: { value: noiseTexture() }, uColor: { value: dyed(new THREE.Color(color)).clone() }, uK: { value: k }, uNow: energyClock, uFrom: { value: new THREE.Vector3() } },
     vertexShader: VERT, fragmentShader: FRAG, transparent: !solid, depthWrite: solid, fog: false, side: kind === 'orb' || kind === 'wrap' || solid ? THREE.FrontSide : THREE.DoubleSide,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
   });

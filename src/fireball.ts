@@ -1,3 +1,4 @@
+import { dyed } from './dye';
 import * as THREE from 'three';
 import { noiseTexture } from './flow';
 import { BURN } from './sprites';
@@ -72,7 +73,7 @@ export class Fireballs {
     const b = this.balls.find((x) => x.free) ?? this.balls.reduce((p, q) => (q.age / q.dur > p.age / p.dur ? q : p));
     b.free = false; b.age = 0; b.dur = dur; b.from = size * 0.22; b.to = size; b.rise = rise;
     const u = b.mesh.material.uniforms;
-    u.uTint.value.copy(tint); u.uSeed.value = Math.random() * 9; u.uSoot.value = soot; u.uAge.value = 0;
+    u.uTint.value.copy(dyed(tint)); u.uSeed.value = Math.random() * 9; u.uSoot.value = soot; u.uAge.value = 0;
     b.mesh.position.copy(at); b.mesh.scale.setScalar(b.from); b.mesh.rotation.y = Math.random() * 6.28; b.mesh.visible = true;
   }
 
@@ -146,7 +147,7 @@ export class Fronts {
     f.mesh.scale.setScalar(Math.max(from, 0.001));
     f.mesh.visible = true;
     const u = f.mesh.material.uniforms;
-    u.uColor.value.copy(color); u.uSeed.value = Math.random(); u.uAge.value = 0; u.uK.value = k;
+    u.uColor.value.copy(dyed(color)); u.uSeed.value = Math.random(); u.uAge.value = 0; u.uK.value = k;
   }
 
   update(dt: number) {

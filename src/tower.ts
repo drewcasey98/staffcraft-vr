@@ -29,6 +29,8 @@ const MAP_R = 0.92, LAND = 98, SMALL = MAP_R / LAND, TABLE_TOP = 0.9;
 export const WORLDS: RealmId[] = ['emberfall', 'cinder', 'frost', 'isles'];
 
 type V3 = [number, number, number];
+/** Where the outfit stands: on a step to the left as you come in. */
+const DRESS_T = -1.5 * BAY, DRESS: V3 = [Math.sin(DRESS_T) * 4.3, 0, -Math.cos(DRESS_T) * 4.3], STEP = 0.14;
 
 /** A ball of glass: clear in the middle, bright round the edge. */
 const glassy = (color: string) => new THREE.ShaderMaterial({
@@ -88,7 +90,7 @@ export class Tower {
   private plaques!: { g: CanvasRenderingContext2D; tex: THREE.CanvasTexture };
   private board!: { g: CanvasRenderingContext2D; tex: THREE.CanvasTexture };
   private prizes: { p: Prize; mesh: THREE.Mesh; mat: THREE.MeshLambertMaterial }[] = [];
-  private hover: { what: 'world' | 'land'; i: number; at: THREE.Vector3 } | null = null;
+  private hover: { what: 'world' | 'land' | 'dress'; i: number; at: THREE.Vector3 } | null = null;
   private touched = -1;
   private targets: { wait: number; board: ReturnType<Horde['spawn']> | null; path: number }[] = [];
   private sparkT = 0;
@@ -97,6 +99,8 @@ export class Tower {
   private inv = new THREE.Matrix4();
   /** Somewhere on a map was picked to go to. */
   onTravel: (to: RealmId, x: number, z: number) => void = () => {};
+  /** The robe that stands here was pointed at, and pressed. */
+  onDress: () => void = () => {};
   /** The player went over the edge. */
   onLeap: () => void = () => {};
 
@@ -161,6 +165,7 @@ export class Tower {
     put(RAPIER.ColliderDesc.cuboid(0.4, 0.05, 1.15), [0, -0.05, -EDGE - 0.75]);
     put(RAPIER.ColliderDesc.cylinder(0.15, 7), [0, 6.6, 0]);
     put(RAPIER.ColliderDesc.cylinder(TABLE_TOP / 2, 1.2), [0, TABLE_TOP / 2, 0]);
+    put(RAPIER.ColliderDesc.cylinder(0.9, 0.45), [DRESS[0], 0.9, DRESS[2]]);
     for (let i = 0; i < 12; i++) {
       const open = i < 2 || i === 11;
       if (!open) put(RAPIER.ColliderDesc.cuboid(1.68, 2.4, 0.3), out(A + (i === 6 ? -0.3 : 0), i * BAY, 2.4), -i * BAY);
@@ -232,6 +237,11 @@ export class Tower {
     c.shape('tw.urn', out(5.5, 1.5 * BAY + 0.2), { tile: TILE.marble, tint: '#7f9fc0' }, 0.5, 1.25);
     c.shape('tw.urn', out(5.5, -1.5 * BAY - 0.2), { tile: TILE.marble, tint: '#c08a7a' }, 1.5, 1.25);
     c.shape('tw.scope', out(7.75, 0.62), brass, -0.42, 1);
+    // --- where your outfit stands
+    const plinth = new THREE.Matrix4().makeTranslation(DRESS[0], 0, DRESS[2]);
+    c.add(sector(0, 0.56, 0, Math.PI * 2, 0, 0.07, 32), plinth, { tile: TILE.marble, tint: '#5a6a94' });
+    c.add(sector(0, 0.5, 0, Math.PI * 2, 0.07, STEP, 32), plinth, { tile: TILE.marble, tint: '#e9dfce' });
+    c.add(sector(0.47, 0.505, 0, Math.PI * 2, 0.07, STEP + 0.006, 32), plinth, brass);
     // --- light: a ring of candles overhead, and more about the room
     c.shape('tw.lamp', [0, 4.35, 0], { tile: TILE.steel, tint: '#6a5a48', grain: 2 }, 0.39, 1.55);
     box.push({ at: [0, 6.7, 0], size: [0.03, 2.2, 0.03], turn: 0, tile: TILE.metal, tint: '#6a5a48' });
@@ -287,6 +297,12 @@ export class Tower {
     mesh.position.set(...out(1.27, Math.PI, 0.79)); mesh.rotation.set(-0.5, 0, 0);
     inn.add(mesh);
     this.plate = { mesh, ...card, said: '' };
+    const note = this.paper(768, 144), n2 = note.g;
+    n2.fillStyle = 'rgba(10,16,34,0.82)'; n2.beginPath(); n2.roundRect(4, 4, 760, 136, 18); n2.fill(); n2.strokeStyle = '#c89a48'; n2.lineWidth = 4; n2.stroke();
+    n2.textAlign = 'center'; n2.fillStyle = GOLD; n2.font = `400 56px ${TITLE}`; n2.fillText('Your wardrobe', 384, 66); n2.fillStyle = '#d3daec'; n2.font = `500 30px ${TEXT}`; n2.fillText('Point at the robe and pinch, or pull the trigger', 384, 114);
+    this.tag = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.135), new THREE.MeshBasicMaterial({ map: note.tex, transparent: true, fog: false }));
+    this.tag.position.set(DRESS[0] + Math.sin(-DRESS_T) * 0.62, 0.2, DRESS[2] + Math.cos(-DRESS_T) * 0.62); this.tag.rotation.set(-0.55, -DRESS_T, 0, 'YXZ');
+    inn.add(this.tag);
     for (const p of PRIZES) this.mount(p);
     this.targets = [0, 1, 2, 3, 4, 5, 6].map((i) => ({ wait: 0.4 + i * 0.35, board: null, path: i }));
   }
@@ -505,6 +521,11 @@ export class Tower {
     this.lay(WORLDS.indexOf(mapNow), true);
     this.write(deeds);
   }
+  private tag!: THREE.Mesh;
+  /** Where the outfit stands, facing the room; null when nobody is here to see it. */
+  get stand() { return this.on ? this.spot.copy(this.group.matrixWorld).multiply(this.m1.makeRotationY(-DRESS_T).setPosition(DRESS[0], STEP, DRESS[2])) : null; }
+  private spot = new THREE.Matrix4();
+  private m1 = new THREE.Matrix4();
   /** Where to stand on arriving, and which way to face. */
   get door() { const p = this.world([0, 0, 2.05]); return { x: p.x, z: p.z, yaw: FACE }; }
 
@@ -575,6 +596,10 @@ export class Tower {
       const o = this.v.copy(aim.origin).applyMatrix4(this.inv), d = this.w.copy(aim.dir).transformDirection(this.inv);
       let best = 0.13;
       this.worlds.forEach((w, i) => { const t = w.at.clone().sub(o).dot(d), off = o.clone().addScaledVector(d, t).distanceTo(w.at); if (t > 0 && t < 5 && off < best) { best = off; this.hover = { what: 'world', i, at: w.at }; } });
+      if (!this.hover) { // the robe: a post as tall as a person
+        const x = DRESS[0] - o.x, z = DRESS[2] - o.z, q = Math.hypot(d.x, d.z), t = q > 0.01 ? (x * d.x + z * d.z) / (q * q) : -1, y = o.y + d.y * t;
+        if (t > 0 && Math.hypot(x - d.x * t, z - d.z * t) < 0.36 && y > 0 && y < 2) this.hover = { what: 'dress', i: 0, at: new THREE.Vector3(...DRESS) };
+      }
       if (!this.hover && d.y < -0.05) { const t = (TABLE_TOP + 0.06 - o.y) / d.y, x = o.x + d.x * t, z = o.z + d.z * t; if (t > 0 && Math.hypot(x, z) < MAP_R) this.hover = { what: 'land', i: this.shown, at: new THREE.Vector3(x, 0, z) }; }
     }
     if (this.hover && (!was || was.what !== this.hover.what || was.i !== this.hover.i)) { this.stage.fx.sfx.tick(); this.stage.onHaptic(0.2, 18); }
@@ -588,6 +613,7 @@ export class Tower {
     const h = this.hover;
     if (!this.on || !h || this.leaving >= 0) return false;
     if (h.what === 'world') { this.lay(h.i); return true; }
+    if (h.what === 'dress') { this.onDress(); return true; }
     this.leaving = 0;
     // the model lies the way the land does
     const p = h.at.clone().applyAxisAngle(THREE.Object3D.DEFAULT_UP, FACE).divideScalar(SMALL), at = this.world([h.at.x, TABLE_TOP + 0.1, h.at.z]), c = new THREE.Color(realm(WORLDS[this.shown]).color);
@@ -628,6 +654,7 @@ export class Tower {
       if (w.land?.visible) { w.land.scale.set(0.6 + 0.4 * up, Math.max(0.02, up), 0.6 + 0.4 * up); if (realm(WORLDS[i]).isles) w.land.position.y = TABLE_TOP + 0.145 + 0.008 * Math.sin(t * 0.8); }
     });
     const h = this.hover;
+    this.tag.scale.setScalar(h?.what === 'dress' ? 1.12 : 1);
     this.pin.visible = h?.what === 'land';
     if (h?.what === 'land') { this.pin.position.set(h.at.x, TABLE_TOP + 0.1 + 0.012 * Math.sin(t * 5), h.at.z); const halo = this.pin.getObjectByName('halo')!; halo.scale.setScalar(0.8 + 0.3 * ((t * 1.2) % 1)); }
     // --- fire in the hearth, and light from everything that burns

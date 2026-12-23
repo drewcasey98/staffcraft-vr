@@ -3,6 +3,7 @@ import { SPELLS, airy, puffSky, puffSun, spellAt, spellColor, sunAt } from './li
 import { BURN, CLOUD, DOT, FLAME, GLINT, SPLASH, STREAK, pictureOf, spriteAtlas } from './sprites';
 import { Sfx } from './sound';
 import { FLOW_STYLES, Flows, flowMaterial, noiseTexture } from './flow';
+import { dyed, ownFireNow, recolor } from './dye';
 import { Fireballs, Fronts } from './fireball';
 import { ENERGIES, energyClock, energyMaterial } from './energy';
 
@@ -148,6 +149,7 @@ export class Particles {
   }
 
   emit(p: THREE.Vector3, v: THREE.Vector3, color: THREE.Color, life: number, o: EmitOpts = {}) {
+    color = dyed(color);
     const i = this.next;
     this.next = (this.next + 1) % this.n;
     this.pos.set([p.x, p.y, p.z], i * 3);
@@ -289,11 +291,11 @@ export class Segments {
   }
 
   line(a: THREE.Vector3, b: THREE.Vector3, r: number, color: THREE.Color) {
-    this.now.push({ a: a.clone(), b: b.clone(), r, color });
+    this.now.push({ a: a.clone(), b: b.clone(), r, color: dyed(color) });
   }
 
   timedLine(a: THREE.Vector3, b: THREE.Vector3, r: number, color: THREE.Color, life: number) {
-    this.timed.push({ a: a.clone(), b: b.clone(), r, color, life, max: life });
+    this.timed.push({ a: a.clone(), b: b.clone(), r, color: dyed(color), life, max: life });
   }
 
   /**
@@ -380,7 +382,7 @@ export class Bursts {
   }
 
   sphere(at: THREE.Vector3, color: THREE.Color, from: number, to: number, dur: number, opacity = 0.9) {
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+    const mat = new THREE.MeshBasicMaterial({ color: dyed(color), transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
     const mesh = new THREE.Mesh(this.sphereGeo, mat);
     mesh.position.copy(at);
     mesh.scale.setScalar(from);
@@ -424,7 +426,7 @@ export class Fx {
   readonly domes: Domes;
   /** Ground height lookup, so marks and debris follow craters. */
   groundY: (x: number, z: number) => number = () => 0;
-  private fires: { pos: THREE.Vector3; life: number; size: number; acc: number }[] = [];
+  private fires: { pos: THREE.Vector3; life: number; size: number; acc: number; own: boolean }[] = [];
   private scars: THREE.Mesh[] = [];
   private nextScar = 0;
   /** The lights that spells, fires and lamps share: whatever shines brightest near the player gets one. */
@@ -508,7 +510,7 @@ export class Fx {
   /** A fire that keeps burning for a while. */
   fire(at: THREE.Vector3, size = 1, life = 6) {
     if (this.fires.length >= 22) this.fires.shift();
-    this.fires.push({ pos: at.clone(), life, size, acc: 0 });
+    this.fires.push({ pos: at.clone(), life, size, acc: 0, own: ownFireNow() });
   }
 
   eachFire(cb: (pos: THREE.Vector3) => void) { for (const f of this.fires) cb(f.pos); }
@@ -526,12 +528,13 @@ export class Fx {
   /** A brief coloured flash that lights up nearby stones. */
   flash(at: THREE.Vector3, color: THREE.Color, power: number) {
     if (this.flares.length > 5) this.flares.shift();
-    this.flares.push({ at: at.clone().setY(at.y + 0.3 + Math.min(power, 6) * 0.3), color: color.clone(), power: Math.min(power, 5) * 1.1, t: 0 });
+    this.flares.push({ at: at.clone().setY(at.y + 0.3 + Math.min(power, 6) * 0.3), color: dyed(color).clone(), power: Math.min(power, 5) * 1.1, t: 0 });
   }
 
   /** Call every frame something glows: it lights what is around it. Things close together share one light. */
   glowAt(at: THREE.Vector3, color: THREE.Color, power: number) {
     if (!(power > 0.02)) return;
+    color = dyed(color);
     for (let i = 0; i < this.asked; i++) {
       const a = this.asks[i];
       if (a.at.distanceToSquared(at) > 9) continue;
@@ -551,7 +554,7 @@ export class Fx {
       const f = this.flares[i];
       if ((f.t += dt / 0.45) >= 1) this.flares.splice(i, 1); else this.glowAt(f.at, f.color, f.power * (1 - f.t) * (1 - f.t));
     }
-    for (const f of this.fires) this.glowAt(this.tmp.copy(f.pos).setY(f.pos.y + 0.8), FIRELIGHT, 0.9 * f.size * Math.min(1, f.life / 1.5));
+    for (const f of this.fires) this.glowAt(this.tmp.copy(f.pos).setY(f.pos.y + 0.8), f.own ? recolor(FIRELIGHT, false) : FIRELIGHT, 0.9 * f.size * Math.min(1, f.life / 1.5));
     const asks = this.asks.slice(0, this.asked);
     for (const a of asks) a.score = a.power / (6 + a.at.distanceTo(this.eye));
     asks.sort((a, b) => b.score - a.score).length = Math.min(asks.length, this.lights.length);
@@ -605,7 +608,7 @@ export class Fx {
     m.position.set(at.x, this.groundY(at.x, at.z) + 0.02 + this.nextScorch * 0.0012, at.z);
     m.scale.setScalar(radius);
     m.userData.hot.value = hot ? 1 : 0;
-    if (hot) m.userData.tint.value.copy(hot);
+    if (hot) m.userData.tint.value.copy(dyed(hot));
     m.rotation.y = Math.random() * 6.28;
     m.visible = true;
   }
@@ -769,7 +772,7 @@ export class Fx {
       while (f.acc >= 1) {
         f.acc -= 1;
         this.tmp.set((Math.random() - 0.5) * f.size, 0.5 * f.size, (Math.random() - 0.5) * f.size).add(f.pos);
-        const c = new THREE.Color().setHSL(0.045 + Math.random() * 0.03, 1, 0.5);
+        const plain = new THREE.Color().setHSL(0.045 + Math.random() * 0.03, 1, 0.5), c = f.own ? recolor(plain, false) : plain;
         this.flame.emit(this.tmp, new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.7 + Math.random() * 1.1, (Math.random() - 0.5) * 0.4), c, 0.5 + Math.random() * 0.45, { size: 1.7 * f.size * (0.6 + Math.random() * 0.6), grow: -0.35, drag: 0.6, alpha: 0.9 });
         if (Math.random() < 0.3) this.glow.emit(this.tmp, new THREE.Vector3((Math.random() - 0.5) * 1.2, 2 + Math.random() * 2.5, (Math.random() - 0.5) * 1.2), c, 0.8 + Math.random() * 0.8, { size: 0.035, drag: 0.3, gravity: 0.6 });
         if (Math.random() < 0.16) this.smoke.emit(this.tmp.setY(f.pos.y + f.size), new THREE.Vector3((Math.random() - 0.5) * 0.4, 1.6, (Math.random() - 0.5) * 0.4), new THREE.Color('#2c2622'), 2.4, { size: 0.8 * f.size, grow: 2.2, alpha: 0.34, drag: 0.4, gravity: 0.3 });
@@ -944,7 +947,7 @@ export class Domes {
 
   add(at: THREE.Vector3, color: THREE.Color, from: number, to: number, dur: number, opacity = 0.8, fill = 0.06) {
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uColor: { value: color.clone() }, uOpacity: { value: opacity }, uFill: { value: fill }, uNoise: { value: noiseTexture() }, uNow: clock },
+      uniforms: { uColor: { value: dyed(color).clone() }, uOpacity: { value: opacity }, uFill: { value: fill }, uNoise: { value: noiseTexture() }, uNow: clock },
       vertexShader: /* glsl */ `
         varying vec3 vN; varying vec3 vV; varying vec3 vP;
         void main() { vP = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,

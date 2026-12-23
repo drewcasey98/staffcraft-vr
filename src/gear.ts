@@ -120,7 +120,7 @@ function gloveFor(left: boolean) {
   return g;
 }
 function platesFor(kind: GearKind, f: Finish, left: boolean) {
-  const key = `${kind}${f.tile}${left}`;
+  const key = `${kind} ${f.tile} ${f.grain ?? 14} ${left}`;
   let g = cache.get(key);
   if (g) return g;
   const o = new Outfit(), look: Look = { tile: f.tile, grain: f.grain ?? 14, metal: true }, name = (part: string) => `gr.${kind}.${part}`;
@@ -166,7 +166,7 @@ export function curled(close: readonly number[], left: boolean, at: THREE.Vector
 }
 
 /** One gloved hand. */
-class Hand {
+export class Hand {
   readonly at = REST.map(() => new THREE.Vector3());
   readonly back = REST.map(() => new THREE.Vector3());
   readonly wrist = new THREE.Matrix4();
@@ -206,6 +206,8 @@ export interface Worn { joints?: Partial<Record<string, THREE.Object3D & { visib
 
 export class Gear {
   readonly hands: [Hand, Hand];
+  /** Another pair just like it, for whoever stands in the tower and does as you do. */
+  readonly double: [Hand, Hand];
   private u = { uAccent: { value: new THREE.Color('#ff8a2a') }, uTint: { value: new THREE.Color() }, uTrim: { value: new THREE.Color() }, uPower: { value: 0.8 }, uOpen: { value: 1 } };
   private leather: THREE.MeshLambertMaterial;
   private kind: GearKind = 'arcane';
@@ -225,6 +227,7 @@ export class Gear {
     this.leather = sculptMaterial(atlas, this.u);
     const metal = sculptMaterial(atlas, this.u);
     this.hands = [new Hand(scene, true, this.leather, metal), new Hand(scene, false, this.leather, metal)];
+    this.double = [new Hand(scene, true, this.leather, metal), new Hand(scene, false, this.leather, metal)];
     this.dress();
   }
   /** The power in hand. */
@@ -238,7 +241,7 @@ export class Gear {
   private dress() {
     if (this.next) { this.kind = this.next; this.next = null; }
     const { kind, finish } = this.finish(this.kind);
-    for (const h of this.hands) h.plates.geometry = platesFor(kind, finish, h.left);
+    for (const h of [...this.hands, ...this.double]) h.plates.geometry = platesFor(kind, finish, h.left);
     this.hide.set(finish.leather); this.u.uTint.value.set(finish.tint); this.u.uTrim.value.set(finish.rim);
   }
 

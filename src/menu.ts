@@ -1,3 +1,4 @@
+import type { Slot, Wardrobe } from './unlocks';
 import type * as THREE from 'three';
 import type { Aim } from './spells';
 import { WIZARD, ELEMENTS, type Group } from './abilities';
@@ -18,7 +19,7 @@ import { MOVES, FIGHT, CONTROLS } from './help';
  * page and what each button does; how it looks and moves is in glass.ts.
  */
 export type MenuChoice = Mode | 'elements';
-export type Page = 'play' | 'world' | 'powers' | 'town' | 'progress' | 'guide' | 'settings' | 'results';
+export type Page = 'play' | 'world' | 'powers' | 'town' | 'wardrobe' | 'progress' | 'guide' | 'settings' | 'results';
 export interface MenuActions {
   start(choice: MenuChoice): void;
   /** Which boss, which rival, which mission, which trial. */
@@ -32,6 +33,10 @@ export interface MenuActions {
   sky(index: number): void;
   /** Pay for the next level of something in town. */
   build(id: string): boolean;
+  /** Put something on. False if it is not theirs yet. */
+  wear(slot: Slot, id: string): boolean;
+  /** What is new in the wardrobe has been looked at. */
+  seen(): void;
   dragon(): void;
   rebuild(): void;
   music(level: number): void;
@@ -60,6 +65,7 @@ export interface MenuState {
   mission: number; open: number; stars: number[];
   trial: number; medals: number[]; trialNotes: string[];
   works: { coins: number; rows: { id: string; name: string; color: string; level: number; max: number; note: string; cost: number }[] };
+  wear: Wardrobe['list'];
   map: string; sky: number; tamed: boolean; table: string;
   /** Which map a mode would be played on. */
   where: (mode: Mode, index?: number) => string;
@@ -89,6 +95,7 @@ const PAGES: { id: Page; name: string; note: string }[] = [
   { id: 'world', name: 'World', note: 'Where you are, and what the sky is doing' },
   { id: 'powers', name: 'Powers', note: 'Everything your hands can do' },
   { id: 'town', name: 'Town', note: 'Spend what you earn on walls, towers and guards' },
+  { id: 'wardrobe', name: 'Wardrobe', note: 'Outfits, gauntlets and colors you have earned' },
   { id: 'progress', name: 'Progress', note: 'Stars, medals and best scores' },
   { id: 'guide', name: 'Guide', note: 'How to play' },
   { id: 'settings', name: 'Settings', note: 'Make it yours' },
@@ -110,13 +117,15 @@ export class Menu {
   usingHands = false;
   state: MenuState = {
     room: false, fighting: false, best: {}, difficulty: {}, powers: 'spells', foes: [], foe: 0, rivals: [], rival: 0, mission: 0, open: 0, stars: [], trial: 0, medals: [], trialNotes: [],
-    works: { coins: 0, rows: [] }, map: 'emberfall', table: 'emberfall', sky: 0, tamed: false, where: () => 'emberfall', music: 2, sound: 2, voice: null, snap: false, buzz: true,
+    works: { coins: 0, rows: [] }, wear: [], map: 'emberfall', table: 'emberfall', sky: 0, tamed: false, where: () => 'emberfall', music: 2, sound: 2, voice: null, snap: false, buzz: true,
   };
   readonly glass: Glass;
   private mode: MenuChoice = 'story';
   private place = 'emberfall';
   private set = 0;
   private power = 0;
+  /** What was last picked up in the wardrobe. */
+  private dress: { slot: Slot; id: string } | null = null;
   private topic: 'help' | 'moves' | 'fight' = 'help';
   private list: Pane[] = [];
 
@@ -150,7 +159,7 @@ export class Menu {
     if (!this.open) this.actions.feel('open');
     this.glass.raise(big);
   }
-  hide() { if (this.open) this.actions.feel('close'); this.glass.lower(); }
+  hide() { if (this.open && this.page === 'wardrobe') this.actions.seen(); if (this.open) this.actions.feel('close'); this.glass.lower(); }
   point(aim: Aim | null, beam: boolean) { if (this.open) this.glass.point(aim, beam); }
   update(dt: number) {
     this.glass.update(dt);
@@ -181,7 +190,7 @@ export class Menu {
     let feel: Parameters<MenuActions['feel']>[0] = 'press';
     this.glass.pressed(id);
     switch (what) {
-      case 'tab': case 'goto': feel = 'page'; this.page = arg as Page; this.lay(true); break;
+      case 'tab': case 'goto': feel = 'page'; if (this.page === 'wardrobe') a.seen(); this.page = arg as Page; this.lay(true); break;
       case 'close': case 'resume': a.close(); return true;
       case 'tower': a.feel('start'); a.tower(); return true;
       case 'mode': this.mode = arg as MenuChoice; try { localStorage.setItem('staffcraft.mode', arg); } catch { /* private browsing */ } this.lay(false); break;
@@ -197,6 +206,7 @@ export class Menu {
       case 'travel': a.feel('start'); a.map(this.place); return true;
       case 'sky': a.sky(n); break;
       case 'build': feel = a.build(arg) ? 'start' : 'no'; break;
+      case 'wear': { const [slot, k] = arg.split('.'); this.dress = { slot: slot as Slot, id: k }; feel = a.wear(slot as Slot, k) ? 'start' : this.state.wear.find((s) => s.id === slot)?.items.find((x) => x.id === k)?.have ? 'press' : 'no'; this.lay(false); break; }
       case 'dragon': a.dragon(); break;
       case 'rebuild': a.rebuild(); break;
       case 'set': this.set = n; this.power = 0; this.lay(false); break;
@@ -274,10 +284,10 @@ export class Menu {
       g.fillStyle = g.strokeStyle = AMBER; icon(g, 'fire', 24); g.restore();
       word(g, 'Staffcraft', w / 2, 128, { size: 27, font: TITLE, weight: 400, space: 3, color: '#ffe9c4', align: 'center', caps: true, max: w });
     });
-    const each = 0.096;
+    const each = pages.length > 7 ? 0.083 : 0.096, news = s.wear.some((w) => w.items.some((x) => x.fresh));
     pages.forEach((p, i) => this.add({
-      id: `tab:${p.id}`, u: LX, v: TOP - 0.225 - each / 2 - i * (each + 0.006), w: 0.3, h: each, tap: true, on: this.page === p.id, fill: this.page === p.id ? ['#2b2f4a', 0.96] : ['#141d38', 0.7], lift: this.page === p.id ? 0.04 : 0.02, key: p.id + (this.page === p.id),
-      paint: (g, _w, h) => { const c = this.page === p.id ? AMBER : '#c6cfe6'; g.save(); g.translate(38, h / 2); g.fillStyle = g.strokeStyle = c; sign(g, p.id, 15); g.restore(); word(g, p.name, 72, h / 2 + 9, { size: 26, weight: this.page === p.id ? 600 : 500, color: c }); },
+      id: `tab:${p.id}`, u: LX, v: TOP - 0.225 - each / 2 - i * (each + 0.006), w: 0.3, h: each, tap: true, on: this.page === p.id, fill: this.page === p.id ? ['#2b2f4a', 0.96] : ['#141d38', 0.7], lift: this.page === p.id ? 0.04 : 0.02, key: p.id + (this.page === p.id) + (p.id === 'wardrobe' && news),
+      paint: (g, _w, h) => { const c = this.page === p.id ? AMBER : '#c6cfe6'; g.save(); g.translate(38, h / 2); g.fillStyle = g.strokeStyle = c; sign(g, p.id, 15); g.restore(); word(g, p.name, 72, h / 2 + 9, { size: 26, weight: this.page === p.id ? 600 : 500, color: c }); if (p.id === 'wardrobe' && news) { g.fillStyle = AMBER; g.beginPath(); g.arc(_w - 15, 15, 6, 0, 7); g.fill(); } },
     }));
     this.plain('close', s.fighting ? 'Resume' : 'Back to the game', LX - 0.15, BOT + 0.03, 0.3, 0.085);
     if (!s.room && !s.fighting) this.plain('tower', 'Your tower', LX - 0.15, BOT + 0.125, 0.3, 0.085);
@@ -540,6 +550,49 @@ export class Menu {
     else this.gold('go:defend', 'Defend the town', BOT + 0.035);
   }
 
+  // ------------------------------------------------------------------ wardrobe
+
+  private wardrobe() {
+    const s = this.state, top = TOP - 0.18, gap = 0.011, foot = BOT + 0.035;
+    // the outfits have pictures, and are taller for it
+    const tall = [0.262, 0.15, 0.15, 0.15], over = 0.04, space = (top - foot - tall.reduce((a, b) => a + b + over, 0)) / 3;
+    let y = top;
+    s.wear.forEach((row, r) => {
+      const worn = row.items.find((x) => x.on), have = row.items.filter((x) => x.have).length;
+      this.head(row.id, CL, y, row.name, `${worn?.name ?? ''}   ·   ${have} of ${row.items.length}`, 1.44);
+      y -= over;
+      const most = r ? 9 : 8, w = (1.44 - gap * (most - 1)) / most, h = tall[r], art = row.id === 'outfit' || row.id === 'finish' ? row.id : '';
+      row.items.forEach((x, i) => this.add({
+        id: `wear:${row.id}.${x.id}`, u: CL + w / 2 + i * (w + gap), v: y - h / 2, w, h, tap: true, on: x.on, fill: x.on ? ['#3a3a4c', 0.98] : TILE, accent: x.have ? x.swatch[0] === '#17121c' || x.swatch[0] === '#22202c' || x.swatch[0] === '#2a2226' ? x.swatch[1] : x.swatch[0] : '#8f9bbd', lift: x.on ? 0.04 : 0.028, radius: 0.016,
+        // what is not theirs yet is a shape in the dark
+        art: art ? `${art}-${x.id}` : undefined, shade: x.have ? 0.12 : 2.1, key: `${x.have}${x.on}${x.fresh}`,
+        paint: (g, pw, ph) => {
+          if (!x.have) { padlock(g, pw / 2, art ? ph - 26 : ph / 2, art ? 11 : 15); return; }
+          if (!art) bead(g, pw / 2, ph / 2, Math.min(pw, ph) * 0.33, x.swatch, row.id === 'fire');
+          if (x.on) { g.fillStyle = AMBER; g.beginPath(); g.arc(pw - 18, 18, 9, 0, 7); g.fill(); g.strokeStyle = '#241503'; g.lineWidth = 3; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(pw - 22, 18); g.lineTo(pw - 19, 22); g.lineTo(pw - 14, 14); g.stroke(); }
+          else if (x.fresh) { g.fillStyle = AMBER; g.beginPath(); g.roundRect(8, 8, 44, 22, 11); g.fill(); word(g, 'New', 30, 25, { size: 16, weight: 600, color: '#241503', align: 'center' }); }
+        },
+      }));
+      y -= h + space;
+    });
+    // --- what it is, or how to come by it
+    const at = this.dress ?? { slot: 'outfit' as Slot, id: s.wear[0]?.items.find((x) => x.on)?.id ?? '' }, row = s.wear.find((o) => o.id === at.slot), x = row?.items.find((o) => o.id === at.id);
+    if (!row || !x) return;
+    const art = row.id === 'outfit' || row.id === 'finish' ? `${row.id}-${x.id}` : '', color = x.have ? AMBER : PALE, ht = 0.6;
+    this.add({ id: 'hero', u: RX, v: TOP - 0.04 - ht / 2, w: IN, h: ht, art: art || undefined, shade: x.have ? 0.55 : 2.1, fill: TILE, accent: color, lift: 0.02, key: `${row.id}${x.id}${x.have}`,
+      paint: (g, w, ph) => {
+        if (!x.have) padlock(g, art ? w - 44 : w / 2, art ? 44 : ph * 0.4, art ? 20 : 46); else if (!art) bead(g, w / 2, ph * 0.4, 96, x.swatch, row.id === 'fire');
+        word(g, row.id === 'outfit' ? 'Outfit' : row.id === 'finish' ? 'Gauntlets' : row.id === 'fire' ? 'The color of your fire' : 'The color of your magic', 22, ph - 66, { size: 19, weight: 600, space: 2.5, color, caps: true, max: w - 44 });
+        word(g, x.name, 22, ph - 22, { size: 42, font: TITLE, weight: 400, color: '#ffffff', max: w - 44 });
+      } });
+    this.text('blurb', RL, TOP - 0.04 - ht - 0.018, IN, 0.3, `${row.id}${x.id}${x.have}${x.on}`, (g, w) => {
+      const e = lines(g, x.says, 2, 34, w - 4, 32, { size: 25, weight: 500, color: '#dde3f2' });
+      word(g, x.have ? (x.on ? 'You are wearing this' : 'Yours') : 'How to earn it', 2, e + 26, { size: 18, weight: 600, space: 2.5, color: x.have ? AMBER : '#8f9bbd', caps: true });
+      if (!x.have) lines(g, x.how, 2, e + 58, w - 4, 30, { size: 25, weight: 600, color: AMBER });
+      else lines(g, row.id === 'outfit' ? 'The whole of it stands in your tower, and does whatever you do.' : row.id === 'finish' ? 'They fold away and change shape with each power, as always.' : row.id === 'fire' ? 'Whatever you set alight burns in it too.' : 'Water, ice, earth and air keep theirs.', 2, e + 58, w - 4, 28, { size: 22, weight: 500, color: PALE });
+    });
+  }
+
   // ------------------------------------------------------------------ progress
 
   private progress() {
@@ -641,6 +694,24 @@ function emblem(g: CanvasRenderingContext2D, x: number, y: number, r: number, co
 }
 
 /** The signs beside the names of the pages, drawn around (0,0). */
+/** A bead of coloured light, or a flame. */
+function bead(g: CanvasRenderingContext2D, x: number, y: number, r: number, [deep, pale]: [string, string], flame: boolean) {
+  g.save(); g.translate(x, y);
+  const halo = g.createRadialGradient(0, 0, 0, 0, 0, r * 1.5);
+  halo.addColorStop(0, `${deep}aa`); halo.addColorStop(1, `${deep}00`);
+  g.fillStyle = halo; g.beginPath(); g.arc(0, 0, r * 1.5, 0, 7); g.fill();
+  const f = g.createRadialGradient(0, flame ? r * 0.45 : -r * 0.3, 0, 0, flame ? r * 0.3 : 0, r * (flame ? 1.35 : 1));
+  f.addColorStop(0, '#ffffff'); f.addColorStop(0.28, pale); f.addColorStop(0.75, deep); f.addColorStop(1, `${deep}cc`);
+  g.fillStyle = f; g.beginPath();
+  if (flame) { g.moveTo(0, -r * 1.15); g.bezierCurveTo(r * 0.95, -r * 0.2, r * 0.85, r, 0, r); g.bezierCurveTo(-r * 0.9, r, -r * 0.85, r * 0.1, -r * 0.4, -r * 0.35); g.bezierCurveTo(-r * 0.35, r * 0.05, -r * 0.1, r * 0.05, 0, -r * 1.15); } else g.arc(0, 0, r, 0, 7);
+  g.fill(); g.restore();
+}
+function padlock(g: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  g.save(); g.translate(x, y); g.fillStyle = g.strokeStyle = 'rgba(170,182,210,0.55)'; g.lineWidth = r * 0.26;
+  g.beginPath(); g.arc(0, -r * 0.3, r * 0.52, Math.PI, 0); g.lineTo(r * 0.52, 0); g.moveTo(-r * 0.52, -r * 0.3); g.lineTo(-r * 0.52, 0); g.stroke();
+  g.beginPath(); g.roundRect(-r * 0.85, -r * 0.1, r * 1.7, r * 1.2, r * 0.22); g.fill();
+  g.fillStyle = '#141d38'; g.beginPath(); g.arc(0, r * 0.4, r * 0.2, 0, 7); g.fill(); g.fillRect(-r * 0.08, r * 0.4, r * 0.16, r * 0.38); g.restore();
+}
 function sign(g: CanvasRenderingContext2D, page: Page, r: number) {
   g.lineWidth = r * 0.17; g.lineCap = g.lineJoin = 'round';
   const path = (...p: number[]) => { g.beginPath(); for (let i = 0; i < p.length; i += 2) g.lineTo(p[i] * r, p[i + 1] * r); };
@@ -650,6 +721,7 @@ function sign(g: CanvasRenderingContext2D, page: Page, r: number) {
     case 'world': ring(0, 0, 0.95); g.beginPath(); g.ellipse(0, 0, r * 0.42, r * 0.95, 0, 0, 7); g.stroke(); path(-0.95, 0, 0.95, 0); g.stroke(); break;
     case 'powers': icon(g, 'fire', r); break;
     case 'town': path(-0.9, 0.9, -0.9, -0.1, 0, -0.9, 0.9, -0.1, 0.9, 0.9); g.closePath(); g.stroke(); path(-0.25, 0.9, -0.25, 0.25, 0.25, 0.25, 0.25, 0.9); g.stroke(); break;
+    case 'wardrobe': path(-0.3, -0.85, -0.95, -0.4, -0.7, 0.1, -0.45, 0, -0.45, 0.9, 0.45, 0.9, 0.45, 0, 0.7, 0.1, 0.95, -0.4, 0.3, -0.85); g.stroke(); g.beginPath(); g.arc(0, -0.85 * r, 0.3 * r, 0, Math.PI); g.stroke(); break;
     case 'progress': g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, q = i % 2 ? r * 0.44 : r; g.lineTo(Math.cos(a) * q, Math.sin(a) * q); } g.closePath(); g.stroke(); break;
     case 'guide': path(0, -0.6, 0, 0.8); g.stroke(); path(0, -0.6, -0.95, -0.8, -0.95, 0.6, 0, 0.8, 0.95, 0.6, 0.95, -0.8, 0, -0.6); g.stroke(); break;
     case 'settings': ring(0, 0, 0.38); for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283; path(Math.cos(a) * 0.68, Math.sin(a) * 0.68, Math.cos(a) * 0.98, Math.sin(a) * 0.98); g.stroke(); } ring(0, 0, 0.68); break;

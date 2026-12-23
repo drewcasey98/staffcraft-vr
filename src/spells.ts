@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Stream } from './flow';
 import { CLOUD, STREAK } from './effects';
+import { dyed, recolor } from './dye';
 import { energyMaterial, zoneGeometry } from './energy';
 import type { Piece } from './pieces';
 import type { Stage } from './stage';
@@ -77,11 +78,16 @@ export class Spellbook {
       return m;
     };
     this.beamOuter = add(SPELLS[5].color, 0.62);
-    this.beamInner = add('#bfe0ff', 0.5);
+    this.beamInner = add('#bfd0ff', 0.5);
     this.chargeOrb = new THREE.Mesh(this.orbGeo, energyMaterial('orb', '#fff', 0.95));
     this.chargeOrb.visible = false;
     this.chargeOrb.renderOrder = 7;
     stage.scene.add(this.chargeOrb);
+  }
+
+  /** The colour of magic has changed: what is kept from one cast to the next has to be told. */
+  tone() {
+    for (const [m, c] of [[this.beamOuter, COLOR.starbeam], [this.beamInner, new THREE.Color('#bfd0ff')]] as const) (m.material as THREE.ShaderMaterial).uniforms.uColor.value.copy(recolor(c, true));
   }
 
   get spell() { return SPELLS[this.current]; }
@@ -634,7 +640,7 @@ export class Spellbook {
     const c = COLOR.singularity;
     const group = new THREE.Group();
     const core = new THREE.Mesh(this.orbGeo, new THREE.MeshBasicMaterial({ color: '#05000a', fog: false }));
-    const rim = new THREE.Mesh(this.orbGeo, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.5, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    const rim = new THREE.Mesh(this.orbGeo, new THREE.MeshBasicMaterial({ color: dyed(c), transparent: true, opacity: 0.5, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
     rim.scale.setScalar(1.25);
     const disc = new THREE.Mesh(new THREE.RingGeometry(1.0, 3.2, 40, 2), energyMaterial('disc', c));
     disc.rotation.x = -Math.PI / 2 + 0.25;
@@ -974,7 +980,7 @@ export class Spellbook {
     this.chargeOrb.visible = true;
     this.chargeOrb.position.copy(at);
     this.chargeOrb.scale.setScalar(size * (1 + Math.sin(this.time * 40) * 0.06));
-    (this.chargeOrb.material as THREE.ShaderMaterial).uniforms.uColor.value.copy(c).lerp(WHITE, 0.12 * k);
+    (this.chargeOrb.material as THREE.ShaderMaterial).uniforms.uColor.value.copy(dyed(c)).lerp(WHITE, 0.12 * k);
     for (let i = 0; i < 4; i++) {
       const off = new THREE.Vector3().randomDirection().multiplyScalar(size + 0.5 + k);
       this.fx.glow.emit(at.clone().add(off), off.multiplyScalar(-6), c, 0.16, { size: 0.07, drag: 0 });

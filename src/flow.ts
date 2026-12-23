@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ownFire, ownFireNow, plainFire } from './dye';
 import { flowLight, puffSun } from './light';
 import { BURN } from './sprites';
 
@@ -79,7 +80,7 @@ const VERT = /* glsl */ `
   }`;
 
 const FRAG = /* glsl */ `
-  uniform float uTime; uniform sampler2D uNoise; uniform vec3 uSun; uniform vec3 uLight; uniform vec3 uGlint;
+  uniform float uTime; uniform sampler2D uNoise; uniform vec3 uSun; uniform vec3 uLight; uniform vec3 uGlint; uniform vec3 uFire;
   ${BURN}
   varying vec2 vUv; varying vec4 vData; varying vec3 vN; varying vec3 vV;
   void main() {
@@ -97,7 +98,7 @@ const FRAG = /* glsl */ `
     a = smoothstep(0.0, 0.26, body) * alpha;
     // folds show darker, so there is depth inside the fire and not one flat glare
     float heat = clamp(f * 0.42 + (n - 0.5) * 1.15 + (n2 - 0.5) * 0.85 + 0.42 - age * 0.55, 0.0, 1.0);
-    col = burn(vec3(1.0, 0.31, 0.035), heat);
+    col = burn(uFire, heat);
     float soot = smoothstep(0.55, 1.0, age) * (1.0 - smoothstep(0.05, 0.35, heat));
     col = mix(col, vec3(0.05, 0.035, 0.03), soot * 0.7);
     cover = 0.84;
@@ -160,7 +161,7 @@ const FRAG = /* glsl */ `
     // a thin glowing thread: ember trails, charged air, the tail of a spark
     float n = texture2D(uNoise, vec2(len * 0.6 - uTime * 2.0 + seed, vUv.y)).r;
     a = alpha * (0.45 + 0.55 * f) * (0.6 + 0.4 * n) * (1.0 - age * 0.7);
-    col = mix(vec3(1.0, 0.36, 0.05), vec3(1.0, 0.85, 0.5), f * (1.0 - age)) * 1.2;
+    col = mix(uFire, mix(uFire, vec3(1.0, 0.98, 0.7), 0.7), f * (1.0 - age)) * 1.2;
     cover = 0.15;
   #endif
     gl_FragColor = vec4(col * a, a * cover);
@@ -170,21 +171,22 @@ const FRAG = /* glsl */ `
 
 const sunUniform = { value: new THREE.Vector3(-0.58, 0.5, 0.62).normalize() };
 const timeUniform = { value: 0 };
-const materials = new Map<FlowStyle, THREE.ShaderMaterial>();
+const materials = new Map<string, THREE.ShaderMaterial>();
 
 /** The shared material for a style (one program each, so any number of ribbons cost one shader). */
 export function flowMaterial(style: FlowStyle) {
-  let m = materials.get(style);
+  const own = (style === 'fire' || style === 'ember') && ownFireNow(), key = own ? `${style} of your own` : style;
+  let m = materials.get(key);
   if (!m) {
     m = new THREE.ShaderMaterial({
       defines: { STYLE: STYLE_INDEX[style] },
-      uniforms: { uTime: timeUniform, uNoise: { value: noiseTexture() }, uSun: sunUniform, uLight: flowLight, uGlint: puffSun },
+      uniforms: { uTime: timeUniform, uNoise: { value: noiseTexture() }, uSun: sunUniform, uLight: flowLight, uGlint: puffSun, uFire: own ? ownFire : plainFire },
       vertexShader: VERT, fragmentShader: FRAG,
       transparent: true, depthWrite: false, fog: false,
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
     });
-    materials.set(style, m);
+    materials.set(key, m);
   }
   return m;
 }

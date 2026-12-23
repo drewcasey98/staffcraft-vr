@@ -1,3 +1,4 @@
+import { ownFireNow, recolor } from './dye';
 import * as THREE from 'three';
 import type { Stage } from './stage';
 import type { Tree } from './world';
@@ -19,8 +20,8 @@ const OFF = SIZE / 2 + 8; // metres added so cell indices stay positive
 const MAX_BURNS = 260;
 const SPREAD: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
-interface Burn { x: number; z: number; y: number; age: number; life: number; next: number }
-interface Torch { tree: Tree; t: number }
+interface Burn { x: number; z: number; y: number; age: number; life: number; next: number; /** It was the player who lit it, and it keeps their colour. */ own: boolean }
+interface Torch { tree: Tree; t: number; own: boolean }
 export interface Source { pos: THREE.Vector3; kind: 'open' | 'fountain' | 'well' | 'carried' }
 
 export const FOUNTAIN = { x: 0, z: 0, full: 120 };
@@ -165,26 +166,26 @@ export class Nature {
     return t.grassAt(x, z) > 0.3 && t.waterDepth(x, z) <= 0 && t.frozen(x, z) < 0.35 && t.wetAt(x, z) < 0.45 && t.scorched(x, z) < 0.8;
   }
 
-  private light(x: number, z: number) {
+  private light(x: number, z: number, own = ownFireNow()) {
     const k = this.key(x, z);
     if (this.burns.has(k) || this.burnt.has(k) || this.burns.size >= MAX_BURNS) return false;
     const cx = (Math.floor((x + OFF) / CELL) + 0.5) * CELL - OFF, cz = (Math.floor((z + OFF) / CELL) + 0.5) * CELL - OFF;
     if (!this.fuel(cx, cz)) return false;
-    this.burns.set(k, { x: cx, z: cz, y: this.stage.terrain.height(cx, cz), age: 0, life: 4.5 + Math.random() * 3.5, next: 0.5 + Math.random() * 0.7 });
+    this.burns.set(k, { x: cx, z: cz, y: this.stage.terrain.height(cx, cz), age: 0, life: 4.5 + Math.random() * 3.5, next: 0.5 + Math.random() * 0.7, own });
     return true;
   }
 
   /** Set the grass (and any trees) alight inside a circle. */
-  ignite(center: THREE.Vector3, radius: number, chance = 1) {
+  ignite(center: THREE.Vector3, radius: number, chance = 1, own = ownFireNow()) {
     let n = 0;
     for (let x = center.x - radius; x <= center.x + radius; x += CELL) {
       for (let z = center.z - radius; z <= center.z + radius; z += CELL) {
         if ((x - center.x) ** 2 + (z - center.z) ** 2 > radius * radius || Math.random() > chance) continue;
-        if (this.light(x, z)) n++;
+        if (this.light(x, z, own)) n++;
       }
     }
     for (const t of this.stage.world.trees) {
-      if (t.alive && Math.hypot(t.x - center.x, t.z - center.z) < radius + 1 && !this.torches.some((o) => o.tree === t)) this.torches.push({ tree: t, t: 0 });
+      if (t.alive && Math.hypot(t.x - center.x, t.z - center.z) < radius + 1 && !this.torches.some((o) => o.tree === t)) this.torches.push({ tree: t, t: 0, own });
     }
     return n;
   }
@@ -272,7 +273,7 @@ export class Nature {
     // --- wildfire
     const windLen = Math.hypot(this.wind.x, this.wind.z);
     const wx = windLen > 0.01 ? this.wind.x / windLen : 0, wz = windLen > 0.01 ? this.wind.z / windLen : 0;
-    let sx = 0, sy = 0, sz = 0, count = 0;
+    let sx = 0, sy = 0, sz = 0, count = 0, mine = 0;
     const show = Math.min(1, 34 / Math.max(1, this.burns.size)); // a fixed budget of flames, shared out
     for (const [k, b] of this.burns) {
       b.age += dt * (1 + this.rain * 5);
@@ -290,17 +291,18 @@ export class Nature {
         b.next = 0.45 + Math.random() * 0.8;
         const d = SPREAD[Math.floor(Math.random() * 8)];
         const along = (d[0] * wx + d[1] * wz) / Math.hypot(d[0], d[1]);
-        if (Math.random() < 0.42 + along * Math.min(0.5, windLen * 0.12)) this.light(b.x + d[0] * CELL, b.z + d[1] * CELL);
+        if (Math.random() < 0.42 + along * Math.min(0.5, windLen * 0.12)) this.light(b.x + d[0] * CELL, b.z + d[1] * CELL, b.own);
       }
       if (Math.random() < show * dt * 30) {
         const s = 0.7 + Math.random() * 0.7;
         this.v.set(b.x + (Math.random() - 0.5) * CELL, b.y + 0.15, b.z + (Math.random() - 0.5) * CELL);
         this.c.setHSL(0.015 + Math.random() * 0.055, 1, 0.42 + Math.random() * 0.1);
-        fx.flame.emit(this.v, new THREE.Vector3(wx * windLen * 0.4 + (Math.random() - 0.5) * 0.5, 1.4 + Math.random() * 1.6, wz * windLen * 0.4 + (Math.random() - 0.5) * 0.5), this.c, 0.55 + Math.random() * 0.5, { size: 1.5 * s, grow: -0.5, drag: 0.6, alpha: 0.95 });
-        if (Math.random() < 0.25) fx.glow.emit(this.v, new THREE.Vector3((Math.random() - 0.5) * 1.5 + wx * windLen, 2.5 + Math.random() * 3, (Math.random() - 0.5) * 1.5 + wz * windLen), this.c, 1 + Math.random(), { size: 0.04, drag: 0.3, gravity: 0.5 });
+        const hue = b.own ? recolor(this.c, false) : this.c;
+        fx.flame.emit(this.v, new THREE.Vector3(wx * windLen * 0.4 + (Math.random() - 0.5) * 0.5, 1.4 + Math.random() * 1.6, wz * windLen * 0.4 + (Math.random() - 0.5) * 0.5), hue, 0.55 + Math.random() * 0.5, { size: 1.5 * s, grow: -0.5, drag: 0.6, alpha: 0.95 });
+        if (Math.random() < 0.25) fx.glow.emit(this.v, new THREE.Vector3((Math.random() - 0.5) * 1.5 + wx * windLen, 2.5 + Math.random() * 3, (Math.random() - 0.5) * 1.5 + wz * windLen), hue, 1 + Math.random(), { size: 0.04, drag: 0.3, gravity: 0.5 });
         if (Math.random() < 0.1) fx.smoke.emit(this.v.setY(b.y + 1.4), new THREE.Vector3(wx * windLen * 0.5, 2, wz * windLen * 0.5), this.c.set('#201a16'), 2.6, { size: 1.2, grow: 2.2, alpha: 0.3, drag: 0.4 });
       }
-      sx += b.x; sy += b.y; sz += b.z; count++;
+      sx += b.x; sy += b.y; sz += b.z; count++; if (b.own) mine++;
     }
     for (let i = this.torches.length - 1; i >= 0; i--) {
       const o = this.torches[i], t = o.tree;
@@ -308,18 +310,18 @@ export class Nature {
       o.t += dt;
       if (Math.random() < dt * 22) {
         this.v.set(t.x + (Math.random() - 0.5) * 2 * t.scale, t.y + (0.3 + Math.random() * 0.7) * t.height, t.z + (Math.random() - 0.5) * 2 * t.scale);
-        fx.flame.emit(this.v, new THREE.Vector3(0, 2 + Math.random() * 2, 0), this.c.setHSL(0.05 + Math.random() * 0.05, 1, 0.55), 0.7, { size: 1.6, grow: -0.5, drag: 0.6, alpha: 0.9 });
+        fx.flame.emit(this.v, new THREE.Vector3(0, 2 + Math.random() * 2, 0), o.own ? recolor(this.c.setHSL(0.05 + Math.random() * 0.05, 1, 0.55), false) : this.c.setHSL(0.05 + Math.random() * 0.05, 1, 0.55), 0.7, { size: 1.6, grow: -0.5, drag: 0.6, alpha: 0.9 });
       }
       if (this.rain > 0.3 && o.t > 1.5) { this.torches.splice(i, 1); continue; }
       if (o.t > 4.5) {
         // burnt through: it comes down, and lights the grass under it
         this.torches.splice(i, 1);
         for (const tree of stage.world.blast(this.v.set(t.x, t.y, t.z), 0.4)) stage.physics.removeTree(tree);
-        this.ignite(this.v.set(t.x, t.y, t.z), 2.4, 0.7);
+        this.ignite(this.v.set(t.x, t.y, t.z), 2.4, 0.7, o.own);
       }
     }
     if (count) {
-      fx.glowAt(this.v.set(sx / count, sy / count + 1.5, sz / count), this.c.set('#ff7a1a'), Math.min(3, 0.8 + count * 0.05));
+      fx.glowAt(this.v.set(sx / count, sy / count + 1.5, sz / count), mine * 2 > count ? recolor(this.c.set('#ff7a1a'), false) : this.c.set('#ff7a1a'), Math.min(3, 0.8 + count * 0.05));
       this.tick -= dt;
       if (this.tick <= 0) {
         this.tick = 0.4;

@@ -156,6 +156,12 @@ With the elements, the middle of the wheel has four element tokens (fire up, wat
 
 You wear leather gloves that follow every finger, and over them gauntlets that belong to the power in hand: black iron and gold for fire, pearl scales for water, carved stone for earth, feathers for air, stars and crystal for the arcane. Change power and the plates fold away and others unfold. With controllers your hands close round the grips, and the right one holds the staff.
 
+### The wardrobe
+
+Eight outfits, nine sets of gauntlets, six colors of fire and five of magic, each earned by doing one thing once: beating a boss or a master, finishing a chapter of the story, winning medals, or reaching a score. What you have already done counts. The Wardrobe page of the menu shows them all, and says how to earn the ones that are still in the dark; what a battle has won you is on its results screen.
+
+You see the sleeves on your own arms. The whole outfit stands in the tower with nobody in it, and does what you do, like a mirror; point at it and pinch to change. A color of fire is for everything you throw and everything it sets alight. A color of magic is for the spells that are light and force; ice, water, stone and lightning in the element sets stay as they are.
+
 ### The ring
 
 The powers are also gems set round a mechanical ring on your left wrist, and the gem under the claw on top is the one you cast. You can twist the ring by taking hold of it with your right hand (pinch, trigger or grip at the wrist) and turning that hand, touch a gem with your right index finger (or the tip of the right controller), or use the face buttons. Whenever the power changes, its name flashes up in the middle of your view in its own style.
@@ -270,10 +276,11 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/elements.ts` | The four elements: forty moves built from a dozen shapes (bolt, stream, wave, wall...) |
 | `src/abilities.ts` | The two loadouts (spells and elements) the ring can carry |
 | `src/shapes.ts` | The sculpted pieces enemies are made of (`shapes.bin`, made by `npm run sculpt`) |
-| `tools/clay.ts`, `tools/bodies.ts`, `tools/beasts.ts`, `tools/tower.ts`, `tools/gear.ts` | How those pieces are sculpted: the tools, the people and stone folk, the creatures, everything in the tower, the gauntlets and the staff |
+| `tools/clay.ts`, `tools/bodies.ts`, `tools/beasts.ts`, `tools/tower.ts`, `tools/gear.ts`, `tools/wear.ts` | How those pieces are sculpted: the tools, the people and stone folk, the creatures, everything in the tower, the gauntlets, the staff and the outfits |
 | `src/folk.ts` | Rivals, masters and archers: one body, different clothes |
 | `src/cinema.ts` | The title sequence and the name cards. The entrances themselves are the `enter` methods of the bosses, masters and rival |
 | `src/gear.ts`, `src/hand.ts` | The player's gloves and gauntlets, bent by tracked fingers or closed round a controller |
+| `src/unlocks.ts`, `src/wardrobe.ts`, `src/dye.ts` | What can be earned and how, the sleeves and the figure in the tower, and the color of the player's own fire and magic |
 | `src/tower.ts` | The wizard's tower: the room, trophies, the Book of Deeds, the map table, the targets off the balcony |
 | `src/tally.ts` | Counts what happens in a battle and photographs its best moments for the results screen |
 | `src/enemies.ts` | What every enemy shares (a body of pieces, armor plates, limbs, reeling) and the golems |

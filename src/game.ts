@@ -447,6 +447,12 @@ export class Game {
     return { beaten, best: { ...this.best, rival: this.best.duel ?? 0 }, stars: MISSIONS.map((_, i) => this.saga.stars[i]), medals: this.trials.medals, trials: TRIALS.map((t) => t.name), chapters: AREAS };
   }
 
+  /** The same, as what can be unlocked asks for it. */
+  get done() {
+    const at = (i: number) => this.saga.stars[i] ?? 0;
+    return { won: this.feats, best: this.best, stars: MISSIONS.reduce((n, _, i) => n + at(i), 0), chapters: AREAS.filter((_, a) => [0, 1, 2].every((k) => at(a * 3 + k) > 0)).length, medals: this.trials.medals, built: this.works.rows.reduce((n, o) => n + o.level, 0) };
+  }
+
   /** How well a fight against one enemy went, out of 100: health kept, time taken, hits taken and blows turned aside. */
   private duelled(par: number) {
     const t = this.stage.tally, on = (x: number) => Math.max(0, Math.min(1, x));

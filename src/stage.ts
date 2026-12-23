@@ -1,3 +1,4 @@
+import { later } from './dye';
 import * as THREE from 'three';
 import type { Physics } from './pieces';
 import type { Fx } from './effects';
@@ -100,7 +101,7 @@ export class Stage {
   slowMo(scale: number, seconds: number) { this.slowScale = scale; this.slow = Math.max(this.slow, seconds); }
 
   /** Run something after a delay in game time. */
-  after(delay: number, fn: () => void) { this.later.push({ t: delay, fn }); }
+  after(delay: number, fn: () => void) { this.later.push({ t: delay, fn: later(fn) }); }
   clearTimers() { this.later.length = 0; }
 
   /** Turns real time into game time for this frame. */
