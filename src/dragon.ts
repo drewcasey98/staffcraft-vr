@@ -17,11 +17,14 @@ const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0), Zed = new
 const O = new THREE.Vector3();
 type V3 = [number, number, number];
 
-export function dragonParts(): PartDef[] {
+/** What a dragon is colored like. `tip` is the outer half of the wing. */
+export interface Hide { skin: string; dark: string; belly: string; fin: string; tip: string; gold: string; ivory: string; eye: string }
+const STORM: Hide = { skin: '#9aa2ec', dark: '#7078c4', belly: '#d8d0f0', fin: '#8f7af0', tip: '#8f7af0', gold: '#e8d6a0', ivory: '#fff2d8', eye: '#fff0a0' };
+export function dragonParts(hide: Hide = STORM): PartDef[] {
   const out: PartDef[] = [], S = TILE.scales, H = TILE.hide, B = TILE.bone, zero: V3 = [0, 0, 0];
   const add = (bone: number, shape: string, tile: number, tint: string, o: Parameters<typeof part>[4] = {}) => out.push(part(shape, o.swing ?? 'none', zero, tile, { bone, tint, bright: tile === S ? 2.1 : tile === H ? 1.6 : 1, ...o }));
   const glow = (bone: number, shape: string, size: V3, offset: V3, tint: string, o: Partial<PartDef> = {}) => out.push({ shape, size, offset, bone, tint, tile: TILE.glow, pivot: zero, swing: 'none', glow: 1.8, ...o });
-  const SKIN = '#9aa2ec', DARK = '#7078c4', BELLY = '#d8d0f0', FIN = '#8f7af0', GOLD = '#e8d6a0', IVORY = '#fff2d8';
+  const { skin: SKIN, dark: DARK, belly: BELLY, fin: FIN, tip: TIP, gold: GOLD, ivory: IVORY } = hide;
   add(0, 'drake.body', S, SKIN); add(0, 'drake.belly', H, BELLY, { by: [1, 1.02, 1.01] });
   for (let k = 0; k < 6; k++) add(0, 'spike', B, IVORY, { by: [0.32, 0.52 - Math.abs(k - 1.5) * 0.06, 0.5], move: [0, 0.68 - k * 0.055, 0.85 - k * 0.42], rot: [-0.6, 0, 0] });
   glow(0, 'gem', [0.34, 0.38, 0.2], [0, -0.26, 1.08], '#c8a0ff', { core: true, rot: [0.5, 0, 0] });
@@ -33,7 +36,7 @@ export function dragonParts(): PartDef[] {
   add(HEAD, 'iron.greave', TILE.steel, GOLD, { plate: 'crown', by: [1.02, 0.9, 0.6], move: [0, 0.22, 0.24], rot: [-1.45, 0, 0] });
   for (const s of [-1, 1]) {
     const m = s < 0 ? '~' : '';
-    glow(HEAD, 'eye', [0.09, 0.07, 0.15], [s * 0.228, 0.125, 0.335], '#fff0a0', { glow: 2, rot: [0, -s * 0.12, s * 0.3] });
+    glow(HEAD, 'eye', [0.09, 0.07, 0.15], [s * 0.228, 0.125, 0.335], hide.eye, { glow: 2, rot: [0, -s * 0.12, s * 0.3] });
     add(HEAD, `${m}horn`, B, IVORY, { plate: 'crown', by: [0.75, 1.7, 1.5], move: [s * 0.13, 0.22, -0.12], rot: [-1.15, 0, 0] });
     add(HEAD, `${m}drake.frill`, H, FIN, { move: [s * 0.2, 0.0, -0.12], rot: [0, s * 0.5, s * 0.15] });
     add(HEAD, `${m}drake.frill`, H, FIN, { move: [s * 0.18, -0.06, -0.1], rot: [0, s * 0.55, -s * 0.55], by: 0.8 });
@@ -46,7 +49,7 @@ export function dragonParts(): PartDef[] {
   for (const s of [-1, 1]) {
     const m = s < 0 ? '~' : '', a = s < 0 ? WING : WING + 2, swing: Swing = s < 0 ? 'armL' : 'armR';
     add(a, `${m}drake.arm`, S, DARK, { swing }); add(a, `${m}drake.web`, H, FIN, { swing });
-    add(a + 1, `${m}drake.hand`, S, DARK, { swing }); add(a + 1, `${m}drake.tip`, H, FIN, { swing });
+    add(a + 1, `${m}drake.hand`, S, DARK, { swing }); add(a + 1, `${m}drake.tip`, H, TIP, { swing });
     // legs
     const l = s < 0 ? LEG : LEG + 1;
     add(l, `${m}drake.leg`, S, SKIN);

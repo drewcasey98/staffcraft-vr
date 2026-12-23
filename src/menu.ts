@@ -49,6 +49,8 @@ export interface MenuActions {
   tower(): void;
   /** Which map goes on the table. */
   table(id: string): void;
+  /** What comes for it. */
+  guest(n: number): void;
   /** What the menu sounds and feels like. */
   feel(what: 'grade' | 'over' | 'press' | 'page' | 'open' | 'close' | 'start' | 'no'): void;
 }
@@ -66,7 +68,7 @@ export interface MenuState {
   trial: number; medals: number[]; trialNotes: string[];
   works: { coins: number; rows: { id: string; name: string; color: string; level: number; max: number; note: string; cost: number }[] };
   wear: Wardrobe['list'];
-  map: string; sky: number; tamed: boolean; table: string;
+  map: string; sky: number; tamed: boolean; table: string; guest: number;
   /** Which map a mode would be played on. */
   where: (mode: Mode, index?: number) => string;
   music: number; sound: number; /** Null when there is nothing to hear. */ voice: number | null; snap: boolean; buzz: boolean;
@@ -118,7 +120,7 @@ export class Menu {
   usingHands = false;
   state: MenuState = {
     room: false, fighting: false, best: {}, difficulty: {}, powers: 'spells', foes: [], foe: 0, rivals: [], rival: 0, mission: 0, open: 0, stars: [], trial: 0, medals: [], trialNotes: [],
-    works: { coins: 0, rows: [] }, wear: [], map: 'emberfall', table: 'emberfall', sky: 0, tamed: false, where: () => 'emberfall', music: 2, sound: 2, voice: null, snap: false, buzz: true,
+    works: { coins: 0, rows: [] }, wear: [], map: 'emberfall', table: 'emberfall', guest: 0, sky: 0, tamed: false, where: () => 'emberfall', music: 2, sound: 2, voice: null, snap: false, buzz: true,
   };
   readonly glass: Glass;
   private mode: MenuChoice = 'story';
@@ -201,6 +203,7 @@ export class Menu {
       case 'rival': this.state.rival = n; this.choice(); break;
       case 'trial': this.state.trial = n; this.choice(); break;
       case 'board': a.table(REALMS[n].id); break;
+      case 'guest': a.guest(n); break;
       case 'diff': a.difficulty(this.mode as Mode, n); break;
       case 'arms': a.powers(arg as 'spells' | 'elements'); break;
       case 'place': this.place = arg; this.lay(false); break;
@@ -388,7 +391,7 @@ export class Menu {
   }
   private scoreOf(c: MenuChoice) {
     const s = this.state;
-    return s.best[c === 'colossus' ? s.foes[s.foe]?.id : c === 'duel' ? s.rivals[s.rival]?.id : c === 'defend' ? 'town' : c === 'table' && s.table !== 'emberfall' ? `table-${s.table}` : c] ?? 0;
+    return s.best[c === 'colossus' ? s.foes[s.foe]?.id : c === 'duel' ? s.rivals[s.rival]?.id : c === 'defend' ? 'town' : c === 'table' && s.guest ? 'drake' : c === 'table' && s.table !== 'emberfall' ? `table-${s.table}` : c] ?? 0;
   }
 
   private play() {
@@ -453,7 +456,7 @@ export class Menu {
       this.plain('dragon', s.tamed ? 'Call the dragon' : 'The dragon: beat it first', RL, y - 0.085, IN, 0.085, '#c8b8ff', !s.tamed);
       this.plain('rebuild', 'Put the village back together', RL, y - 0.182, IN, 0.085);
     }
-    if (c === 'table') { this.head('foe', RL, y, 'What stands on your table'); y -= 0.042; grid('board', REALMS.map((r) => ({ name: r.name.replace(/^The /, ''), art: `map-${r.id}`, color: r.color, on: r.id === s.table, mark: s.best[r.id === 'emberfall' ? 'table' : `table-${r.id}`] ? AMBER : undefined })), 4, 0.15); }
+    if (c === 'table') { this.head('foe', RL, y, 'What stands on your table'); y -= 0.042; grid('board', REALMS.map((r) => ({ name: r.name.replace(/^The /, ''), art: `map-${r.id}`, color: r.color, on: r.id === s.table, mark: s.best[r.id === 'emberfall' ? 'table' : `table-${r.id}`] ? AMBER : undefined })), 5, 0.13); this.head('foe', RL, y - 0.005, 'What comes for it'); y -= 0.045; this.choose('guest', RL, y, IN, 0.085, [{ name: 'Waves of golems', color: AMBER, on: !s.guest }, { name: 'The Magpie Drake', color: '#5ff0dc', on: s.guest === 1 }], 20); y -= 0.1; }
     else if (c === 'haunt') { this.plain('rebuild', 'Put my room back together', RL, y - 0.085, IN, 0.085); y -= 0.105; }
     // the lower part always stands in the same place, so that a hand learns it
     let low = BOT + 0.165;

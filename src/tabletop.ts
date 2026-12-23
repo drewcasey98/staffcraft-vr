@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Magpie } from './magpie';
 import type { Stage } from './stage';
 import type { Enemy, Horde } from './enemies';
 import type { Villagers } from './villagers';
@@ -434,6 +435,8 @@ export class Tabletop {
     const away = this.shrink.update(realDt, this.place, points, this.stage.camera.position) || this.small;
     this.posts.tuck(away);
     if (away) {
+      this.horde.board = { centre: this.centre, r: TABLE.r, low: this.low, big: this.reach, scale: this.scale, folk: this.folk, inside: this.within, small: true };
+      this.thief?.hands(realDt, [null, null], [null, null], [false, false], [true, true]);
       this.shop.hide();
       this.posts.update(realDt, dt, this.bench, [null, null], head);
       this.leftWas = leftPinch;
@@ -449,20 +452,26 @@ export class Tabletop {
       if (k >= 1) { this.way = null; this.stage.fx.sfx.restore(); this.stage.fx.sfx.click(); this.stage.onHaptic(0.5, 50); }
     }
     // the left hand takes hold of a tower or a piece of the village, if there is one there, or else of all of it
-    const cloudy = this.sky.hint(points[0], this.scale);
+    const cloudy = this.sky.hint(points[0], this.scale), thief = this.thief;
+    if (leftPinch && !this.leftWas && thief?.seize(0, points[0])) this.leftWas = true;
     if (this.shop.on) { if (leftPinch && !this.leftWas && !cloudy && !this.cup.holds(0) && !this.shrink.grab(0, points[0], this.reach) && !this.folk?.grab(0, points[0])) this.shop.grab(0, points[0], poses[0]); }
     else if (leftPinch && !this.leftWas && !cloudy && !this.posts.grab(0, points[0]) && !this.shrink.grab(0, points[0], this.reach) && !this.cup.holds(0) && !this.folk?.grab(0, points[0])) this.fingers.grab(0, points[0], poses[0], this.reach);
-    if (!leftPinch && this.leftWas) { this.posts.drop(0); this.shop.drop(0); this.shrink.drop(0, this.place); this.fingers.drop(0, this.reach, this.within); this.folk?.drop(0); }
+    if (!leftPinch && this.leftWas) { thief?.unhold(0); this.posts.drop(0); this.shop.drop(0); this.shrink.drop(0, this.place); this.fingers.drop(0, this.reach, this.within); this.folk?.drop(0); }
     this.leftWas = leftPinch;
-    const [busyL, busyR] = [this.posts.holds(0) || this.shop.holds(0) || this.shrink.holds(0) || this.fingers.holds(0) || this.cup.holds(0) || !!this.folk?.holds(0) || this.sky.holds(0) || (leftPinch && cloudy), !!this.held || this.posts.holds(1) || this.shop.holds(1) || this.shrink.holds(1) || this.fingers.holds(1) || !!this.folk?.holds(1) || this.sky.holds(1)];
+    const [busyL, busyR] = [!!thief?.holds(0) || this.posts.holds(0) || this.shop.holds(0) || this.shrink.holds(0) || this.fingers.holds(0) || this.cup.holds(0) || !!this.folk?.holds(0) || this.sky.holds(0) || (leftPinch && cloudy), !!thief?.holds(1) || !!this.held || this.posts.holds(1) || this.shop.holds(1) || this.shrink.holds(1) || this.fingers.holds(1) || !!this.folk?.holds(1) || this.sky.holds(1)];
     this.move(points, leftPinch && !busyL, rightPinch && !busyR);
     const s = this.stage, fx = s.fx, K = this.scale, big = this.reach;
     this.posts.update(realDt, dt, this.bench, points, head);
     if (this.folk) this.folk.giant = { big, scale: K, points, poses, closed: [leftPinch, rightPinch], inside: this.within, low: this.low, centre: this.centre };
 
     this.shop.update(realDt, this.bench, points, poses);
-    const full = (i: number) => this.posts.holds(i) || this.shop.holds(i) || this.shrink.holds(i) || this.fingers.holds(i) || this.cup.holds(i) || !!this.folk?.holds(i) || (i === 1 && !!this.held) || this.dragging;
+    const full = (i: number) => !!thief?.holds(i) || this.posts.holds(i) || this.shop.holds(i) || this.shrink.holds(i) || this.fingers.holds(i) || this.cup.holds(i) || !!this.folk?.holds(i) || (i === 1 && !!this.held) || this.dragging;
     this.sky.update(realDt, points, poses, [leftPinch, rightPinch], [full(0), full(1)], K, this.folk, this.within, this.centre, TABLE.r);
+
+    // --- a thief on the table
+    this.horde.board = { centre: this.centre, r: TABLE.r, low: this.low, big, scale: K, folk: this.folk, inside: this.within, small: false };
+    thief?.hands(realDt, points, palms, [leftPinch || this.sky.fists[0], rightPinch || this.sky.fists[1]], [busyL || this.sky.spinning(0), busyR || this.sky.spinning(1)]);
+    const part = busyR ? null : thief?.find(points[1]) ?? (busyL ? null : thief?.find(points[0])) ?? null;
 
     // --- somebody between your fingers
     const tip = points[1];
@@ -472,13 +481,14 @@ export class Tabletop {
       this.last.copy(tip);
       this.held.root.copy(tip).setY(tip.y - this.held.height * 0.75);
     }
-    const near = busyR || !tip || (leftPinch && !busyL) ? null : this.nearest(tip), one = near ? null : (busyR || (leftPinch && !busyL) ? null : this.folk?.find(tip)) ?? (busyL || leftPinch ? null : this.folk?.find(points[0])) ?? null, post = near || one || busyR || !tip ? null : this.shop.on ? this.shop.hint(tip) ?? (busyL ? null : this.shop.hint(points[0])) : this.posts.hint(tip);
-    this.hover.visible = !!near || !!post || !!one;
+    const near = part || busyR || !tip || (leftPinch && !busyL) ? null : this.nearest(tip), one = near || part ? null : (busyR || (leftPinch && !busyL) ? null : this.folk?.find(tip)) ?? (busyL || leftPinch ? null : this.folk?.find(points[0])) ?? null, post = near || part || one || busyR || !tip ? null : this.shop.on ? this.shop.hint(tip) ?? (busyL ? null : this.shop.hint(points[0])) : this.posts.hint(tip);
+    this.hover.visible = !!near || !!post || !!one || !!part;
+    if (part) { this.hover.position.copy(part.at); this.hover.scale.setScalar(part.r); }
     this.handful = busyR || this.hover.visible;
     if (one) { this.hover.position.copy(one.pos).setY(one.pos.y + 0.15); this.hover.scale.setScalar(0.75 * one.grow); if (!this.met) { this.met = true; this.onNote('Pinch to pick them up', 'They will have something to say about it'); } }
     if (post) { this.hover.position.copy(post.at).setY(post.at.y + 0.3); this.hover.scale.setScalar(post.r); }
     this.cup.update(realDt, poses, [leftPinch, rightPinch], K, this.low, this.within);
-    this.fingers.update(realDt, points, poses, [this.shop.on || leftPinch || !!this.folk?.find(points[0]) || this.cup.open(0) || !!this.posts.hintFor(points[0]) || this.shrink.hint(points[0], this.reach) || this.shrink.holds(0), this.shop.on || busyR || this.shrink.hint(points[1], this.reach) || !!near || !!post || !!one || this.cup.open(1) || rightPinch || (leftPinch && !busyL)], big, this.low, this.within);
+    this.fingers.update(realDt, points, poses, [this.shop.on || !!part || leftPinch || !!this.folk?.find(points[0]) || this.cup.open(0) || !!this.posts.hintFor(points[0]) || this.shrink.hint(points[0], this.reach) || this.shrink.holds(0), this.shop.on || busyR || this.shrink.hint(points[1], this.reach) || !!part || !!near || !!post || !!one || this.cup.open(1) || rightPinch || (leftPinch && !busyL)], big, this.low, this.within);
     if (near) { this.hover.position.copy(near.root).setY(near.root.y + 0.3); this.hover.scale.setScalar(near.radius * 1.7); }
 
     // --- a hand swept through them, or brought down flat
@@ -495,10 +505,10 @@ export class Tabletop {
         fx.shock(at, new THREE.Color('#ffe0a0'), 13 * big, 0.5, 0.5);
         fx.dust(at, 5); fx.sfx.boom(1.6); s.terrain.ripple(at, 2);
         s.onHaptic(1, 160);
-        for (const e of [...this.horde.list]) { const d = Math.hypot(e.root.x - at.x, e.root.z - at.z); if (d < 11 * big && e.root.y < ground + 6) { e.hurl(new THREE.Vector3((e.root.x - at.x) * 1.5, 26 - d, (e.root.z - at.z) * 1.5)); e.damage(60, 'impact'); } }
+        for (const e of [...this.horde.list]) { if (e.grand) continue; const d = Math.hypot(e.root.x - at.x, e.root.z - at.z); if (d < 11 * big && e.root.y < ground + 6) { e.hurl(new THREE.Vector3((e.root.x - at.x) * 1.5, 26 - d, (e.root.z - at.z) * 1.5)); e.damage(60, 'impact'); } }
       } else if (p.y < ground + 11 * big) {
         for (const e of [...this.horde.list]) {
-          if (e.airborne || e.pos.distanceTo(p) > 5 * big + e.radius) continue;
+          if (e.grand || e.airborne || e.pos.distanceTo(p) > 5 * big + e.radius) continue;
           this.rest[i] = 0.12;
           e.hurl(v.clone().multiplyScalar(K * 0.4).clampLength(0, 60).setY(16));
           e.damage(30, 'impact');
@@ -508,6 +518,9 @@ export class Tabletop {
       }
     }
   }
+
+  /** Whoever has come to rob the place, if they have (magpie.ts). */
+  private get thief() { return this.horde.list.find((e): e is Magpie => e instanceof Magpie) ?? null; }
 
   private nearest(p: THREE.Vector3) {
     let best: Enemy | null = null, bd = 4.2 * this.reach;
@@ -521,6 +534,7 @@ export class Tabletop {
     if (this.shrink.moving) return true;
     if (this.sky.holds(1) || this.sky.hint(at, this.scale)) return true; // a hand on a cloud
     if (this.cup.holds(1)) return true; // a hand full of water casts nothing
+    if (this.thief?.seize(1, at)) return true;
     const e = this.nearest(at);
     if (!e && this.shop.on) return this.shrink.grab(1, at, this.reach) || !!this.folk?.grab(1, at) || this.shop.grab(1, at, this.poses[1]);
     if (!e) return this.posts.grab(1, at) || this.shrink.grab(1, at, this.reach) || !!this.folk?.grab(1, at) || this.fingers.grab(1, at, this.poses[1], this.reach);
@@ -534,10 +548,11 @@ export class Tabletop {
   }
 
   /** Is the left hand busy with the whole village? */
-  get steering() { return !this.small && this.leftWas && !this.posts.holds(0) && !this.shop.holds(0) && !this.shrink.holds(0) && !this.fingers.holds(0) && !this.cup.holds(0) && !this.folk?.holds(0) && !this.sky.holds(0); }
+  get steering() { return !this.small && this.leftWas && !this.thief?.holds(0) && !this.posts.holds(0) && !this.shop.holds(0) && !this.shrink.holds(0) && !this.fingers.holds(0) && !this.cup.holds(0) && !this.folk?.holds(0) && !this.sky.holds(0); }
 
   letGo() {
     if (this.small) return;
+    this.thief?.unhold(1);
     this.posts.drop(1);
     this.shop.drop(1);
     this.shrink.drop(1, this.place);

@@ -20,9 +20,9 @@ import { WATER_Y } from './terrain';
  * it bounces; throw one off the edge and it hangs on by its fingers and climbs
  * back. Nobody is ever hurt by your fingers.
  */
-type State = 'stroll' | 'run' | 'inside' | 'lost' | 'cheer' | 'look' | 'held' | 'fly' | 'sit' | 'palm' | 'climb' | 'home';
+type State = 'stroll' | 'run' | 'inside' | 'lost' | 'cheer' | 'look' | 'held' | 'fly' | 'sit' | 'palm' | 'climb' | 'home' | 'taken';
 type Temper = 'merry' | 'shy' | 'cross' | 'brave';
-interface Person {
+export interface Person {
   name: string;
   temper: Temper;
   child: boolean;
@@ -348,6 +348,24 @@ export class Villagers {
     this.fling(p, this.v.copy(v).multiplyScalar(0.6).clampLength(0, 95));
     if (!slow) this.speak(p, 'throw');
   }
+  /** Something with claws has one of them. (A pinch can still take them back.) */
+  steal(at: THREE.Vector3, r: number): Person | null {
+    let best: Person | null = null, bd = r;
+    for (const p of this.people) { if (p.state !== 'stroll' && p.state !== 'run' && p.state !== 'look' && p.state !== 'cheer') continue; const d = Math.hypot(p.pos.x - at.x, p.pos.z - at.z); if (d < bd) { bd = d; best = p; } }
+    return best;
+  }
+  /** Held in those claws, here. False once somebody has taken them back. */
+  bear(p: Person, at: THREE.Vector3, first = false) {
+    if (first) { this.be(p, 'taken'); p.shelter = null; this.stage.fx.sfx.at(p.pos).cry(p.size); }
+    if (p.state !== 'taken') return false;
+    p.pos.copy(at); p.pos.y -= 1.5 * p.size;
+    return true;
+  }
+  /** Let go of them in the air, or off with them for good. */
+  unhand(p: Person, vel: THREE.Vector3 | null) {
+    if (p.state !== 'taken') return;
+    if (vel) this.fling(p, vel); else { this.lose(p); p.pos.y = -400; p.fall = 1; p.t = -9; }
+  }
   private fling(p: Person, vel: THREE.Vector3) {
     p.vel.copy(vel); p.spin.set(vel.z, 0, -vel.x).multiplyScalar(0.12).clampLength(0, 9);
     this.be(p, 'fly', 0);
@@ -524,6 +542,7 @@ export class Villagers {
     p.t -= dt;
     if (p.state === 'lost') { p.fall = Math.min(1, p.fall + dt * 2.6); return; }
     if (p.state === 'fly') { this.flight(p, dt); return; }
+    if (p.state === 'taken') { if (p.shout <= 0) { p.shout = 1.6; this.stage.fx.sfx.at(p.pos).cry(p.size); } return; }
     p.turn.slerp(this.q.identity(), Math.min(1, dt * 7));
     let near: THREE.Vector3 | null = null, nd = 15;
     for (const f of foes) if (f.alive) { const d = Math.hypot(f.root.x - p.pos.x, f.root.z - p.pos.z); if (d < nd) { nd = d; near = f.root; } }
@@ -655,6 +674,8 @@ export class Villagers {
         else if (p.temper === 'shy') { w.armL = w.armR = -1.25; w.elbowL = w.elbowR = -1.9; w.outL = w.outR = -0.25; w.bend = -0.08; w.tilt = Math.sin(T * 14) * 0.012; }
         else if (p.temper === 'merry') { wave(1.3); w.armL = -2.75; w.outL = w.outR; w.elbowL = -0.35; lift = Math.abs(Math.sin(T * 3.2)) * 0.13; w.mouth = 0.8; }
         else wave();
+      } else if (st === 'taken') {
+        w.armL = -2.7 + Math.sin(T * 11) * 0.4; w.armR = -2.7 - Math.sin(T * 11) * 0.4; w.outL = w.outR = 0.5; w.legL = Math.sin(T * 10) * 0.8; w.legR = -w.legL; w.kneeL = w.kneeR = 0.6; w.mouth = 1;
       } else if (st === 'held') {
         const wild = p.since < 2.4 ? 1 : p.temper === 'shy' ? 0.5 : p.temper === 'cross' ? 0.7 : 0.2;
         w.legL = -0.25 + Math.sin(T * 7) * 0.7 * wild; w.legR = -0.25 - Math.sin(T * 7) * 0.7 * wild; w.kneeL = 0.5 + Math.cos(T * 7) * 0.5 * wild; w.kneeR = 0.5 - Math.cos(T * 7) * 0.5 * wild; w.apart = 0.1;

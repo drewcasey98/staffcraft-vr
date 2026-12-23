@@ -418,7 +418,7 @@ async function start() {
       room: roomMode, fighting: game.playing, best: game.best, difficulty: game.difficulty, powers: battlePowers,
       foes: BOSSES.map((b) => ({ ...b, ...here[b.id] })), foe: game.pick, rivals: RIVALS.map((r) => ({ ...r, ...here[r.id] })), rival: game.rivalPick,
       mission: game.story.index, open: game.saga.open, stars: game.saga.stars, trial: game.trials.index, medals: game.trials.medals, trialNotes: game.trials.notes,
-      table: game.tableMap, works: { coins: game.works.coins, rows: game.works.rows }, wear: wardrobe.list, map, sky: weather.pick, tamed: mount.tamed,
+      table: game.tableMap, guest: game.guest, works: { coins: game.works.coins, rows: game.works.rows }, wear: wardrobe.list, map, sky: weather.pick, tamed: mount.tamed,
       where: (mode, index) => (mode === 'table' ? game.tableMap : roomMode || game.homeOnly(mode, realm(map), index, index) ? 'emberfall' : map),
       music: music.volume, voice: Voices.recorded ? voices.volume : null, sound: fx.sfx.volume, snap: locomotion.snapTurn, buzz,
     });
@@ -467,7 +467,7 @@ async function start() {
     }
   };
   table.shop.onNote = (title, sub) => ui.say(title, sub, '#ffc8e0', 3);
-  table.shop.onRing = () => { if (!own.houses.length) { table.shop.onNote('Nobody lives here yet', 'Build a house first'); return; } game.tableMap = 'own'; begin('table'); };
+  table.shop.onRing = () => { if (!own.houses.length) { table.shop.onNote('Nobody lives here yet', 'Build a house first'); return; } game.tableMap = 'own'; game.guest = 0; begin('table'); };
   table.shop.onChange = () => {
     village.buildings.splice(0, Infinity, ...own.houses);
     folk.settle(village.buildings);
@@ -497,6 +497,7 @@ async function start() {
     buzz: (on) => { buzz = on; try { localStorage.setItem('staffcraft.buzz', on ? '1' : '0'); } catch { /* private browsing */ } pushMenu(); },
     pick: (row, index) => { game.choose(row as Mode, index); pushMenu(); },
     dragon: () => callDragon(),
+    guest: (n) => { game.guest = n; pushMenu(); },
     table: (id) => { game.tableMap = realm(id).id; try { localStorage.setItem('staffcraft.table', game.tableMap); } catch { /* private browsing */ } pushMenu(); },
     build: (id) => { const ok = game.works.buy(id); if (ok) { wardrobe.check(game.done); pushMenu(); } return ok; },
     wear: (slot, id) => { const ok = wardrobe.wear(slot, id); if (ok) { fx.sfx.plates(); pushMenu(); } return ok; },

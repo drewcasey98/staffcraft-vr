@@ -7,6 +7,7 @@ import { PLAY_RADIUS } from './terrain';
 import { TILE } from './atlas';
 import { Shots, type ShotOpts, type Thrower } from './shots';
 import { shapeBox } from './shapes';
+import type { Villagers } from './villagers';
 
 /**
  * The things that fight back. Every enemy is built from physics pieces that it
@@ -86,9 +87,11 @@ export function golemParts(eye: string, heavy: boolean, o: { kit?: string; tile?
 }
 
 export type BossKind = 'colossus' | 'serpent' | 'dragon' | 'cinder';
+/** The village on the table, for whoever comes to rob it. `big` is how large a hand is there, against the usual. */
+export interface Board { centre: THREE.Vector3; r: number; low: number; big: number; scale: number; folk: Villagers | null; inside: (x: number, z: number, pad?: number) => boolean; small: boolean }
 /** Enemies with a job in a squad (squad.ts). */
 export type SquadKind = 'archer' | 'guard' | 'burrower' | 'harrier';
-export type EnemyKind = 'golem' | 'brute' | SquadKind | 'rival' | 'ashka' | 'maren' | 'orrin' | 'sael' | 'totem' | 'board' | 'imp' | 'ogre' | BossKind;
+export type EnemyKind = 'golem' | 'brute' | SquadKind | 'rival' | 'ashka' | 'maren' | 'orrin' | 'sael' | 'totem' | 'board' | 'imp' | 'ogre' | 'drake' | BossKind;
 /** Where a bone is in the world this frame. */
 export interface Bone { p: THREE.Vector3; q: THREE.Quaternion }
 
@@ -102,6 +105,8 @@ export abstract class Enemy implements PieceOwner, Target, Thrower {
   alive = true;
   radius: number;
   frozen = 0;
+  /** Too big to be swept aside or picked up on the table: it has its own ideas about hands (magpie.ts). */
+  readonly grand: boolean = false;
   /** Seconds left reeling: it can't act, and everything hurts it twice as much. */
   stun = 0;
   /** Seconds left of moving slowly (a frost lantern shines on it). */
@@ -902,6 +907,8 @@ export class Horde {
   onKill: (e: Enemy) => void = () => {};
   /** The real room, when that is where the fight is. */
   den: Den | null = null;
+  /** The table, when that is where it is. */
+  board: Board | null = null;
   /** Where the land ends, if it does: the height something thrown there falls to, or null over solid ground. */
   edge: ((p: THREE.Vector3) => number | null) | null = null;
   /** How fast what is thrown comes down (m/s²): everything on the tabletop is tiny, so it falls fast. */

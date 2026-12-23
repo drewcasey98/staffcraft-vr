@@ -146,7 +146,7 @@ export class Game {
   private state: 'idle' | 'fight' | 'pause' | 'choose' | 'over' = 'idle';
   private timer = 0;
   private sinceHurt = 99;
-  private toSpawn: { kind: 'golem' | 'brute' | 'imp' | 'ogre' | SquadKind | BossKind; at: number }[] = [];
+  private toSpawn: { kind: 'golem' | 'brute' | 'imp' | 'ogre' | SquadKind | BossKind | 'drake'; at: number }[] = [];
   private clock = 0;
   private addTimer = 0;
   readonly story: Story;
@@ -160,7 +160,7 @@ export class Game {
   private boss: Enemy | null = null;
   /** Waves that come for the town. */
   private get raid() { return this.mode === 'defend' || this.mode === 'table'; }
-  private get nights() { return this.mode === 'table' ? 7 : NIGHTS; }
+  private get nights() { return this.mode === 'table' ? (this.thief ? 1 : 7) : NIGHTS; }
   private get waves() { return this.mode === 'siege' || this.raid || this.mode === 'haunt'; }
   /** The way the next wave comes from. */
   private heading = 0;
@@ -224,12 +224,15 @@ export class Game {
   get fighting() { return this.playing && (this.state === 'fight' || this.state === 'pause'); }
   private get master() { return this.mode === 'duel' && this.rivalPick > 0; }
   /** Best scores are kept for every boss separately. */
-  scoreKey(mode: Mode = this.mode) { return mode === 'colossus' ? this.foe.id : mode === 'duel' ? this.rival.id : mode === 'defend' ? 'town' : mode === 'table' && this.tableMap !== 'emberfall' ? `table-${this.tableMap}` : mode; }
+  scoreKey(mode: Mode = this.mode) { return mode === 'colossus' ? this.foe.id : mode === 'duel' ? this.rival.id : mode === 'defend' ? 'town' : mode === 'table' && this.guest ? 'drake' : mode === 'table' && this.tableMap !== 'emberfall' ? `table-${this.tableMap}` : mode; }
 
   /** The village is on the table and the player is down in it, where they can be hurt. */
   walking = false;
   /** Which map goes on the table. */
   tableMap: RealmId = 'emberfall';
+  /** What comes for it: waves of golems (0), or the Magpie Drake (1). */
+  guest = 0;
+  private get thief() { return this.mode === 'table' && this.guest === 1; }
 
   /** Chooses which boss, rival, mission or trial comes next. Missions can be played as far as the story has been reached. */
   choose(row: Mode | 'elements', index: number) {
@@ -439,7 +442,7 @@ export class Game {
   /** Before wins were written down: who must have been beaten, going by scores (a lost fight never comes to this much) and by how far the story got. */
   private recall() {
     const f: Record<string, number> = {};
-    for (const [key, score] of Object.entries(this.best)) if (score >= 2000 && !['siege', 'town', 'haunt'].includes(key) && !key.startsWith('table')) f[key === 'duel' ? 'rival' : key] = 1;
+    for (const [key, score] of Object.entries(this.best)) if (score >= 2000 && !['siege', 'town', 'haunt', 'drake'].includes(key) && !key.startsWith('table')) f[key === 'duel' ? 'rival' : key] = 1;
     MISSIONS.forEach((m, i) => { if (this.saga.stars[i] && (m.goal.do === 'boss' || m.goal.do === 'duel')) f[m.goal.who] ??= 1; });
     return f;
   }
@@ -539,6 +542,11 @@ export class Game {
   }
 
   private killed(e: Enemy) {
+    if (this.thief && e.kind === 'drake') {
+      // nobody wants to be on the table without it
+      this.toSpawn.length = 0;
+      this.stage.after(0.7, () => { for (const o of [...this.horde.list]) o.damage(1e6, 'impact'); });
+    }
     if (!this.playing || this.state === 'over') return;
     if (this.mode === 'trial') { this.trials.hit(e); return; }
     if (this.mode === 'table') this.posts.reward(e.kind, e.root);
@@ -656,13 +664,23 @@ export class Game {
   private nextTable() {
     const w = this.wave, last = w === this.nights, n = 5 + w * 3;
     this.heading = Math.random() * 6.283;
+    if (this.thief) {
+      // it comes alone, and then its hangers-on turn up for the scraps
+      this.toSpawn.push({ kind: 'drake', at: 0.2 });
+      for (let i = 0; i < 9; i++) this.toSpawn.push({ kind: i % 4 === 3 ? 'guard' : 'golem', at: 22 + i * 6 });
+      this.stage.after(6.4, () => { if (this.thief && this.state === 'fight') this.hooks.banner('The Magpie Drake', 'It has come to see what you have', '#7af0e0', 3); });
+      this.stage.fx.sfx.warn();
+      this.clock = 0;
+      return;
+    }
     for (let i = 0; i < n; i++) {
       // a new side every few of them
       const kind = w > 2 && i % 5 === 3 ? 'guard' : w > 3 && i % 6 === 5 ? 'burrower' : 'golem';
       this.toSpawn.push({ kind, at: 0.5 + i * (1.5 - w * 0.12) });
     }
-    for (let i = 0; i < Math.floor(w / 2) + (last ? 2 : 0); i++) this.toSpawn.push({ kind: 'brute', at: 4 + i * 5 });
-    this.hooks.banner(`Wave ${w} of ${this.nights}`, w === 1 ? 'Pinch one of them and throw it off the edge' : w === 2 ? 'Slam your palm down, or sweep them aside' : w === 3 ? 'Set a tower on another of its kind: it grows stronger' : last ? 'The last and the most of them' : '', '#ffd98a', 3);
+    for (let i = 0; i < Math.floor(w / 2); i++) this.toSpawn.push({ kind: 'brute', at: 4 + i * 5 });
+    if (last) this.toSpawn.push({ kind: 'drake', at: 12 });
+    this.hooks.banner(`Wave ${w} of ${this.nights}`, w === 1 ? 'Pinch one of them and throw it off the edge' : w === 2 ? 'Slam your palm down, or sweep them aside' : w === 3 ? 'Set a tower on another of its kind: it grows stronger' : last ? 'The last of them, and something with wings' : '', '#ffd98a', 3);
     if (last) this.hooks.tell('narrator', 'lastwave', { after: 1.2 });
     this.stage.fx.sfx.warn();
     this.clock = 0;
@@ -775,7 +793,8 @@ export class Game {
       }
       const big = BOSSES.some((b) => b.id === s.kind);
       const [x, z] = this.raid ? this.edgePoint() : big ? this.spawnPoint(38, 48) : this.spawnPoint(18, 34);
-      const e = this.horde.spawn(s.kind, x, z, big ? 1800 : undefined);
+      const e = this.horde.spawn(s.kind, x, z, big ? 1800 : s.kind === 'drake' && !this.thief ? 1700 : undefined);
+      if (s.kind === 'drake') { e.arrive(); this.boss = e; }
       if (big) { this.boss = e; this.hooks.entrance(e, true); }
     }
 
@@ -796,7 +815,7 @@ export class Game {
         if (this.mode === 'defend') { this.works.earn(earned * this.level.score); this.paid += Math.round(earned * this.level.score); this.works.muster(); } else this.chosen = true;
         this.folk.calm();
         const kept = `${this.folk.left} of ${this.folk.count} people safe`;
-        if (this.wave >= this.nights) { this.win('The village stands', kept, 0); return; }
+        if (this.wave >= this.nights) { this.win(this.thief ? 'The drake is beaten' : 'The village stands', kept, 0); return; }
         this.record();
         this.state = 'pause';
         this.timer = 2.6;
