@@ -39,6 +39,7 @@ import { Boons } from './boons';
 import { Villagers } from './villagers';
 import { BOSSES, Game, RIVALS, TOWN_HP, type Mode } from './game';
 import { Music } from './music';
+import { Voices } from './voice';
 import { UI } from './ui';
 import type { MenuChoice } from './menu';
 import { Cinema } from './cinema';
@@ -295,6 +296,7 @@ async function start() {
       game.start('free');
       tower.enter(land.now.id, game.deeds);
       locomotion.haven = true;
+      voices.tell('narrator', 'home', { after: 1.5, polite: 60 });
       const d = tower.door;
       locomotion.place(d.x, d.z, d.yaw);
     });
@@ -313,6 +315,7 @@ async function start() {
       at ??= [0, 9];
       locomotion.place(at[0], at[1], Math.atan2(at[0], at[1])); clearOfHouses({ x: at[0], z: at[1] });
       ui.say(r.name, r.arrive, r.color, 3.2);
+      voices.tell('narrator', r.id, { after: 1.2 });
     });
   };
   const onJourney = (dt: number) => {
@@ -399,7 +402,7 @@ async function start() {
       mission: game.story.index, open: game.saga.open, stars: game.saga.stars, trial: game.trials.index, medals: game.trials.medals, trialNotes: game.trials.notes,
       table: game.tableMap, works: { coins: game.works.coins, rows: game.works.rows }, map, sky: weather.pick, tamed: mount.tamed,
       where: (mode, index) => (mode === 'table' ? game.tableMap : roomMode || game.homeOnly(mode, realm(map), index, index) ? 'emberfall' : map),
-      music: music.volume, sound: fx.sfx.volume, snap: locomotion.snapTurn, buzz,
+      music: music.volume, voice: Voices.recorded ? voices.volume : null, sound: fx.sfx.volume, snap: locomotion.snapTurn, buzz,
     });
   };
   let roomMode = false;
@@ -430,7 +433,7 @@ async function start() {
       if (mapFor(choice) !== land.now.id) journeyTo(() => game.start(choice)); else game.start(choice);
     }
   };
-  const music = new Music(fx.sfx);
+  const music = new Music(fx.sfx), voices = new Voices(scene, camera, fx.sfx);
   const ui = new UI(scene, camera, {
     start: (choice) => {
       ui.hide();
@@ -456,6 +459,7 @@ async function start() {
     build: (id) => { const ok = game.works.buy(id); if (ok) pushMenu(); return ok; },
     sky: (index) => { weather.take(index); try { localStorage.setItem('staffcraft.sky', SKIES[index].id); } catch { /* private browsing */ } pushMenu(); },
     music: (level) => { music.setVolume(level); pushMenu(); },
+    voice: (level) => { voices.setVolume(level); pushMenu(); },
     sound: (level) => { fx.sfx.setVolume(level); pushMenu(); },
     difficulty: (mode, level) => { game.setDifficulty(mode, level); pushMenu(); },
     powers: (which) => {
@@ -481,12 +485,14 @@ async function start() {
     rebuild: (keep) => { rebuild(); if (keep) clearOfHouses(); },
     place: (x, z, yaw) => { titan.stop(true); mount.reset(); if (!roomMode) locomotion.place(x, z, yaw); },
     finished: (report) => { casting.end(); pushMenu(); if (report) ui.results(report); else ui.show(); },
+    tell: (who, key, o) => voices.tell(who, key, o),
+    read: (i, what, after) => voices.mission(i, what, after),
     sting: (what) => { if (music.volume) music.sting(what); else fx.sfx.fanfare(what === 'won'); },
     sky: (kind) => { if (kind) weather.set(kind, true); else weather.choose(true); },
     dragon: () => { mount.reset(); mount.call(); },
     table: () => { if (!table.on) { room.clear(); horde.den = null; table.begin(camera.position, camera.rotation.reorder('YXZ').y); } },
     entrance: (e, brief) => cinema.entrance(e, brief),
-    fell: (kind) => { if (kind === 'dragon' && mount.tame()) stage.after(3.5, () => ui.say('The dragon is yours', 'Hold your right arm straight up to call it', '#c8b8ff', 5)); },
+    fell: (kind) => { if (kind === 'dragon' && mount.tame()) stage.after(3.5, () => ui.say('The dragon is yours', 'Hold your right arm straight up to call it', '#c8b8ff', 5)); if (kind === 'dragon') voices.tell('narrator', 'tamed', { after: 5 }); },
     build: () => { casting.end(); pushMenu(); ui.show('town'); },
     guard: () => Math.max(bending.guard, titan.active ? 0.65 : 0),
   }, folk, village.buildings, posts);
@@ -494,6 +500,8 @@ async function start() {
   ui.album = stage.tally.album;
   scene.add(stage.tally.words);
   const cinema = new Cinema(scene, stage, music, mount, renderer);
+  cinema.onNamed = (e) => { voices.prepare(e.kind); voices.tell(e.kind, 'meet', { after: 1.2, from: () => e.pos }); };
+  cinema.onTitle = () => { if (Voices.recorded) voices.tell('narrator', 'title'); };
   locomotion.onHopOff = () => { bending.ride.drop(); mount.dismiss(); };
   mount.onMounted = () => { bending.ride.drop(); ui.say('Look where you want to fly', renderer.xr.isPresenting ? 'Close your right fist: it breathes lightning. Pinch left to hang still. Right arm up to get off' : 'F breathes lightning. S to hang still. Space to get off', '#c8b8ff', 5); };
   const callDragon = () => {
@@ -920,6 +928,8 @@ async function start() {
     game.update(worldDt, realDt);
     music.play(tower.on ? 'hearth' : game.tune, tower.on ? 0 : game.heat, game.closing);
     cinema.update(ui.open ? 0 : realDt);
+    voices.update(realDt, ui.open || cinema.titles);
+    music.talk = !!voices.now && Voices.recorded && voices.volume > 0;
     music.update(realDt, stage.frozen || worldDt < realDt * 0.6);
     horde.update(worldDt);
     titan.allowed = !roomMode;
@@ -1019,7 +1029,7 @@ async function start() {
   };
 
   /** The pictures for the results are of the battle, and not of what the player reads. */
-  const snap = (dt: number) => stage.tally.expose(dt, renderer, scene, [player, ui.board, ring.group, cinema.board, hud.board]);
+  const snap = (dt: number) => stage.tally.expose(dt, renderer, scene, [player, ui.board, ring.group, cinema.board, hud.board, voices.board]);
   let last = performance.now();
   renderer.setAnimationLoop((now: number) => {
     const dt = Math.min(Math.max((now - last) / 1000, 0), 0.05);
@@ -1048,7 +1058,7 @@ async function start() {
         setQuality: (q: number) => { quality = q; applyQuality(); },
         gear, curled, JOINTS, setWorn: (f: typeof testWorn) => { testWorn = f; }, cinema, snap, tower, goHome, setTips: (f: typeof testTips) => { testTips = f; }, pushMenu, titan, weather, mount, table, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
         setGrips: (f: (() => Aim | null) | null) => { testGrips = f; },
-        meadow, water, nature, body, bodyMove, wilds, scenery, land, travel, setMap: (id: RealmId) => { map = id; },
+        meadow, water, nature, voices, body, bodyMove, wilds, scenery, land, travel, setMap: (id: RealmId) => { map = id; },
       },
     });
   }

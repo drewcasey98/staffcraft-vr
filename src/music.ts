@@ -267,6 +267,8 @@ export class Music {
   private tone!: BiquadFilterNode;
   /** The way out for what is played over the band. */
   private front!: GainNode;
+  /** Somebody is talking: the band plays under them. */
+  talk = false;
   /** Seconds the band still holds back for it. */
   private hush = 0;
   private gains = {} as Record<Layer, GainNode>;
@@ -368,8 +370,8 @@ export class Music {
     } else this.fade = Math.min(1, this.fade + dt / 0.5);
     const calm = SONGS[this.song].calm;
     this.hush = Math.max(0, this.hush - dt);
-    this.master.gain.setTargetAtTime([0, 0.2, 0.42][this.volume] * Math.max(0, this.fade) * (calm ? 0.8 : 1) * (this.hush > 0 ? 0.25 : 1), now, this.hush > 0 ? 0.08 : 0.4);
-    this.front.gain.setTargetAtTime([0, 0.2, 0.42][this.volume], now, 0.05);
+    this.master.gain.setTargetAtTime([0, 0.2, 0.42][this.volume] * Math.max(0, this.fade) * (calm ? 0.8 : 1) * (this.hush > 0 ? 0.25 : 1) * (this.talk ? 0.5 : 1), now, this.hush > 0 ? 0.08 : this.talk ? 0.15 : 0.4);
+    this.front.gain.setTargetAtTime([0, 0.2, 0.42][this.volume] * (this.talk ? 0.55 : 1), now, this.talk ? 0.15 : 0.05);
     this.tone.frequency.setTargetAtTime(slow ? 700 : 16000, now, slow ? 0.06 : 0.25);
     for (const l of Object.keys(LAYERS) as Layer[]) {
       const [lo, hi] = LAYERS[l], k = calm ? 1 : Math.max(0, Math.min(1, (this.heat - lo) / (hi - lo)));

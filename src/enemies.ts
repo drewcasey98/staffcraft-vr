@@ -916,6 +916,8 @@ export class Horde {
   /** Someone alight was caught in a wind. */
   onFirestorm: (at: THREE.Vector3) => void = () => {};
   announce: (text: string, color: string) => void = () => {};
+  /** A boss has been hurt enough to fight differently. */
+  onTurn: (e: Enemy, phase: number) => void = () => {};
   private marks: Mark[] = [];
   private discGeo = zoneGeometry();
 

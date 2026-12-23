@@ -89,6 +89,7 @@ export class Rival extends Enemy {
     if (this.horde.nightmare && this.phase < 3 && this.hp < this.maxHp * (this.phase === 1 ? 0.68 : 0.36)) {
       this.phase++;
       this.pace *= 1.12;
+      this.horde.onTurn(this, this.phase);
       this.horde.announce(this.phase === 2 ? 'Which one is real?' : 'The Rival stops holding back', '#c060ff');
       for (let i = 0; i < this.phase; i++) {
         const a = (i / this.phase) * 6.28 + Math.random();

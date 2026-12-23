@@ -61,6 +61,10 @@ export interface GameHooks {
   finished(report: Report | null): void;
   /** A few bars of music over everything. */
   sting(what: 'won' | 'lost'): void;
+  /** Somebody says something, `after` seconds from now. `polite`: only if it has been quiet that long. */
+  tell(who: string, key: string, o?: { after?: number; polite?: number; from?: () => THREE.Vector3 }): void;
+  /** The story is read out. */
+  read(mission: number, what: 'brief' | 'done', after?: number): void;
   /** The village is wanted on the table. */
   table(): void;
   /** The dragon is wanted here and now. */
@@ -168,7 +172,7 @@ export class Game {
     this.story = new Story(stage, horde, buildings, (...a) => hooks.banner(...a));
     try { const s = JSON.parse(localStorage.getItem('staffcraft.story') ?? 'null'); if (s && Number.isInteger(s.open) && s.open >= 0 && s.open < MISSIONS.length && Array.isArray(s.stars)) { this.saga = s; this.story.index = s.open; } } catch { /* from the beginning */ }
     stage.onStrike = (at, r) => { folk.strike(at, r); this.works.strike(at, r); posts.strike(at, r); };
-    folk.onLost = (name, left) => { if (this.state === 'fight') this.hooks.banner(`${name} is lost`, left ? `${left} still need you` : '', '#ff8a7a', 1.6); };
+    folk.onLost = (name, left) => { if (this.state === 'fight') this.hooks.banner(`${name} is lost`, left ? `${left} still need you` : '', '#ff8a7a', 1.6); if (this.state === 'fight') this.once('personlost'); };
     folk.onFallen = (label) => { if (this.state === 'fight') this.hooks.banner(`${label[0].toUpperCase()}${label.slice(1)} has fallen`, '', '#ffb060', 1.6); };
     horde.quarry = (e) => {
       if (this.mode === 'story') return this.story.quarry(e);
@@ -188,6 +192,7 @@ export class Game {
     try { const n = Number(localStorage.getItem('staffcraft.boss') ?? 0); if (BOSSES[n]) this.pick = n; } catch { /* the first one, then */ }
     try { const n = Number(localStorage.getItem('staffcraft.rival') ?? 0); if (RIVALS[n]) this.rivalPick = n; } catch { /* the first one, then */ }
     horde.onKill = (e) => this.killed(e);
+    horde.onTurn = (e, n) => this.hooks.tell(e.kind, `turn${n}`, { after: 0.5, from: () => e.pos });
     horde.onPerfect = (at) => {
       stage.tally.countered(at);
       if (this.playing && !this.raid) this.score += Math.round(100 * this.level.score);
@@ -245,6 +250,7 @@ export class Game {
     this.state = 'pause';
     this.timer = 5.2;
     this.hooks.banner(`${this.story.label}  ${m.name}`, m.brief, '#ffd98a', 5);
+    this.hooks.read(this.story.index, 'brief', 0.4);
   }
 
   /** A mission was won: stars for the health that is left, and on to the next one. */
@@ -258,6 +264,7 @@ export class Game {
     this.stage.slowMo(0.5, 0.8);
     this.boss = null;
     this.hooks.banner(last ? `${AREAS[this.story.area]} is safe  ${'★'.repeat(stars)}` : `Done  ${'★'.repeat(stars)}`, m.done, '#9fe39a', last ? 6 : 4.4);
+    this.hooks.read(i, 'done', m.goal.do === 'boss' || m.goal.do === 'duel' ? 3.4 : 0.6);
     if (last) this.sum(true, `${AREAS[this.story.area]} is safe`, m.done, this.duelled(260), { stars, name: `Chapter ${this.story.area + 1}`, again: i + 1 < MISSIONS.length ? 'Next chapter' : 'Again' });
     if (last) { this.story.index = Math.min(MISSIONS.length - 1, i + 1); this.state = 'over'; this.timer = 6.5; } else { this.state = 'pause'; this.timer = 4.6; this.onward = true; }
   }
@@ -346,6 +353,8 @@ export class Game {
     this.boss = null;
     this.report = null;
     this.paid = 0;
+    this.said.clear(); this.taunt = 14;
+    if (mode === 'siege' || mode === 'defend' || mode === 'haunt' || mode === 'table') this.hooks.tell('narrator', mode, { after: 1.4 });
     this.stage.tally.end();
     this.state = mode === 'free' ? 'idle' : 'pause';
     this.timer = 2.4;
@@ -506,7 +515,8 @@ export class Game {
     this.timer = 4.5;
     this.stage.slowMo(0.3, 1.5);
     this.hooks.sting('lost');
-    const best = this.record();
+    const best = this.record(), foe = this.boss;
+    if (foe) this.hooks.tell(foe.kind, 'won', { after: 1.2, from: () => foe.pos }); else this.hooks.tell('narrator', best && this.score > 0 ? 'best' : 'lost', { after: 1.8 });
     const sub = this.mode === 'siege' || this.mode === 'haunt' ? `You reached wave ${this.wave} with ${this.score} points${best ? '. A new best' : ''}` : this.raid ? `${why || 'You fell'} in wave ${this.wave}. ${this.score} points${best ? ', a new best' : ''}` : this.mode === 'story' ? `${why || 'You fell'}. Choose Story to try again` : this.mode === 'duel' ? (this.master ? `${this.rival.name.split(',')[0]} is still standing` : `The Rival wins round ${this.round}`) : `The ${this.foe.name} still stands`;
     this.hooks.banner('Defeated', sub, '#ff5a4a', 4.2);
     const b = this.boss, left = b ? Math.ceil((b.hp / b.maxHp) * 100) : 0, long = this.mode === 'siege' || this.mode === 'haunt';
@@ -527,7 +537,7 @@ export class Game {
     const known = e === this.boss ? (NAMED[e.kind] ?? '') : '';
     this.stage.tally.felled(e.pos, known || null, e.height);
     if (known && !(e.kind === 'rival' && this.round < 3)) this.feat(e.kind);
-    if (e === this.boss) this.boss = null;
+    if (e === this.boss) { const at = e.pos.clone(); this.hooks.tell(e.kind, e.kind === 'rival' && this.mode === 'duel' && this.round < 3 ? 'round' : 'lost', { after: 0.5, from: () => at }); this.boss = null; }
     this.hooks.fell(e.kind);
   }
 
@@ -600,6 +610,7 @@ export class Game {
     if (this.wave % 3 === 0) this.toSpawn.push({ kind: 'brute', at: at + 0.5 });
     if (this.wave % 5 === 0) this.toSpawn.push({ kind: this.wave % 10 === 0 ? (land.now.id === 'emberfall' ? ['serpent', 'dragon', 'cinder'] as const : ['dragon', 'cinder', 'dragon'] as const)[Math.floor(Math.random() * 3)] : 'colossus', at: at + 2 });
     this.hooks.banner(`Wave ${this.wave}`, this.wave % 5 === 0 ? 'The ground is shaking' : s.word || (this.wave % 3 === 0 ? 'Something bigger is with them' : ''), '#ffb040', 2.4);
+    if (this.wave === 5 || this.wave === 10) this.hooks.tell('narrator', `wave${this.wave}`, { after: 1.2 });
     this.stage.fx.sfx.warn();
     this.clock = 0;
   }
@@ -616,6 +627,7 @@ export class Game {
     for (let i = 0; i < Math.floor(w / 3); i++) this.toSpawn.push({ kind: 'brute', at: at += 1.5 });
     if (last) this.toSpawn.push({ kind: 'colossus', at: at + 3 });
     this.hooks.banner(`Wave ${w} of ${NIGHTS}`, last ? `The last of them, and the worst, from the ${name}` : `They are coming from the ${name}`, '#7ae0c0', 2.8);
+    if (last) this.hooks.tell('narrator', 'lastwave', { after: 1.2 });
     this.stage.fx.sfx.warn();
     this.clock = 0;
   }
@@ -638,8 +650,23 @@ export class Game {
     }
     for (let i = 0; i < Math.floor(w / 2) + (last ? 2 : 0); i++) this.toSpawn.push({ kind: 'brute', at: 4 + i * 5 });
     this.hooks.banner(`Wave ${w} of ${this.nights}`, w === 1 ? 'Pinch one of them and throw it off the edge' : w === 2 ? 'Slam your palm down, or sweep them aside' : w === 3 ? 'Set a tower on another of its kind: it grows stronger' : last ? 'The last and the most of them' : '', '#ffd98a', 3);
+    if (last) this.hooks.tell('narrator', 'lastwave', { after: 1.2 });
     this.stage.fx.sfx.warn();
     this.clock = 0;
+  }
+
+  /** What has been said in this battle, that is only worth saying once. */
+  private said = new Set<string>();
+  private taunt = 0;
+  private once(key: string, polite = 2) { if (this.said.has(key)) return; this.said.add(key); this.hooks.tell('narrator', key, { polite }); }
+  /** Whoever you are fighting talks while they do it. */
+  private chatter(dt: number) {
+    if (this.hp < 30) this.once('dire');
+    if (this.raid && this.townHp < 350) this.once('townlow');
+    const e = this.boss;
+    if (!e || this.staged || (this.taunt -= dt) > 0) return;
+    this.taunt = 17 + Math.random() * 10;
+    this.hooks.tell(e.kind, 'taunt', { polite: 6, from: () => e.pos });
   }
 
   private nextRound() {
@@ -703,6 +730,7 @@ export class Game {
 
     if (this.staged) return;
     this.clock += dt;
+    this.chatter(dt);
     if (this.mode === 'story') {
       const end = this.story.update(dt);
       if (end?.won) this.missionWon(); else if (end) this.lose(end.why);
@@ -715,6 +743,7 @@ export class Game {
       this.state = 'over';
       this.timer = 5;
       this.hooks.sting(r.medal < 3 ? 'won' : 'lost');
+      if (r.medal === 0) this.hooks.tell('narrator', 'medal', { after: 1.6 });
       this.sum(r.medal < 3, r.medal < 3 ? `${MEDALS[r.medal].name} medal` : r.value ? 'So close' : 'Out of time', r.value ? r.text : 'Take the rings in order. The arrow points to the next', null, { name: this.trials.trial.name, medal: r.medal < 3 ? MEDALS[r.medal] : null });
       this.hooks.banner(r.medal < 3 ? `${MEDALS[r.medal].name} medal` : r.value ? 'So close' : 'Out of time', r.value ? r.text : 'Take the rings in order. The arrow points to the next', MEDALS[r.medal]?.color ?? '#bfe8ff', 4.8);
       return;
@@ -800,6 +829,7 @@ export class Game {
     this.timer = 5.5;
     this.stage.slowMo(0.5, 1);
     this.hooks.sting('won');
+    if (this.raid) this.hooks.tell('narrator', this.folk.left === this.folk.count ? 'nobodylost' : 'won', { after: 2.2 });
     this.hooks.banner(title, `${sub}. ${this.score} points${best ? ', a new best' : ''}`, '#ffe07a', 5);
     const points = this.mode === 'colossus' ? this.duelled(150) : this.mode === 'duel' ? this.duelled(this.master ? 130 : 200)
       : 55 * (this.townHp / TOWN_HP) + 45 * (this.folk.left / Math.max(1, this.folk.count)) + 5 * (this.difficulty[this.mode] - 1);

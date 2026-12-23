@@ -35,6 +35,7 @@ export interface MenuActions {
   dragon(): void;
   rebuild(): void;
   music(level: number): void;
+  voice(level: number): void;
   sound(level: number): void;
   turn(snap: boolean): void;
   buzz(on: boolean): void;
@@ -62,7 +63,7 @@ export interface MenuState {
   map: string; sky: number; tamed: boolean; table: string;
   /** Which map a mode would be played on. */
   where: (mode: Mode, index?: number) => string;
-  music: number; sound: number; snap: boolean; buzz: boolean;
+  music: number; sound: number; /** Null when there is nothing to hear. */ voice: number | null; snap: boolean; buzz: boolean;
 }
 
 const COLORS: Record<string, string> = { story: '#ffd98a', free: '#9fe39a', siege: '#ffb040', defend: '#7ae0c0', duel: '#d08aff', colossus: '#ff7a5a', trial: '#8fe0ff', elements: '#6fd0ff', haunt: '#7affd0', table: '#ffd98a' };
@@ -109,7 +110,7 @@ export class Menu {
   usingHands = false;
   state: MenuState = {
     room: false, fighting: false, best: {}, difficulty: {}, powers: 'spells', foes: [], foe: 0, rivals: [], rival: 0, mission: 0, open: 0, stars: [], trial: 0, medals: [], trialNotes: [],
-    works: { coins: 0, rows: [] }, map: 'emberfall', table: 'emberfall', sky: 0, tamed: false, where: () => 'emberfall', music: 2, sound: 2, snap: false, buzz: true,
+    works: { coins: 0, rows: [] }, map: 'emberfall', table: 'emberfall', sky: 0, tamed: false, where: () => 'emberfall', music: 2, sound: 2, voice: null, snap: false, buzz: true,
   };
   readonly glass: Glass;
   private mode: MenuChoice = 'story';
@@ -203,6 +204,7 @@ export class Menu {
       case 'hold': a.hold(this.set ? 'elements' : 'spells', Math.max(0, this.set - 1), this.power); break;
       case 'topic': this.topic = arg as 'help'; this.lay(false); break;
       case 'music': a.music(n); break;
+      case 'voice': a.voice(n); break;
       case 'sound': a.sound(n); break;
       case 'turn': a.turn(n === 1); break;
       case 'buzz': a.buzz(n === 1); break;
@@ -598,18 +600,19 @@ export class Menu {
   // ------------------------------------------------------------------ settings
 
   private settings() {
-    const s = this.state, top = TOP - 0.18, step = 0.178, loud = ['Off', 'Soft', 'Full'];
+    const s = this.state, top = TOP - 0.18, talk = s.voice === null ? 0 : 1, step = talk ? 0.163 : 0.178, loud = ['Off', 'Soft', 'Full'];
     const row = (i: number, id: string, name: string, note: string, items: string[], at: number) => {
       const y = top - i * step;
-      this.add({ id: `row-${id}`, u: CX, v: y - 0.08, w: 1.44, h: 0.16, fill: ['#141d38', 0.75], lift: 0.015, radius: 0.018, key: '', paint: (g) => { word(g, name, 28, 50, { size: 30, font: TITLE, weight: 400 }); word(g, note, 28, 82, { size: 20, color: PALE }); } });
+      this.add({ id: `row-${id}`, u: CX, v: y - 0.08, w: 1.44, h: step - 0.016, fill: ['#141d38', 0.75], lift: 0.015, radius: 0.018, key: '', paint: (g) => { word(g, name, 28, 50, { size: 30, font: TITLE, weight: 400 }); word(g, note, 28, 82, { size: 20, color: PALE }); } });
       this.choose(id, CX + 0.06, y - 0.035, 0.63, 0.09, items.map((name2, k) => ({ name: name2, on: k === at })), 23);
     };
     row(0, 'music', 'Music', 'It grows with the fight', loud, s.music);
     row(1, 'sound', 'Sound effects', 'Everything but the music', loud, s.sound);
-    row(2, 'turn', 'Turning', 'With the right stick', ['Smooth', 'In steps'], s.snap ? 1 : 0);
-    row(3, 'buzz', 'Vibration', 'What controllers let you feel', ['Off', 'On'], s.buzz ? 1 : 0);
-    this.add({ id: 'row-arms', u: CX, v: top - 4 * step - 0.08, w: 1.44, h: 0.16, fill: ['#141d38', 0.75], lift: 0.015, radius: 0.018, key: '', paint: (g) => { word(g, 'Powers', 28, 50, { size: 30, font: TITLE, weight: 400 }); word(g, 'What you bring to a battle', 28, 82, { size: 20, color: PALE }); } });
-    (['spells', 'elements'] as const).forEach((id, i) => { const on = s.powers === id; this.add({ id: `arms:${id}`, u: CX + 0.06 + 0.155 + i * 0.32, v: top - 4 * step - 0.08, w: 0.31, h: 0.09, tap: true, on, fill: on ? ['#3a3a4c', 0.98] : CHIP, lift: 0.025, key: `${on}`, paint: (g, w, h) => word(g, id === 'spells' ? 'Spells' : 'Elements', w / 2, h / 2 + 8, { size: 23, weight: on ? 600 : 500, color: on ? AMBER : '#cfd6e8', align: 'center' }) }); });
+    if (s.voice !== null) row(2, 'voice', 'Voices', 'The words are always written too', loud, s.voice);
+    row(2 + talk, 'turn', 'Turning', 'With the right stick', ['Smooth', 'In steps'], s.snap ? 1 : 0);
+    row(3 + talk, 'buzz', 'Vibration', 'What controllers let you feel', ['Off', 'On'], s.buzz ? 1 : 0);
+    this.add({ id: 'row-arms', u: CX, v: top - (4 + talk) * step - 0.08, w: 1.44, h: step - 0.016, fill: ['#141d38', 0.75], lift: 0.015, radius: 0.018, key: '', paint: (g) => { word(g, 'Powers', 28, 50, { size: 30, font: TITLE, weight: 400 }); word(g, 'What you bring to a battle', 28, 82, { size: 20, color: PALE }); } });
+    (['spells', 'elements'] as const).forEach((id, i) => { const on = s.powers === id; this.add({ id: `arms:${id}`, u: CX + 0.06 + 0.155 + i * 0.32, v: top - (4 + talk) * step - 0.08, w: 0.31, h: 0.09, tap: true, on, fill: on ? ['#3a3a4c', 0.98] : CHIP, lift: 0.025, key: `${on}`, paint: (g, w, h) => word(g, id === 'spells' ? 'Spells' : 'Elements', w / 2, h / 2 + 8, { size: 23, weight: on ? 600 : 500, color: on ? AMBER : '#cfd6e8', align: 'center' }) }); });
     const y = this.hero(s.room ? 'table' : 'map-emberfall', s.room ? 'Your own room' : 'The valley of Emberfall', 'Staffcraft', AMBER, 0.42);
     this.text('blurb', RL, y, IN, 0.36, '', (g, w) => { const e = lines(g, 'Everything here is kept on this headset, along with your stars, medals and scores.', 2, 30, w - 4, 29, { size: 22, weight: 500, color: '#dde3f2' }); lines(g, 'Broken something you wanted to keep? The button below puts every stone back where it was.', 2, e + 14, w - 4, 29, { size: 22, weight: 500, color: PALE }); });
     this.gold('rebuild', s.room ? 'Restore my room' : 'Rebuild the village', BOT + 0.035);

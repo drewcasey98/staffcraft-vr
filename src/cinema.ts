@@ -166,6 +166,11 @@ export class Cinema {
     if (c > IN + STAY + OUT) { this.words.mesh.visible = false; this.show = null; }
   }
 
+  /** The name is up: time for them to say something themselves. */
+  onNamed: (e: Enemy) => void = () => {};
+  /** The letters are lit. */
+  onTitle: () => void = () => {};
+
   private card(id: string, e: Enemy) {
     const { head } = this.stage, said = SAID[id];
     this.words.write({ over: said?.over, name: said?.name ?? NAMES[id] ?? id, color: COLORS[id] ?? '#ffd98a' }, false);
@@ -176,6 +181,7 @@ export class Cinema {
     this.words.mesh.lookAt(head);
     this.words.mesh.scale.setScalar(d * 0.98);
     this.music.sting('name');
+    this.onNamed(e);
     this.stage.onHaptic(0.7, 140);
   }
 
@@ -237,6 +243,7 @@ export class Cinema {
     // the last letter catches, and there is a world behind it
     if (at(3.3)) { fx.sfx.boom(2); fx.sfx.whoosh(); stage.onHaptic(0.8, 220); this.sparks(1, -1, gold, 150); }
     if (at(3.9) && !o.quit) this.flyover(o.at, o.fwd);
+    if (at(4.6) && !o.quit) this.onTitle();
     const end = o.quit ? o.quit + 0.1 : 8.2;
     // the world stays in the dark behind the letters, and the light comes up as they go
     const reveal = Math.max(ease(t, 3.3, 5) * 0.5, ease(t, end, end + 1.3));

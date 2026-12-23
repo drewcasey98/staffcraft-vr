@@ -111,7 +111,11 @@ Breaking armor drops what it covered; blasts hurt a boss less through armor than
 
 **Perfect counters.** Everything thrown at you can be cut, broken, turned or caught. A ring closes on it as it arrives; counter it as the ring turns gold and time slows, whoever threw it reels (everything hurts them twice as much) and your damage is half again as high for six seconds. The same works on a fist or a blade about to land (cut or Repulse), and on shockwaves rolling along the ground, which you can also fly over.
 
-**Music.** Calm in the valley, and in a fight it builds: low strings, then drums, brass and finally a choir as things get worse. Every boss has a piece of its own. The Settings page of the menu has it full, soft or off, and the sound effects separately.
+**Music.** Calm in the valley, with a piece of its own for every other place and for your tower. In a fight it builds: low strings, then drums, brass and finally a choir as things get worse. Every boss has a piece of its own, and you hear the start of it when their name goes up. Each battle piece turns to a second tune, and goes up a tone when the end is in sight.
+
+**Voices.** A narrator, every boss and master, and the people of the story. The voices are made by a computer: the lines are in `src/script.json` and `src/story.ts`, and `tools/voices.py` records them with Kokoro, an open speech model (Apache 2.0). What is said is always written under the picture too.
+
+The Settings page of the menu has music, voices and sound effects separately: full, soft or off.
 
 **Fight with** on the menu chooses whether battles are fought with spells or with the elements. In a battle your health bar sits low in your view.
 
@@ -299,7 +303,8 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/energy.ts` | Surfaces made of light: plasma, beams, blades, the singularity's disc, the meteor's crust, marks on the ground |
 | `src/sound.ts` | Sound effects: each is recorded once and replayed, and placed around you with sums rather than audio nodes |
 | `src/gather.ts` | Drawing material out of the surroundings: blocks from the ground, water from the lake, the wind around you |
-| `src/music.ts` | The score: a small synthesized orchestra, a sequencer, nine pieces in layers that follow the fight |
+| `src/music.ts` | The score: a small synthesized orchestra, a sequencer, eighteen pieces in layers that follow the fight |
+| `src/voice.ts`, `src/script.json` | Who says what and when, the recordings in `src/voice`, and the captions |
 | `src/flow.ts` | Flowing ribbons for fire, water, air, sand, frost and steam: streams, trails and timed shapes |
 | `src/wheel.ts` | The power wheel |
 | `src/aim.ts` | Aiming laser and reticle |

@@ -1,0 +1,101 @@
+{
+  "narrator": {
+    "title": ["Every stone in this valley was asleep, once."],
+    "home": ["You are home. The kettle is still warm.", "Rest a while. The valley will keep."],
+    "siege": ["They are digging their way up. Stand where they can see you."],
+    "defend": ["Sixteen people live here. Tonight you are all they have."],
+    "haunt": ["That was not the house settling."],
+    "table": ["A whole world, and it fits on your table. Be gentle with it."],
+    "elements": ["Nothing here is yours. You are only borrowing it."],
+    "wave5": ["Listen. That one is bigger."],
+    "wave10": ["Ten waves. Nobody has ever counted this far."],
+    "lastwave": ["This is the last of them. It is also the worst."],
+    "dire": ["Move. You cannot take another like that."],
+    "townlow": ["The town will not stand much more of this."],
+    "personlost": ["One of them did not reach a door."],
+    "nobodylost": ["Everyone is home. Every single one."],
+    "won": ["And then it was quiet.", "They will tell this one for years."],
+    "lost": ["Get up. That was only the first telling.", "Not every story starts well."],
+    "best": ["That is further than you have ever come."],
+    "giant": ["Raise your arms, and let the valley look up at you."],
+    "medal": ["Gold. The wind itself was behind you."],
+    "tamed": ["It has never bowed to anyone. Until now."],
+    "cinder": ["The Cinder Peak. Even the rain is careful here."],
+    "frost": ["Frostgate Pass. Tread lightly, and speak softly."],
+    "isles": ["The Skyward Isles. Mind the edge."],
+    "emberfall": ["Emberfall. Somebody has to look after it."]
+  },
+  "colossus": {
+    "meet": ["I was a hill. I was happy.", "Small thing. You are standing on my grave."],
+    "turn2": ["You have made me remember my hands."],
+    "turn3": ["Then we will both be rubble."],
+    "taunt": ["Hold still. It is quicker.", "Your walls were mine first.", "I have been struck by mountains."],
+    "won": ["Now you may sleep, as I did."],
+    "lost": ["Good. The quiet. At last."]
+  },
+  "serpent": {
+    "meet": ["So long in the dark. And now, company.", "Come closer to the edge."],
+    "turn2": ["The lake comes when I call it."],
+    "turn3": ["There is so much more of me."],
+    "taunt": ["Everything sinks.", "I can hear your heart through the water.", "You are warm. I had forgotten warm."],
+    "won": ["Down you go. Down with the boats."],
+    "lost": ["Cold. How strange. I was never cold."]
+  },
+  "dragon": {
+    "meet": ["You called it weather. I called it patience.", "Look up, little ember."],
+    "turn2": ["The sky turns with me."],
+    "turn3": ["Every cloud is a throat, and every throat is mine."],
+    "taunt": ["You fly like something that fell.", "I have drowned suns.", "Run. It pleases the wind."],
+    "won": ["The rain will wash your name off the stones."],
+    "lost": ["Then ride the storm, if you can hold it."]
+  },
+  "cinder": {
+    "meet": ["Kneel, or be kindling.", "I burned my own crown. Think what I will do with you."],
+    "turn2": ["Enough mercy. Bring me my fire."],
+    "turn3": ["Let it all burn. Let me burn with it."],
+    "taunt": ["You smell of water. I will cure you of that.", "Every hearth in this town kneels to me.", "Ash. All of it, in the end."],
+    "won": ["One more candle for the hall."],
+    "lost": ["Dark. I had not planned for dark."]
+  },
+  "rival": {
+    "meet": ["I have watched you practise. It was not encouraging.", "You again. Good. I was getting bored."],
+    "round": ["One. Do not let it go to your head.", "Two. All right. No more games."],
+    "turn2": ["Which of us are you aiming at?"],
+    "turn3": ["Fine. All of it, then."],
+    "taunt": ["Your left. No, your other left.", "I taught that move to a child once. She did it better.", "You are thinking too loudly."],
+    "won": ["Again tomorrow? You nearly had something there."],
+    "lost": ["Well. Do not tell anyone."]
+  },
+  "ashka": {
+    "meet": ["You came to me. I like you already.", "No warning shots. I do not own any."],
+    "turn2": ["Now it gets warm."],
+    "turn3": ["Everything I have!"],
+    "taunt": ["Closer! What are you afraid of?", "Do not back away. It only makes me run.", "Is that rain? In my arena?"],
+    "won": ["You burned well. Come back when it stops hurting."],
+    "lost": ["Ha! There it is. That is what I wanted to see."]
+  },
+  "maren": {
+    "meet": ["The lake is not angry with you. I am.", "Turn around. The water is deeper than you are."],
+    "turn2": ["The tide is turning."],
+    "turn3": ["Drown, then."],
+    "taunt": ["Water always finds the gap.", "Breathe while you can.", "You fight the wave. Nobody wins against the wave."],
+    "won": ["Hush. It is only water."],
+    "lost": ["Then you hold it down. I am so tired."]
+  },
+  "orrin": {
+    "meet": ["These stones have names. You will learn them one at a time.", "I was old when your mountain was gravel."],
+    "turn2": ["The ground is mine."],
+    "turn3": ["Stand, or be buried."],
+    "taunt": ["Patience. The stone is on its way.", "You move a great deal. Why?", "I have buried better boots than yours."],
+    "won": ["Lie down. The moss will see to you."],
+    "lost": ["Hm. I think I will sit for a century."]
+  },
+  "sael": {
+    "meet": ["Shh. The wind was telling me about you.", "Do you miss it? The ground? I forget what it is like."],
+    "turn2": ["Feel it rising?"],
+    "turn3": ["I am the storm."],
+    "taunt": ["Too slow. Too heavy.", "I heard that spell before you thought of it.", "Behind you. Above you. Everywhere, really."],
+    "won": ["Let go. It is only falling."],
+    "lost": ["Oh. So that is what the ground is like."]
+  }
+}

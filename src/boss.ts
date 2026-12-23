@@ -43,6 +43,7 @@ export abstract class Boss extends Enemy {
     const turn = this.turns[this.phase - 1];
     if (turn !== undefined && this.hp < this.maxHp * turn) {
       this.phase++;
+      this.horde.onTurn(this, this.phase);
       this.onPhase(this.phase);
     }
   }
