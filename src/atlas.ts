@@ -205,7 +205,7 @@ function stud(g: G, h: G, x: number, y: number, q: number, col: string) {
 const CUT: Record<number, [deep: number, gloss: number, grain: number]> = {
   [TILE.stone]: [0.034, 0.14, 0.95], [TILE.cobble]: [0.05, 0.3, 0.35], [TILE.timber]: [0.04, 0.08, 0.3], [TILE.plaster]: [0.014, 0.05, 0.8], [TILE.planks]: [0.022, 0.16, 0.2], [TILE.beam]: [0.02, 0.14, 0.25],
   [TILE.roof]: [0.045, 0.22, 0.3], [TILE.thatch]: [0.04, 0.05, 0.2], [TILE.door]: [0.045, 0.24, 0.2], [TILE.window]: [0.05, 0.5, 0.05], [TILE.hay]: [0.035, 0.05, 0.2], [TILE.golem]: [0.045, 0.14, 0.6],
-  [TILE.ice]: [0.02, 0.72, 0.1], [TILE.crate]: [0.04, 0.12, 0.2], [TILE.brick]: [0.026, 0.12, 0.6], [TILE.cloth]: [0.012, 0.06, 0.2], [TILE.glow]: [0, 0, 0], [TILE.age]: [0, 0, 0], [TILE.linen]: [0.01, 0.05, 0.2], [TILE.skin]: [0.004, 0.34, 0.1], [TILE.marble]: [0.012, 0.4, 0.5],
+  [TILE.ice]: [0.02, 0.72, 0.1], [TILE.crate]: [0.04, 0.12, 0.2], [TILE.brick]: [0.026, 0.12, 0.6], [TILE.cloth]: [0.012, 0.06, 0.2], [TILE.glow]: [0, 0, 0], [TILE.age]: [0, 0, 0], [TILE.linen]: [0.01, 0.05, 0.2], [TILE.skin]: [0.004, 0.2, 0.1], [TILE.marble]: [0.012, 0.4, 0.5],
   [TILE.metal]: [0.02, 0.8, 0.25], [TILE.lava]: [0.05, 0.1, 0.2], [TILE.earth]: [0.05, 0.1, 0.6], [TILE.flowers]: [0.04, 0.1, 0.2], [TILE.plate]: [0.03, 0.88, 0.12], [TILE.scales]: [0.05, 0.6, 0.15],
   [TILE.hide]: [0.03, 0.3, 0.5], [TILE.bone]: [0.02, 0.35, 0.3], [TILE.leaves]: [0.05, 0.3, 0.1], [TILE.bark]: [0.05, 0.08, 0.4], [TILE.crag]: [0.05, 0.12, 0.7], [TILE.soil]: [0.03, 0.08, 0.7], [TILE.snow]: [0.02, 0.4, 0.4], [TILE.needles]: [0.035, 0.18, 0.1], [TILE.steel]: [0.02, 0.86, 0.2],
 };
@@ -673,7 +673,8 @@ export const SHINE = /* glsl */ `#include <lights_fragment_end>
     #endif
     #if NUM_HEMI_LIGHTS > 0
       float shUp = (shR * mat3(viewMatrix)).y;
-      totalEmissiveRadiance += mix(hemisphereLights[0].groundColor * 0.25, hemisphereLights[0].skyColor * 0.55, smoothstep(-0.25, 0.35, shUp)) * shTint * shF * shG;
+      // the rougher it is, the less there is of a line between the ground and the sky it mirrors
+      totalEmissiveRadiance += mix(hemisphereLights[0].groundColor * 0.25, hemisphereLights[0].skyColor * 0.55, smoothstep(mix(-1.2, -0.25, min(1.0, gloss * 1.6)), mix(1.2, 0.35, min(1.0, gloss * 1.6)), shUp)) * shTint * shF * shG;
     #endif
     totalEmissiveRadiance += spellShine * shTint * (0.05 + shG);
   }`;
