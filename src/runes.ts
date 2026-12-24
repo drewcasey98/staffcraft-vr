@@ -68,6 +68,11 @@ export class Runes {
   loaded: Rune | null = null;
   /** A finger is drawing right now. */
   get drawing() { return this.pts.length > 1; }
+  /** What the line looks most like so far. */
+  guess: RuneId | null = null;
+  private guessIn = 0;
+  /** Any shape that was read, before anything comes of it. */
+  onRead: (r: Rune) => void = () => {};
   onNow: (r: Rune) => void = () => {};
   onLoad: (r: Rune) => void = () => {};
   onMiss: () => void = () => {};
@@ -157,7 +162,16 @@ export class Runes {
       if (f.miss) this.inkU.uFall.value = Math.min(1, f.t / 0.9); else this.inkU.uK.value = Math.max(0, 1 - f.t / 0.24);
       if (f.t > (f.miss ? 0.9 : 0.24)) { this.fade = null; if (!this.drawing) this.ink.visible = false; }
     }
+    if (!this.drawing) this.guess = null;
+    else if ((this.guessIn -= dt) < 0 && this.long > 0.25) { this.guessIn = 0.18; const r = readGlyph(this.flatten(head).flat); this.guess = r.id; }
     this.perform(dt, aim);
+  }
+
+  /** The line as the eyes see it: points to the right and up, and which way those are. */
+  private flatten(head: THREE.Vector3) {
+    const mid = this.pts.reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(this.pts.length), eye = this.rig.worldToLocal(head.clone());
+    const out = eye.sub(mid).normalize(), right = new THREE.Vector3(0, 1, 0).cross(out).normalize(), up = out.clone().cross(right);
+    return { mid, out, right, up, flat: this.pts.map((p): [number, number] => { this.w.copy(p).sub(mid); return [this.w.dot(right), this.w.dot(up)]; }) };
   }
 
   private draw(p: THREE.Vector3, dt: number, head: THREE.Vector3) {
@@ -213,9 +227,7 @@ export class Runes {
   private finish(head: THREE.Vector3) {
     if (this.long < 0.32 || this.pts.length < 12) { this.fade = { t: 0, miss: false }; return; }
     // look at it from where the eyes are
-    const mid = this.pts.reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(this.pts.length), eye = this.rig.worldToLocal(head.clone());
-    const out = eye.sub(mid).normalize(), right = new THREE.Vector3(0, 1, 0).cross(out).normalize(), up = out.clone().cross(right);
-    const flat = this.pts.map((p): [number, number] => { this.w.copy(p).sub(mid); return [this.w.dot(right), this.w.dot(up)]; });
+    const { mid, out, right, up, flat } = this.flatten(head);
     const read = readGlyph(flat), rune = read.id && BY.get(read.id);
     let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
     for (const [x, y] of flat) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
@@ -233,6 +245,7 @@ export class Runes {
     this.loaded = null;
     this.fx.sfx.bell(); this.onBuzz(0.7, 90);
     for (let i = 3; i < this.pts.length; i += 5) this.dustOff(this.pts[i], color, 1, 0.5);
+    this.onRead(rune);
     if (rune.now) this.onNow(rune); else this.onLoad(rune);
   }
 

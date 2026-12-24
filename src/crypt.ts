@@ -85,6 +85,8 @@ export class Crypt {
   /** Where the dragon sleeps. */
   get bed() { return this.world([0, 0, LAIR - 0.5]); }
   /** What to say about how far they have come. */
+  /** Just outside the door, where the light stands that shows the way. */
+  get mat() { const s = this.step ?? { x: 0, z: 9, y: 0, yaw: 0 }, x = s.x + Math.sin(s.yaw) * 1.9, z = s.z + Math.cos(s.yaw) * 1.9; return new THREE.Vector3(x, this.stage.terrain.height(x, z), z); }
   get status() {
     const at = this.stage.feet.z - Z, first = this.bowls.filter((b) => b.room === 0), second = this.bowls.filter((b) => b.room === 1), n = (l: Bowl[]) => l.filter((b) => b.on).length;
     if (!this.gates[0]?.open) return `Fire bowls lit   ${n(first)} of ${first.length}`;

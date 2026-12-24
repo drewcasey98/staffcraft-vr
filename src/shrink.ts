@@ -101,6 +101,16 @@ export class Shrink {
     return null;
   }
 
+  /** Where the way back up opens: a few steps in front of someone who has just come down, on open ground. */
+  wayOut(S: Setting, yaw: number) {
+    const { x, z } = this.at;
+    for (const far of [4.5, 3.4, 5.6]) for (const turn of [0, 0.45, -0.45, 0.9, -0.9, 1.5, -1.5, 2.4, -2.4, 3.1]) {
+      const px = x - Math.sin(yaw + turn) * far, pz = z - Math.cos(yaw + turn) * far, to = this.footing(px, pz, S);
+      if (to && Math.hypot(to.x - px, to.z - pz) < 0.9 && Math.hypot(to.x - x, to.z - z) > 2.4) return to;
+    }
+    return this.at.clone();
+  }
+
   drop(hand: number, S: Setting) {
     if (!this.holds(hand)) return;
     const to = S.inside(this.at.x, this.at.z, 1) && this.at.y - this.stage.ground(this.at.x, this.at.z) < 24 * (S.scale / 66) ? this.footing(this.at.x, this.at.z, S) : null;

@@ -201,6 +201,9 @@ export class Tabletop {
     this.onSmall(false);
   }
 
+  /** A spot in front of the player, down in the village, for the way back up. */
+  wayOut(yaw: number) { return this.shrink.wayOut(this.place, yaw); }
+
   /** Back to being a giant at a table. `sent`: knocked out of the village. */
   grow(sent = false) { if (this.small) this.shrink.rise(sent); }
 

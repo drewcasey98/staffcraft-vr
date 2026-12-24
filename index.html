@@ -24,16 +24,20 @@
       #overlay .small { font-size: 13px; color: #97a2c0; }
       #overlay.hidden { display: none; }
       #crosshair { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #fff; opacity: .8; display: none; }
-      #links { position: fixed; left: 0; right: 0; bottom: 112px; text-align: center; display: none; z-index: 999; }
-      #links a, #back a { color: #dfe6f6; font-size: 15px; font-weight: 500; text-decoration: none; border: 1px solid rgba(190,205,240,.35); border-radius: 8px; padding: 10px 18px; background: rgba(27,39,71,.85); }
-      #back { position: fixed; left: 0; right: 0; bottom: 112px; text-align: center; display: none; z-index: 999; }
-      #VRButton, #ARButton {
-        bottom: 26px !important; padding: 16px 44px !important; border: 0 !important; border-radius: 10px !important; opacity: 1 !important; width: auto !important; left: 50% !important; transform: translateX(-50%);
-        background: linear-gradient(#ffc966, #e09a2c) !important; color: #241503 !important; font: 400 20px Marcellus, Georgia, serif !important; letter-spacing: .1em; box-shadow: 0 6px 30px rgba(255,190,90,.28);
+      /* two ways in: the gold one is the one on offer, the other sits under it */
+      #ways { position: fixed; left: 0; right: 0; bottom: 26px; display: flex; flex-direction: column; align-items: center; gap: 12px; z-index: 999; pointer-events: none; }
+      #ways button {
+        pointer-events: auto; cursor: pointer; padding: 11px 26px; border: 1px solid rgba(190,205,240,.35); border-radius: 10px;
+        background: rgba(27,39,71,.85); color: #dfe6f6; font: 500 16px Barlow, system-ui, sans-serif;
       }
-      body.flat #VRButton, body.flat #ARButton { background: rgba(27,39,71,.85) !important; color: #aab4cf !important; box-shadow: none; }
-      #VRButton:hover, #ARButton:hover { filter: brightness(1.1); }
-      body.room #back { display: block; }
+      #ways button:hover { filter: brightness(1.15); }
+      #ways button:disabled { color: #aab4cf; cursor: default; }
+      body:not(.room):not(.flat) #VRButton, body.room.mixed #ARButton {
+        order: -1; padding: 17px 48px; border-color: transparent; background: linear-gradient(#ffc966, #e09a2c); color: #241503;
+        font: 400 21px Marcellus, Georgia, serif; letter-spacing: .1em; text-transform: uppercase; box-shadow: 0 6px 30px rgba(255,190,90,.28);
+      }
+      #ARButton { display: none; }
+      body.mixed #ARButton { display: block; }
       body.room .vr-only { display: none; }
       .room-only { display: none; }
       body.room .room-only { display: block; }
@@ -48,12 +52,14 @@
       <h1>Staffcraft</h1>
       <p class="tag">The valley of Emberfall</p>
       <p id="status">Raising the village…</p>
-      <p class="keys vr-only">On a Quest, press <b>Enter VR</b>. The <b>Guide</b> page of the menu shows every control, for bare hands and for controllers.</p>
+      <p class="keys vr-only">On a Quest, press <b>Enter VR</b>. The menu goes back and forth between the valley and your real room, whichever way you came in. The <b>Guide</b> page of the menu shows every control, for bare hands and for controllers.</p>
       <p class="keys small vr-only">On a computer, click to play. WASD move · Shift sprint · Space jump · click or hold to cast · 1 to 0 powers · C power wheel · F flamethrowers · G next element · Z raise a wall · X shove it · V stomp · B giant · R rebuild · M menu</p>
-      <p class="keys room-only">Your own room, breakable. Press <b>Enter Mixed Reality</b>.<br />The headset uses the room you set up in Settings (Environment setup). If it has none, it will ask to scan the room.<br /><label id="edge"><input type="checkbox" id="no-edge" />Hide the headset's blue boundary lines<small>You can see your real room here, but nothing will warn you when you reach its edge.</small></label></p>
+      <p class="keys room-only">Golems in your house, a tiny village on your table. Press the gold button to step into your real room.<br />The headset uses the room you set up in Settings (Environment setup). If it has none, it will ask to scan the room.<br /><label id="edge"><input type="checkbox" id="no-edge" />Hide the headset's blue boundary lines<small>You can see your real room here, but nothing will warn you when you reach its edge.</small></label></p>
     </div>
-    <div id="links"><a href="./?room">Break your own room (mixed reality)</a></div>
-    <div id="back"><a href="./">Back to the village</a></div>
+    <div id="ways">
+      <button id="VRButton" disabled>VR not available</button>
+      <button id="ARButton">Your real room (mixed reality)</button>
+    </div>
     <div id="crosshair"></div>
     <div id="spellhud"></div>
     <script type="module" src="./src/main.ts"></script>

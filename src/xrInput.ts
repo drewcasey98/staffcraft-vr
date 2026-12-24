@@ -274,11 +274,11 @@ export class XRInput {
         const far = (name: XRHandJoint) => (j[name] ? j[name]!.getWorldPosition(p).distanceTo(w) / size : 9);
         const index = far('index-finger-tip'), others = [far('middle-finger-tip'), far('ring-finger-tip'), far('pinky-finger-tip')].sort((a, b) => a - b), ease = this.pointing ? 0.12 : 0;
         const open = j['thumb-tip'] ? j['thumb-tip']!.getWorldPosition(p).distanceTo(j['index-finger-tip']!.getWorldPosition(new THREE.Vector3())) / size : 9;
-        on = size > 0.03 * this.big && index > 1.62 - ease && others[1] < 1.3 + ease && index - others[2] > 0.3 - ease && open > 0.4 && (this.pointing || !this.nearRing(0.2));
+        on = size > 0.03 * this.big && index > 1.52 - ease && others[1] < 1.38 + ease && index - others[2] > 0.24 - ease && open > 0.34 && (this.pointing || !this.nearRing(0.2));
       }
     }
     this.pointT = on ? this.pointT + dt : 0;
-    this.pointing = on && (this.pointing || this.pointT > 0.1);
+    this.pointing = on && (this.pointing || this.pointT > 0.12);
   }
 
   /** World position of the fingertip (or the nose of the right controller) used to press gems. */

@@ -3,7 +3,6 @@ import '@fontsource/barlow/latin-400.css';
 import '@fontsource/barlow/latin-500.css';
 import '@fontsource/barlow/latin-600.css';
 import * as THREE from 'three';
-import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { buildAtlas, skins } from './atlas';
 import { Physics } from './pieces';
 import { SPAWN } from './village';
@@ -18,6 +17,8 @@ import { TABLE, Tabletop } from './tabletop';
 import { own } from './kit';
 import { Outposts } from './outposts';
 import { TOWER_Y, Tower } from './tower';
+import { Beacon } from './beacon';
+import { Lesson } from './lesson';
 import { Crypt } from './crypt';
 import { SKIES, Weather } from './weather';
 import { Meadow, Water } from './field';
@@ -71,14 +72,12 @@ const statusEl = document.getElementById('status')!;
 const overlay = document.getElementById('overlay')!;
 const crosshair = document.getElementById('crosshair')!;
 const spellHud = document.getElementById('spellhud')!;
-const links = document.getElementById('links')!;
 
-/**
- * The mixed-reality mode lives on its own page address (?room). It needs the
- * picture to be see-through and an extra drawing buffer, and keeping that off
- * the ordinary VR page means the VR game renders exactly as it always has.
- */
-const ROOM_PAGE = new URLSearchParams(location.search).has('room');
+/** The page can be asked to offer the real room first. Both ways to play are always on it, and the menu goes from one to the other. */
+const ROOM_FIRST = new URLSearchParams(location.search).has('room');
+
+/** What is played in the real room; everything else is played in the valley. */
+const HOME_GAMES: MenuChoice[] = ['haunt', 'table', 'build'];
 
 /** Detail levels. The game starts at one that suits the device and steps down by itself if frames run slow. */
 const QUALITY = [
@@ -93,7 +92,7 @@ async function start() {
   const standalone = /OculusBrowser|Quest|Android/i.test(navigator.userAgent);
 
   // --- Renderer tuned for a standalone headset
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', alpha: ROOM_PAGE, stencil: ROOM_PAGE });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', alpha: true, stencil: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -120,7 +119,12 @@ async function start() {
   renderer.xr.setReferenceSpaceType('local-floor');
   renderer.xr.setFoveation(1);
   plainEyes(renderer);
-  if (ROOM_PAGE) clearLight(renderer);
+  clearLight(renderer);
+  // while the valley is all round you nothing of the real room may shine through it, whatever kind of session this is
+  const blend = renderer.xr.getEnvironmentBlendMode.bind(renderer.xr);
+  let throughIt = () => false;
+  let roomMode = false;
+  renderer.xr.getEnvironmentBlendMode = () => (throughIt() ? blend() : 'opaque');
   document.body.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
@@ -136,7 +140,7 @@ async function start() {
   await physics.init(scene, atlas);
   /** The map picked on the menu. Some kinds of game are only played in Emberfall; free roam is wherever this says. */
   let map: RealmId = 'emberfall';
-  try { if (!ROOM_PAGE) map = realm(localStorage.getItem('staffcraft.map')).id; } catch { /* private browsing */ }
+  try { map = realm(localStorage.getItem('staffcraft.map')).id; } catch { /* private browsing */ }
   settle(map);
   physics.sink(land.now.isles);
   // nothing grows on or against the tower
@@ -322,7 +326,7 @@ async function start() {
   /** Where a kind of game is played: on the map that was picked, unless it needs Emberfall. */
   /** A village is being built on the table: that is the land, and nobody comes. */
   let crafting = false;
-  const mapFor = (mode: Mode): RealmId => (crafting && mode === 'free' ? 'own' : mode === 'table' ? game.tableMap : ROOM_PAGE || roomMode || game.homeOnly(mode, realm(map)) ? 'emberfall' : map);
+  const mapFor = (mode: Mode): RealmId => (crafting && mode === 'free' ? 'own' : mode === 'table' ? game.tableMap : roomMode || game.homeOnly(mode, realm(map)) ? 'emberfall' : map);
   /** Building a map takes a moment, and in a headset a picture that stops is unpleasant: the view goes dark first. */
   const veil = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 8), new THREE.MeshBasicMaterial({ color: '#05060a', side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
   veil.renderOrder = 1000; veil.visible = false; veil.frustumCulled = false;
@@ -332,7 +336,7 @@ async function start() {
   const journeyTo = (go: () => void, wait = 0) => { if (!journey || journey.gone || journey.t < 0) journey = { go, t: -wait, gone: false }; };
   /** Home, to the tower, whatever was going on. */
   const goHome = () => {
-    if (roomMode || ROOM_PAGE) return;
+    if (roomMode) return;
     journeyTo(() => {
       casting.end();
       setLoadout(battlePowers === 'elements' ? ELEMENTS : WIZARD, false);
@@ -345,10 +349,27 @@ async function start() {
     });
   };
   /** The way down is beside the chapel, where there is one. */
-  const porch = () => crypt.stand(land.now.id === 'emberfall' && !ROOM_PAGE ? { x: PORCH.x, z: PORCH.z, yaw: 1.3 } : null);
+  const porch = () => crypt.stand(land.now.id === 'emberfall' && !roomMode ? { x: PORCH.x, z: PORCH.z, yaw: 1.3 } : null);
   porch();
   /** Back up into the daylight, next to the chapel. */
   const surface = () => { crypt.leave(); const o = crypt.outside; locomotion.place(o.x, o.z, o.yaw); };
+  /** The two places that want to be found: the way back up from the village on the table, and the door under the chapel. */
+  const wayUp = new Beacon(stage, 22), wayDown = new Beacon(stage, 34, 4.3);
+  wayUp.onEnter = () => table.grow();
+  wayDown.onEnter = () => crypt.onDown();
+  /** Someone who has been down there knows the way: from then on only the sign is left, and only from close by. */
+  let beenDown = false;
+  try { beenDown = localStorage.getItem('staffcraft.crypt') === '1'; } catch { /* private browsing */ }
+  const beacons = (dt: number) => {
+    if (crypt.on && !beenDown) { beenDown = true; try { localStorage.setItem('staffcraft.crypt', '1'); } catch { /* private browsing */ } }
+    const up = table.small && !table.shrink.moving;
+    if (up !== wayUp.on) { if (up) wayUp.show(table.wayOut(new THREE.Euler().setFromQuaternion(stage.look, 'YXZ').y), 'Grow big again', 'Step into the light', '#8fe0ff'); else wayUp.hide(!table.on); }
+    wayUp.update(dt, stage.head, stage.feet);
+    const s = (renderer.xr.isPresenting || desktopActive || import.meta.env.DEV) && land.now.id === 'emberfall' && game.mode === 'free' && !roomMode && !table.on && !crypt.on && !tower.on && !cinema.titles && !titan.active ? crypt.outside : null;
+    const far = s ? Math.hypot(s.x - stage.head.x, s.z - stage.head.z) : 0, down = !!s && !(beenDown && far > 26);
+    if (down !== wayDown.on) { if (down) wayDown.show(crypt.mat, 'Under the Chapel', beenDown ? 'The dungeon' : 'The dungeon. Step into the light', '#ffb04a', 1.15); else wayDown.hide(!s); }
+    wayDown.update(dt, stage.head, s && !ui.open && !journey && !mount.riding ? stage.feet : null, beenDown ? 0 : THREE.MathUtils.smoothstep(far, 5, 12));
+  };
   crypt.onDown = () => journeyTo(() => { setLoadout(battlePowers === 'elements' ? ELEMENTS : WIZARD, false); game.start('crypt'); });
   crypt.onUp = () => journeyTo(() => { const o = crypt.outside; game.start('free'); locomotion.place(o.x, o.z, o.yaw!); ui.say('The chapel', 'It is brighter than you remember', '#ffd98a', 2.4); });
   crypt.onThrough = () => { game.through(); if (mount.tamed) voices.tell('narrator', 'won', { after: 2 }); };
@@ -475,7 +496,7 @@ async function start() {
 
   const casting = {
     held: false,
-    begin(aim: Aim) { if (table.on && (table.steering || table.grab(xr.pinchPoints()[1]))) return; const drawn = runes.release(aim); if (drawn) { invoke(drawn, aim); return; } if (conjured) return; this.held = true; if (power().move) mine(() => bending.begin(aim), false); else mine(() => spells.begin(aim), true); },
+    begin(aim: Aim) { if (table.on && (table.steering || table.grab(xr.pinchPoints()[1]))) return; const drawn = runes.release(aim); if (drawn) { if (!(table.on && !table.small)) invoke(drawn, aim); return; } if (conjured) return; this.held = true; if (power().move) mine(() => bending.begin(aim), false); else mine(() => spells.begin(aim), true); },
     end() { table.letGo(); this.held = false; mine(() => spells.end(), true); if (!conjured) mine(() => bending.end(), false); },
   };
 
@@ -486,7 +507,7 @@ async function start() {
   const pushMenu = () => {
     const here = realm(map).fights;
     ui.setState({
-      room: roomMode, fighting: game.playing, best: game.best, difficulty: game.difficulty, powers: battlePowers,
+      room: roomMode, mixed: mixed || seeThrough, small: table.small, fighting: game.playing, best: game.best, difficulty: game.difficulty, powers: battlePowers,
       foes: BOSSES.map((b) => ({ ...b, ...here[b.id] })), foe: game.pick, rivals: RIVALS.map((r) => ({ ...r, ...here[r.id] })), rival: game.rivalPick,
       mission: game.story.index, open: game.saga.open, stars: game.saga.stars, trial: game.trials.index, medals: game.trials.medals, trialNotes: game.trials.notes,
       table: game.tableMap, guest: game.guest, hole: game.hole, works: { coins: game.works.coins, rows: game.works.rows }, wear: wardrobe.list, map, sky: weather.pick, tamed: mount.tamed,
@@ -494,7 +515,7 @@ async function start() {
       music: music.volume, voice: Voices.recorded ? voices.volume : null, sound: fx.sfx.volume, snap: locomotion.snapTurn, buzz,
     });
   };
-  let roomMode = false;
+  throughIt = () => roomMode && !table.small;
   /** What to start once the room has been read again. */
   let roomNext: MenuChoice | null = null;
 
@@ -509,12 +530,14 @@ async function start() {
   nature.onWind = (w) => { const l = Math.hypot(w.x, w.z), k = l > 0.01 ? Math.min(0.3, l * 0.035) / l : 0; meadow.wind.set(w.x * k, w.z * k, Math.min(3, l * 0.5)); };
 
   /** Starts whatever was picked on the menu. */
+  let unblank = () => {};
   const begin = (choice: MenuChoice) => {
+    if (HOME_GAMES.includes(choice) !== roomMode) { cross(!roomMode, choice); return; }
+    unblank();
     locomotion.haven = false;
     crafting = choice === 'build';
     if (!crafting) table.shop.close();
     if (choice === 'build') {
-      if (!roomMode) { begin('free'); return; }
       const go = () => {
         setLoadout(WIZARD, false);
         horde.den = null;
@@ -532,7 +555,7 @@ async function start() {
       if (mapFor('free') !== land.now.id) journeyTo(go); else go();
     } else {
       // from the table back to the room itself
-      if (roomMode && choice !== 'table' && table.on) { table.end(); enterRoom(); roomNext = choice; return; }
+      if (roomMode && choice !== 'table' && table.on) { table.end(); enterRoom(choice); return; }
       setLoadout(choice === 'free' ? WIZARD : battlePowers === 'elements' ? ELEMENTS : WIZARD, false);
       if (mapFor(choice) !== land.now.id || choice === 'crypt' || crypt.on) journeyTo(() => game.start(choice)); else game.start(choice);
     }
@@ -555,6 +578,13 @@ async function start() {
       begin(choice);
     },
     tower: () => { ui.hide(); goHome(); },
+    cross: (real) => cross(real),
+    lesson: () => {
+      ui.hide();
+      const go = () => { if (tower.on) tower.leave(); if (crypt.on) surface(); if (game.playing && !table.on) game.start('free'); lesson.start(); };
+      if (tower.on || crypt.on) journeyTo(go); else go();
+    },
+    grow: () => { ui.hide(); table.grow(); },
     map: (id) => {
       map = realm(id).id;
       try { localStorage.setItem('staffcraft.map', map); } catch { /* private browsing */ }
@@ -687,10 +717,16 @@ async function start() {
   // spells drawn in the air
   const runes = new Runes(player, fx);
   let drawnBefore = 0;
+  const lesson = new Lesson(player, runes, fx);
+  lesson.hands = () => !renderer.xr.isPresenting || xr.rightIsHand;
+  lesson.onSay = (title, sub, color) => ui.say(title, sub, color, 4);
+  /** At a table everything drawn is only for practice: the village on it is far too small for it. */
+  const giant = () => table.on && !table.small;
   runes.onBuzz = (k, ms) => xr.haptic(k, ms);
-  runes.onLoad = (r) => { xr.drew(); ui.say(r.name, drawnBefore++ < 3 ? (xr.rightIsHand ? 'Pinch to let it go where you point' : 'Pull the trigger to let it go where you point') : '', r.color, 1.8); };
-  runes.onNow = (r) => { xr.drew(); if (r.id !== 'heart') ui.say(r.name, '', r.color, 1.4); stage.after(0.25, () => { const a = (renderer.xr.isPresenting ? xr.aim() : desktopAim()) ?? { origin: stage.head.clone(), dir: camera.getWorldDirection(new THREE.Vector3()) }; invoke(r, a); }); };
-  runes.onMiss = () => xr.drew();
+  runes.onLoad = (r) => { xr.drew(); if (!lesson.on) ui.say(r.name, drawnBefore++ < 3 ? (xr.rightIsHand ? 'Pinch to let it go where you point' : 'Pull the trigger to let it go where you point') : '', r.color, 1.8); };
+  runes.onNow = (r) => { xr.drew(); if (giant()) return; if (r.id !== 'heart') ui.say(r.name, '', r.color, 1.4); stage.after(0.25, () => { const a = (renderer.xr.isPresenting ? xr.aim() : desktopAim()) ?? { origin: stage.head.clone(), dir: camera.getWorldDirection(new THREE.Vector3()) }; invoke(r, a); }); };
+  runes.onRead = (r) => { tips.done[3] = true; lesson.drew(r); };
+  runes.onMiss = () => { xr.drew(); lesson.missed(); };
   // gloves and gauntlets, on both hands
   const gear = new Gear(scene, atlas);
   const robes = new Robes(scene, atlas, gear.hands, gear.double);
@@ -730,51 +766,71 @@ async function start() {
   };
   const ringCentre = new THREE.Vector3();
 
-  // --- Enter VR
+  // --- Into the headset. There are two kinds of session: one that covers the real room, and one that draws into it.
+  // The second can show the valley just as well as the room, so whoever is in it goes from one to the other in a blink.
+  // From the first, the headset has to be asked for the second.
   const xrSystem = navigator.xr;
-  const plainButton = (ok: boolean) => document.body.classList.toggle('flat', !ok);
-  if (xrSystem) xrSystem.isSessionSupported(ROOM_PAGE ? 'immersive-ar' : 'immersive-vr').then(plainButton).catch(() => plainButton(false)); else plainButton(false);
-  if (ROOM_PAGE) {
-    document.body.classList.add('room');
-    const edge = document.getElementById('no-edge') as HTMLInputElement;
-    try { edge.checked = localStorage.getItem('staffcraft.noedge') === '1'; } catch { /* private browsing */ }
-    edge.addEventListener('change', () => { try { localStorage.setItem('staffcraft.noedge', edge.checked ? '1' : '0'); } catch { /* private browsing */ } });
-    // --- Mixed reality: the camera view of the real room, with the game drawn into it
-    const button = document.createElement('button');
-    button.id = 'ARButton';
-    button.textContent = 'MIXED REALITY NOT AVAILABLE';
-    button.disabled = true;
-    button.style.cssText = 'position:absolute;bottom:20px;left:50%;transform:translateX(-50%);padding:12px 18px;border:1px solid #fff;border-radius:4px;background:rgba(0,0,0,0.25);color:#fff;font:normal 13px sans-serif;opacity:0.6;z-index:999;';
-    document.body.appendChild(button);
-    xrSystem?.isSessionSupported('immersive-ar').then((ok) => {
-      if (!ok) return;
-      button.textContent = 'ENTER MIXED REALITY';
-      button.disabled = false;
-      button.style.opacity = '1';
-      button.style.cursor = 'pointer';
-    }).catch(() => {});
-    button.addEventListener('click', async () => {
-      fx.sfx.unlock();
-      if (renderer.xr.isPresenting) { renderer.xr.getSession()?.end(); return; }
-      try {
-        const session = await xrSystem!.requestSession('immersive-ar', { requiredFeatures: ['local-floor'], optionalFeatures: ['plane-detection', 'mesh-detection', 'hand-tracking', 'bounded-floor', ...(edge.checked ? ['unbounded'] : [])] });
-        // asking for a space without edges is what tells a Quest not to draw one
-        if (edge.checked) session.requestReferenceSpace('unbounded').catch(() => {});
-        roomMode = true;
-        await renderer.xr.setSession(session);
-      } catch (err) {
-        roomMode = false;
-        statusEl.textContent = `Mixed reality could not start: ${(err as Error)?.message ?? err}`;
-      }
-    });
-  } else {
-    const sessionInit = { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] };
-    const vrButton = VRButton.createButton(renderer, sessionInit);
-    document.body.appendChild(vrButton);
-    vrButton.addEventListener('click', () => fx.sfx.unlock());
-    // offer the mixed-reality page where the headset can do it
-    xrSystem?.isSessionSupported('immersive-ar').then((ok) => { if (ok) links.style.display = 'block'; }).catch(() => {});
-  }
+  const vrButton = document.getElementById('VRButton') as HTMLButtonElement, arButton = document.getElementById('ARButton') as HTMLButtonElement;
+  const edge = document.getElementById('no-edge') as HTMLInputElement;
+  try { edge.checked = localStorage.getItem('staffcraft.noedge') === '1'; } catch { /* private browsing */ }
+  edge.addEventListener('change', () => { try { localStorage.setItem('staffcraft.noedge', edge.checked ? '1' : '0'); } catch { /* private browsing */ } });
+  /** Which button of the page is the gold one. */
+  const offer = (room: boolean) => document.body.classList.toggle('room', room);
+  offer(ROOM_FIRST);
+  /** This session can show the real room. */
+  let seeThrough = false;
+  /** Can this headset do mixed reality at all? */
+  let mixed = false;
+  /** Waiting for one session to end, so that the other can begin; and what is to be played there. */
+  let leap: { next: MenuChoice | null } | null = null;
+  const enter = async (real: boolean) => {
+    fx.sfx.unlock();
+    if (!xrSystem || renderer.xr.isPresenting) return false;
+    try {
+      const session = await (real
+        ? xrSystem.requestSession('immersive-ar', { requiredFeatures: ['local-floor'], optionalFeatures: ['plane-detection', 'mesh-detection', 'hand-tracking', 'bounded-floor', ...(edge.checked ? ['unbounded'] : [])] })
+        : xrSystem.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] }));
+      // asking for a space without edges is what tells a Quest not to draw one
+      if (real && edge.checked) session.requestReferenceSpace('unbounded').catch(() => {});
+      roomMode = seeThrough = real;
+      await renderer.xr.setSession(session);
+      return true;
+    } catch (err) {
+      roomMode = seeThrough = false;
+      statusEl.textContent = `${real ? 'Mixed reality' : 'VR'} could not start: ${(err as Error)?.message ?? err}`;
+      return false;
+    }
+  };
+  vrButton.addEventListener('click', () => void enter(false));
+  arButton.addEventListener('click', () => void enter(true));
+  const can = (mode: 'immersive-vr' | 'immersive-ar') => xrSystem?.isSessionSupported(mode).catch(() => false) ?? Promise.resolve(false);
+  void can('immersive-vr').then((ok) => { document.body.classList.toggle('flat', !ok); vrButton.disabled = !ok; vrButton.textContent = ok ? 'Enter VR' : 'VR not available'; });
+  void can('immersive-ar').then((ok) => { mixed = ok; document.body.classList.toggle('mixed', ok); pushMenu(); });
+
+  /** From the valley into the real room (or back), and straight on to a game there. */
+  const cross = (real: boolean, next: MenuChoice | null = null) => {
+    if (real === roomMode) return;
+    casting.end(); ui.hide();
+    if (!real) {
+      journeyTo(() => { leaveRoom(); if (next) begin(next); else ui.say('Emberfall', 'The whole valley, all round you. The menu takes you back to your room', '#ffd98a', 4.5); });
+      return;
+    }
+    if (seeThrough || import.meta.env.DEV && !renderer.xr.isPresenting) { journeyTo(() => { tower.leave(); crypt.leave(); locomotion.haven = false; roomMode = true; enterRoom(next); }); return; }
+    const session = renderer.xr.getSession();
+    if (!mixed || !session) { ui.say('Not on this screen', 'Your real room needs a headset that can show it', '#ffb0a0', 3.5); return; }
+    leap = { next };
+    ui.say('Your real room', 'One moment', '#bfe8ff', 2);
+    session.end().catch(() => { leap = null; });
+  };
+  /** The old session is gone. The press that chose this still counts for a few seconds, so the headset lets us straight in again; if it doesn't, one button is left to press. */
+  const arrive = async () => {
+    for (const wait of [0, 250, 700]) {
+      await new Promise((done) => setTimeout(done, wait));
+      if (await enter(true)) return;
+    }
+    offer(true);
+    statusEl.textContent = 'Almost there. Press the gold button to step into your real room.';
+  };
 
   /** Mixed reality: stand the player's real floor on a level spot outside the village gate, clear of trees. */
   /** The rift in the wall is there for as long as the battle that comes out of it. */
@@ -786,8 +842,22 @@ async function start() {
     puffFloor.value = roomMode && !table.on && room.built ? room.floor : -1e4;
     rift.update(dt, stage.head);
   };
-  const enterRoom = () => {
+  /** Until the headset has said what the room is like there is nothing but the room itself: the valley only belongs behind a broken wall. */
+  let blank = false;
+  const put: THREE.Object3D[] = [];
+  const setBlank = (on: boolean) => {
+    if (on === blank) return;
+    blank = on;
+    if (on) KEEP.value.set(9999, 0, 0.01, 1); else KEEP.value.w = 0;
+    world.bare = on; scenery.hidden = on; nature.hidden = on; world.keep = on ? () => false : null; terrain.crop(on);
+    physics.shown = !on;
+    if (on) for (const o of scene.children) if ((o as THREE.InstancedMesh).isInstancedMesh && o.visible) { o.visible = false; put.push(o); }
+    if (!on) for (const o of put.splice(0)) o.visible = true;
+  };
+  const enterRoom = (next: MenuChoice | null = null) => {
+    crafting = false;
     game.start('free');
+    porch();
     const top = clearSite();
     locomotion.place(SPAWN.x, SPAWN.z, 0);
     player.position.y = top + 0.4; // high enough that no grass pokes through the floor
@@ -798,17 +868,27 @@ async function start() {
     room.begin();
     horde.den = room;
     pushMenu();
-    ui.say('Looking at your room', 'One moment', '#bfe8ff', 2.5);
+    boundary.group.visible = false;
+    setBlank(seeThrough);
+    roomNext = next;
+    if (next !== 'table' && next !== 'build') { ui.say('Looking at your room', 'One moment', '#bfe8ff', 2.5); return; }
+    // what is played on a table needs no walls, only to know which way you are looking
+    stage.after(0.7, () => { if (roomMode && roomNext === next) { roomNext = null; begin(next); } });
   };
+  unblank = () => setBlank(false);
   const leaveRoom = () => {
+    setBlank(false);
     table.end();
     game.start('free');
     horde.den = null;
     rebuild();
     room.clear();
     roomMode = false;
+    roomNext = null;
+    porch();
     locomotion.enabled = true;
     xr.canTeleport = true;
+    boundary.group.visible = true;
     locomotion.place(SPAWN.x, SPAWN.z, 0);
     pushMenu();
   };
@@ -824,7 +904,7 @@ async function start() {
     boundary.group.visible = on;
     renderer.shadowMap.needsUpdate = true;
     if (!on) { titan.stop(true); mount.reset(); bending.ride.drop(); return; }
-    ui.say('Down among them', renderer.xr.isPresenting ? 'Hold both arms up to the sky to grow back' : 'Press B to grow back', '#8fe0ff', 5);
+    ui.say('Down among them', renderer.xr.isPresenting ? 'Step into the pillar of light to grow big again. Or hold both arms up to the sky' : 'Step into the pillar of light to grow big again, or press B', '#8fe0ff', 7);
   };
   table.settleAt = (x, z, yaw) => locomotion.place(x, z, yaw);
   const opening = () => {
@@ -837,8 +917,9 @@ async function start() {
     ['To move', 'Pinch and hold your LEFT finger and thumb, aim the arc, let go', 'Left stick walks. Or hold the left trigger, aim the arc, let go'],
     ['To fly', 'Close BOTH fists and point your knuckles at the ground', 'Squeeze BOTH grips and point them at the ground'],
     ['To change power', 'Close your LEFT fist, move it to a power, open your hand. Punch forward for fire', 'Hold X, move to a power, let go'],
+    ['To draw a spell', 'Point your RIGHT finger, fold the others, and draw a circle in the air. The menu\'s Guide teaches all nine', 'Hold B and draw a circle in the air. The menu\'s Guide teaches all nine'],
   ];
-  const tips = { t: 3, next: 0, done: [false, false, false], shown: [0, 0, 0] };
+  const tips = { t: 3, next: 0, done: [false, false, false, false], shown: [0, 0, 0, 0] };
   let roomNote = 0;
   renderer.xr.addEventListener('sessionstart', () => {
     overlay.classList.add('hidden');
@@ -848,7 +929,7 @@ async function start() {
     camera.position.set(0, 0, 0);
     document.exitPointerLock?.();
     const session = renderer.xr.getSession();
-    if (roomMode) { enterRoom(); if (session) boundary.start(session, false); }
+    if (roomMode) { enterRoom(leap?.next ?? null); leap = null; if (session) boundary.start(session, false); }
     else {
       showMenuIn = 0.6; // once the headset pose has arrived, greet the player with the title menu
       if (session) boundary.start(session);
@@ -861,6 +942,8 @@ async function start() {
     if (roomMode) leaveRoom();
     overlay.classList.remove('hidden');
     camera.position.set(0, 1.6, 0);
+    seeThrough = false;
+    if (leap) void arrive();
   });
 
   // --- Desktop / flat-browser controls, handy for trying it without a headset
@@ -1042,7 +1125,7 @@ async function start() {
         tips.t -= realDt;
         if (tips.t <= 0) {
           let k = -1;
-          for (let j = 0; j < 3; j++) { const c = (tips.next + j) % 3; if (!tips.done[c] && tips.shown[c] < 3) { k = c; break; } }
+          for (let j = 0; j < 4; j++) { const c = (tips.next + j) % 4; if (!tips.done[c] && tips.shown[c] < 3) { k = c; break; } }
           if (k >= 0) {
             const [title, hand, pad] = TIPS[k];
             ui.say(title, xr.rightIsHand ? hand : pad, '#ffe07a', 7);
@@ -1061,7 +1144,7 @@ async function start() {
       else if (roomMode && !table.on) {
         const wasBuilt = room.built;
         room.scan(realDt, xrFrame, base, renderer.xr.getSession(), camera.position);
-        if (room.built && !wasBuilt) { roomNote = 9; ui.say('Your room', 'Everything in it can be broken', '#bfe8ff', 3.5); fx.sfx.fanfare(true); if (roomNext) { const next = roomNext; roomNext = null; setLoadout(battlePowers === 'elements' ? ELEMENTS : WIZARD, false); game.start(next as 'haunt'); } }
+        if (room.built && !wasBuilt) { setBlank(false); roomNote = 9; ui.say('Your room', 'Everything in it can be broken', '#bfe8ff', 3.5); fx.sfx.fanfare(true); if (roomNext) { const next = roomNext; roomNext = null; setLoadout(battlePowers === 'elements' ? ELEMENTS : WIZARD, false); game.start(next as 'haunt'); } }
       } else {
         const local = hands.map((h) => (h ? player.worldToLocal(h.clone()) : null));
         boundary.update(realDt, xrFrame, base, camera.position, local, elapsed);
@@ -1119,11 +1202,13 @@ async function start() {
     }
     if (conjured && !ui.open && (conjured.t -= dt) <= 0) endConjured();
     {
-      const free = !ui.open && !boons.open && !tower.on && !wheel.isOpen && !casting.held && !cinema.titles && !(table.on && !table.small);
+      const free = !ui.open && !boons.open && !tower.on && !wheel.isOpen && !casting.held && !cinema.titles && (lesson.on || !giant());
       const tip = !free ? null : testPen ? testPen() : inVR ? xr.pen() : keys.has('KeyH') ? camera.getWorldPosition(new THREE.Vector3()).add(camera.getWorldDirection(new THREE.Vector3())) : null;
       runes.update(ui.open ? 0 : realDt, tip, stage.head, aim);
       if (runes.drawing) xr.drew();
       if (ui.open && runes.drawing) runes.clear();
+      if (ui.open) lesson.stop();
+      lesson.update(realDt, stage.head, stage.look, !!tip, free || (lesson.on && casting.held));
     }
     room.update(stage.head, hands);
     if (table.on && !ui.open) { const [palms, points, l, r] = testTable ? testTable() : [hands, inVR ? xr.pinchPoints() : [null, null], xr.leftPinch, xr.rightPinch] as const; table.update(realDt, dt, [...palms], [...points], l, r, gear.poses(), testFlat ? testFlat() : inVR ? xr.flatHands() : undefined, camera.position); xr.cupping[0] = table.cup.open(0); xr.cupping[1] = table.cup.open(1); }
@@ -1151,6 +1236,7 @@ async function start() {
     roam();
     { const big = table.on && !table.small, free = !big && !inRoom(); wildlife.update(worldDt, ui.open ? 0 : realDt, { feet: free && !cinema.titles ? stage.feet : null, head: stage.head, tips: big ? xr.pinchPoints() : [], hands: free ? hands : [], poses: free ? gear.poses() : [], foes: horde.list, huge: titan.active || mount.riding }); }
     game.depth = crypt.on ? crypt.status : '';
+    beacons(realDt);
     crypt.update(ui.open ? 0 : realDt, worldDt, hands, game.mode === 'free' && !roomMode && !table.on && !tower.on && !titan.active && !mount.riding && !journey && !ui.open);
     tower.show(!roomMode && !table.on && !crypt.on);
     tower.update(ui.open ? 0 : realDt, worldDt);
@@ -1265,7 +1351,7 @@ async function start() {
   if (import.meta.env.DEV) {
     Object.assign(window, {
       __game: {
-        music, boons, folk, wildlife, begin, own,
+        music, boons, folk, wildlife, begin, cross, own,
         THREE, scene, physics, spells, bending, camera, player, renderer, fx, locomotion, ring, wheel, openWheel, deskWheel, xr, frame, rebuild, SPELLS, MOVES, stage, horde, game, ui, hud, terrain, world, village, boundary, room, Room,
         selectSpell: (i: number) => { setLoadout(WIZARD, false); equip(0, i); },
         equip, equipGroup, cycle, casting,
@@ -1274,7 +1360,7 @@ async function start() {
         setRoomMode: (on: boolean) => { if (on) { roomMode = true; enterRoom(); } else leaveRoom(); },
         setLook: (y: number, p: number) => { yaw = y; pitch = p; },
         setQuality: (q: number) => { quality = q; applyQuality(); },
-        gear, wardrobe, robes, wearing, dye: { setDye, recolor }, curled, JOINTS, setWorn: (f: typeof testWorn) => { testWorn = f; }, cinema, snap, tower, crypt, goHome, setTips: (f: typeof testTips) => { testTips = f; }, pushMenu, titan, weather, mount, table, rift, runes, setPen: (f: typeof testPen) => { testPen = f; }, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
+        gear, wardrobe, robes, wearing, dye: { setDye, recolor }, curled, JOINTS, setWorn: (f: typeof testWorn) => { testWorn = f; }, cinema, snap, tower, crypt, wayUp, wayDown, goHome, setTips: (f: typeof testTips) => { testTips = f; }, pushMenu, titan, weather, mount, table, rift, runes, lesson, setPen: (f: typeof testPen) => { testPen = f; }, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
         setGrips: (f: (() => Aim | null) | null) => { testGrips = f; },
         meadow, water, nature, voices, body, bodyMove, wilds, scenery, land, travel, setMap: (id: RealmId) => { map = id; },
       },

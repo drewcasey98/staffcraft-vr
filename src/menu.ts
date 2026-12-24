@@ -48,6 +48,12 @@ export interface MenuActions {
   close(): void;
   /** Home, to the tower. */
   tower(): void;
+  /** Into the real room, or out of it into the valley. */
+  cross(real: boolean): void;
+  /** A lesson in drawing spells. */
+  lesson(): void;
+  /** Out of the village on the table, back to full size. */
+  grow(): void;
   /** Which map goes on the table. */
   table(id: string): void;
   /** What comes for it. */
@@ -60,7 +66,12 @@ export interface MenuActions {
 export interface Foe { id: string; name: string; blurb: string; color: string }
 /** What the menu shows that the game decides. */
 export interface MenuState {
+  /** The real room is all round (and not the valley). */
   room: boolean;
+  /** This headset can show the real room. */
+  mixed: boolean;
+  /** As small as the people of the village on the table. */
+  small: boolean;
   fighting: boolean;
   best: Record<string, number>;
   difficulty: Record<string, number>;
@@ -92,6 +103,7 @@ const LONG: Partial<Record<string, string>> = {
 };
 const nameOf = (id: string) => EXTRA[id]?.name ?? MODES.find((m) => m.id === id)?.name ?? id;
 /** The tiles of the front page, in the order they are read. The first is twice as wide. */
+const HOME: MenuChoice[] = ['haunt', 'table', 'build'];
 const TILES: MenuChoice[] = ['story', 'colossus', 'duel', 'siege', 'defend', 'trial', 'crypt', 'elements', 'free'];
 /** Battles, in which the powers and the difficulty can be chosen. */
 const HARD: MenuChoice[] = ['story', 'colossus', 'duel', 'siege', 'defend', 'crypt', 'haunt', 'table'];
@@ -123,11 +135,14 @@ export class Menu {
   page: Page = 'play';
   usingHands = false;
   state: MenuState = {
-    room: false, fighting: false, best: {}, difficulty: {}, powers: 'spells', foes: [], foe: 0, rivals: [], rival: 0, mission: 0, open: 0, stars: [], trial: 0, medals: [], trialNotes: [],
+    room: false, mixed: false, small: false, fighting: false, best: {}, difficulty: {}, powers: 'spells', foes: [], foe: 0, rivals: [], rival: 0, mission: 0, open: 0, stars: [], trial: 0, medals: [], trialNotes: [],
     works: { coins: 0, rows: [] }, wear: [], map: 'emberfall', table: 'emberfall', guest: 0, hole: 0, sky: 0, tamed: false, where: () => 'emberfall', music: 2, sound: 2, voice: null, snap: false, buzz: true,
   };
   readonly glass: Glass;
   private mode: MenuChoice = 'story';
+  /** Which games the front page shows: the valley's, or the ones for the real room. */
+  private home = false;
+  private lastGame: Record<'home' | 'valley', MenuChoice> = { home: 'table', valley: 'story' };
   private place = 'emberfall';
   private set = 0;
   private power = 0;
@@ -148,7 +163,7 @@ export class Menu {
   set hover(id: string) { this.glass.hover = id; }
 
   setState(state: MenuState) {
-    if (state.room !== this.state.room) this.mode = state.room ? 'haunt' : 'story';
+    if (state.room !== this.state.room) this.turnTo(state.room);
     // in the middle of a fight, choosing the next one must not change the one that is on
     if (this.open && state.fighting) { const { mission, foe, rival, trial } = this.state; state = { ...state, mission, foe, rival, trial }; }
     this.state = state;
@@ -186,7 +201,7 @@ export class Menu {
     this.glass.raise(big);
   }
   /** The pictures of the front page are sent for while the player is still looking around. */
-  warm() { this.glass.fetch(this.state.room ? ['haunt', 'table', 'build'] : TILES.map((t) => this.artOf(t))); }
+  warm() { this.glass.fetch(this.state.room ? HOME : TILES.map((t) => this.artOf(t))); }
 
   // ------------------------------------------------------------------ pressing
 
@@ -200,6 +215,10 @@ export class Menu {
       case 'tab': case 'goto': feel = 'page'; if (this.page === 'wardrobe') a.seen(); this.page = arg as Page; this.lay(true); break;
       case 'close': case 'resume': a.close(); return true;
       case 'tower': a.feel('start'); a.tower(); return true;
+      case 'side': feel = 'page'; this.turnTo(n === 1); this.lay(false); break;
+      case 'cross': a.feel('start'); a.cross(n === 1); return true;
+      case 'lesson': a.feel('start'); a.lesson(); return true;
+      case 'grow': a.feel('start'); a.grow(); return true;
       case 'mode': this.mode = arg as MenuChoice; try { localStorage.setItem('staffcraft.mode', arg); } catch { /* private browsing */ } this.lay(false); break;
       case 'go': a.feel('start'); if (!arg) this.settle(); a.start((arg || this.mode) as MenuChoice); return true;
       case 'mission': this.state.mission = n; this.choice(); break;
@@ -232,6 +251,12 @@ export class Menu {
     return true;
   }
 
+  private turnTo(home: boolean) {
+    if (home === this.home) return;
+    this.lastGame[this.home ? 'home' : 'valley'] = this.mode;
+    this.home = home;
+    this.mode = this.lastGame[home ? 'home' : 'valley'];
+  }
   private choice() { if (this.state.fighting) this.lay(false); else this.settle(); }
   /** Tells the game which boss, rival, mission or trial it is to be. */
   private settle() {
@@ -293,17 +318,22 @@ export class Menu {
       g.fillStyle = g.strokeStyle = AMBER; icon(g, 'fire', 24); g.restore();
       word(g, 'Staffcraft', w / 2, 128, { size: 27, font: TITLE, weight: 400, space: 3, color: '#ffe9c4', align: 'center', caps: true, max: w });
     });
-    const each = pages.length > 7 ? 0.083 : 0.096, news = s.wear.some((w) => w.items.some((x) => x.fresh));
+    const each = pages.length > 7 ? 0.073 : 0.096, news = s.wear.some((w) => w.items.some((x) => x.fresh));
     pages.forEach((p, i) => this.add({
       id: `tab:${p.id}`, u: LX, v: TOP - 0.225 - each / 2 - i * (each + 0.006), w: 0.3, h: each, tap: true, on: this.page === p.id, fill: this.page === p.id ? ['#2b2f4a', 0.96] : ['#141d38', 0.7], lift: this.page === p.id ? 0.04 : 0.02, key: p.id + (this.page === p.id) + (p.id === 'wardrobe' && news),
       paint: (g, _w, h) => { const c = this.page === p.id ? AMBER : '#c6cfe6'; g.save(); g.translate(38, h / 2); g.fillStyle = g.strokeStyle = c; sign(g, p.id, 15); g.restore(); word(g, p.name, 72, h / 2 + 9, { size: 26, weight: this.page === p.id ? 600 : 500, color: c }); if (p.id === 'wardrobe' && news) { g.fillStyle = AMBER; g.beginPath(); g.arc(_w - 15, 15, 6, 0, 7); g.fill(); } },
     }));
     this.plain('close', s.fighting ? 'Resume' : 'Back to the game', LX - 0.15, BOT + 0.03, 0.3, 0.085);
-    if (!s.room && !s.fighting) this.plain('tower', 'Your tower', LX - 0.15, BOT + 0.125, 0.3, 0.085);
+    // the way between the two places to play is on every page
+    let low = BOT + 0.125;
+    if (s.small) { this.plain('grow', 'Grow big again', LX - 0.15, low, 0.3, 0.085, AMBER); low += 0.095; }
+    else if (s.room) { this.plain('cross:0', 'To the valley', LX - 0.15, low, 0.3, 0.085, AMBER); low += 0.095; }
+    else if (s.mixed) { this.plain('cross:1', 'To my real room', LX - 0.15, low, 0.3, 0.085, '#7affd0'); low += 0.095; }
+    if (!s.room && !s.fighting) this.plain('tower', 'Your tower', LX - 0.15, low, 0.3, 0.085);
     const p = PAGES.find((o) => o.id === this.page)!, total = s.stars.reduce((n, k) => n + (k ?? 0), 0);
     this.text('title', CL, TOP - 0.03, 1.44, 0.135, `${this.page}${s.works.coins}${total}`, (g, w) => {
       word(g, p.name, 0, 50, { size: 52, font: TITLE, weight: 400, space: 5, color: '#fff4dc', caps: true });
-      word(g, s.room && p.id === 'play' ? 'Three games for the room you are in' : p.note, 2, 82, { size: 22, color: PALE });
+      word(g, this.home && p.id === 'play' ? 'Three games for your own room' : p.note, 2, 82, { size: 22, color: PALE });
       if (!s.room) {
         const coins = num(s.works.coins);
         const x = w - word(g, coins, w, 46, { size: 30, weight: 600, color: AMBER, align: 'right' }) - 20;
@@ -400,7 +430,10 @@ export class Menu {
   }
 
   private play() {
-    const s = this.state, gap = 0.022, top = TOP - 0.18, room = top - BOT - 0.04;
+    const s = this.state, gap = 0.022, both = s.mixed || s.room;
+    let top = TOP - 0.18;
+    if (both) { this.choose('side', CL, top, 1.44, 0.082, [{ name: 'In the valley', color: AMBER, on: !this.home }, { name: 'In your real room', color: '#7affd0', on: this.home }], 26); top -= 0.1; }
+    const room = top - BOT - 0.04;
     const tile = (c: MenuChoice, u: number, v: number, w: number, h: number, big = false) => {
       const color = COLORS[c], best = this.scoreOf(c), chosen = c === this.mode;
       const sub = c === 'story' ? `${AREAS[Math.floor(s.mission / 3)]}: ${MISSIONS[s.mission].name}` : c === 'colossus' ? s.foes[s.foe]?.name ?? '' : c === 'duel' ? s.rivals[s.rival]?.name ?? '' : c === 'trial' ? TRIALS[s.trial].name
@@ -415,9 +448,9 @@ export class Menu {
           if (c === 'trial') { tag(s.medals.length * 21 + 12); s.medals.forEach((m, i) => { g.fillStyle = m < 3 ? MEDALS[m].color : 'rgba(255,255,255,0.18)'; g.beginPath(); g.arc(pw - 29 - (s.medals.length - 1 - i) * 21, 28, 7, 0, 7); g.fill(); }); }
         } });
     };
-    if (s.room) {
+    if (this.home) {
       const h = (room - gap * 2) / 3;
-      (['haunt', 'table', 'build'] as const).forEach((c, i) => tile(c, CX, top - h / 2 - i * (h + gap), 1.44, h, true));
+      HOME.forEach((c, i) => tile(c, CX, top - h / 2 - i * (h + gap), 1.44, h, true));
     } else {
       const w = (1.44 - gap * 2) / 3, h = (room - gap * 2) / 3;
       // the first is twice as wide; the last row holds four
@@ -434,7 +467,7 @@ export class Menu {
     const place = REALMS.find((r) => r.id === (c === 'build' ? 'own' : c === 'elements' ? s.where('free') : s.where(c, c === 'colossus' ? s.foe : c === 'duel' ? s.rival : undefined)))?.name ?? '';
     const m = MISSIONS[s.mission], foe = s.foes[s.foe], rival = s.rivals[s.rival], t = TRIALS[s.trial];
     const name = c === 'story' ? m.name : c === 'colossus' ? foe?.name ?? '' : c === 'duel' ? rival?.name ?? '' : c === 'trial' ? t.name : nameOf(c);
-    const over = c === 'story' ? `Chapter ${Math.floor(s.mission / 3) + 1}, part ${(s.mission % 3) + 1}` : s.room ? 'In your own room' : ['colossus', 'duel', 'trial'].includes(c) ? `${nameOf(c)}  ·  ${place}` : place;
+    const over = c === 'story' ? `Chapter ${Math.floor(s.mission / 3) + 1}, part ${(s.mission % 3) + 1}` : this.home ? 'In your own room' : ['colossus', 'duel', 'trial'].includes(c) ? `${nameOf(c)}  ·  ${place}` : place;
     const blurb = c === 'story' ? m.brief : c === 'colossus' ? foe?.blurb ?? '' : c === 'duel' ? rival?.blurb ?? '' : c === 'trial' ? s.trialNotes[s.trial] ?? t.blurb : LONG[c] ?? EXTRA[c]?.blurb ?? '';
     const stars = s.stars[s.mission] ?? 0;
     let y = this.hero(this.artOf(c), over, name, color, 0.3, (g, w) => {
@@ -477,7 +510,7 @@ export class Menu {
       this.list.push(...this.arms(low + 0.07));
       this.head('arms', RL, low + 0.11, 'Fight with');
     }
-    this.gold('go', c === 'story' ? 'Begin' : c === 'colossus' || c === 'duel' ? 'Fight' : 'Start', BOT + 0.035);
+    this.gold('go', s.room !== this.home ? (s.room ? 'To the valley' : 'To my room') : c === 'story' ? 'Begin' : c === 'colossus' || c === 'duel' ? 'Fight' : 'Start', BOT + 0.035);
   }
   private arms(top: number): Pane[] {
     const w = (IN - 0.01) / 2;
@@ -673,7 +706,8 @@ export class Menu {
       } });
     const y = this.hero('guide', 'How to play', 'The craft', AMBER, 0.42) - 0.01;
     ([['help', 'Controls'], ['moves', 'What your body can do'], ['fight', 'Winning fights'], ['runes', 'Spells you draw']] as const).forEach(([id, name], i) => { const on = this.topic === id; this.add({ id: `topic:${id}`, u: RX, v: y - 0.055 - i * 0.112, w: IN, h: 0.102, tap: true, on, fill: on ? ['#3a3a4c', 0.98] : CHIP, lift: on ? 0.035 : 0.025, key: `${on}`, paint: (g, _w, ph) => word(g, name, 28, ph / 2 + 10, { size: 28, font: TITLE, weight: 400, color: on ? AMBER : '#e4e9f6' }) }); });
-    this.text('blurb', RL, y - 0.46, IN, 0.14, '', (g, w) => { lines(g, 'The wheel in your left fist always has the menu at the bottom. Opening it stops the fight.', 2, 28, w - 4, 28, { size: 21, weight: 500, color: PALE }); });
+    if (this.topic === 'runes') this.gold('lesson', 'Practice now', BOT + 0.035);
+    else this.text('blurb', RL, y - 0.46, IN, 0.14, '', (g, w) => { lines(g, 'The wheel in your left fist always has the menu at the bottom. Opening it stops the fight.', 2, 28, w - 4, 28, { size: 21, weight: 500, color: PALE }); });
   }
 
   // ------------------------------------------------------------------ settings
