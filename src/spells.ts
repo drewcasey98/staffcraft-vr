@@ -1005,17 +1005,22 @@ export class Spellbook {
     const k = Math.min(1, (ch.t - start) / span);
     if (!ch.sounded) { ch.sounded = true; this.fx.sfx.charge(span); }
     const c = COLOR[ch.id];
-    const size = ch.id === 'repulse' ? 0.2 : 0.1 + k * (ch.id === 'starbeam' ? 0.26 : 0.34);
+    const size = ch.id === 'repulse' ? 0.2 : 0.1 + k * (ch.id === 'starbeam' ? 0.2 : 0.24);
     const at = aim.origin.clone().addScaledVector(aim.dir, size * 1.25 + 0.14);
     this.chargeOrb.visible = true;
     this.chargeOrb.position.copy(at);
     this.chargeOrb.scale.setScalar(size * (1 + Math.sin(this.time * 40) * 0.06));
-    (this.chargeOrb.material as THREE.ShaderMaterial).uniforms.uColor.value.copy(dyed(c)).lerp(WHITE, 0.12 * k);
+    (this.chargeOrb.material as THREE.ShaderMaterial).uniforms.uColor.value.copy(dyed(c)).lerp(WHITE, 0.08 * k).multiplyScalar(ch.id === 'repulse' ? 0.42 : 1);
     for (let i = 0; i < 4; i++) {
       const off = new THREE.Vector3().randomDirection().multiplyScalar(size + 0.5 + k);
       this.fx.glow.emit(at.clone().add(off), off.multiplyScalar(-6), c, 0.16, { size: 0.07, drag: 0 });
     }
-    if (ch.id === 'repulse' && Math.random() < 0.3) this.fx.bursts.ring(this.stage.feet.clone().setY(this.stage.feet.y + 0.2), UP, c, 0.5, 0.4, 4 + k * 3);
+    // fire held in the hand burns upward, off the whole of the ball
+    if (ch.id === 'blaze') for (let i = 0; i < 2; i++) {
+      const off = new THREE.Vector3().randomDirection().multiplyScalar(size * 0.6);
+      this.fx.flame.emit(at.clone().add(off), new THREE.Vector3(off.x, 0.7 + size * 2, off.z), new THREE.Color().setHSL(0.03 + Math.random() * 0.06, 1, 0.5), 0.3 + size * 0.4, { size: size * 1.5, gravity: 0.6, alpha: 0.7 });
+    }
+    if (ch.id === 'repulse' && Math.random() < 0.12) this.fx.bursts.ring(this.stage.feet.clone().setY(this.stage.feet.y + 0.2), UP, c.clone().multiplyScalar(0.3), 0.5, 0.4, 4 + k * 3);
     this.haptic(0.1 + k * 0.4, 20);
     if (k >= 1 && Math.random() < 0.15) this.fx.sparks(at, WHITE, 3, 2);
   }

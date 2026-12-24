@@ -106,10 +106,10 @@ function oakGeometry(leafLow = '#2b4020', leafHigh = '#7d8c46', seed = 1) {
   return mergeGeometries([wood.toNonIndexed(), leafy(heart, twigs, leafLow, leafHigh, 1.9, 5.3, 0.14, 0.4)])!;
 }
 
-function birchGeometry(low = '#445a2c', high = '#969c54') {
+function birchGeometry(low = '#445a2c', high = '#868c50') {
   const wood = trunk(4.4, 0.15, 0.07, 0.1, '#b9b4a8', '#efeae0'), heart: THREE.BufferGeometry[] = [];
   const blobs: [number, number, number, number][] = [[0, 4.6, 0, 0.9], [0.4, 3.7, 0.2, 0.76], [-0.35, 3.4, -0.25, 0.68], [0.05, 5.5, 0.05, 0.66], [-0.2, 2.75, 0.3, 0.48]];
-  blobs.forEach(([x, y, z, r], i) => heart.push(puff(r * 0.36, 1, 40 + i * 2.3, 0.24, 1.15).translate(x, y, z)));
+  blobs.forEach(([x, y, z, r], i) => heart.push(puff(r * 0.2, 1, 40 + i * 2.3, 0.24, 1.15).translate(x, y, z)));
   const twigs = crown(blobs, LITE ? 62 : 88, 0.8, SPRIG.small, 1.15, rand(17));
   return mergeGeometries([wood.toNonIndexed(), leafy(heart, twigs, low, high, 2.4, 6.3, 0.12, 0.35)])!;
 }
@@ -552,16 +552,28 @@ export class World {
     bushes.mesh.customDepthMaterial = this.leafDepth;
     const rocks = new Scatter(scene, new THREE.BufferGeometry(), painterly(new THREE.MeshLambertMaterial({ vertexColors: true }), terrain.detailTex, 'rock', { skin: TILE.crag, size: 1.9, scale: 0.3, mottle: 0.16, rim: 0.2, thin: 0 }), 220);
     const reedGeo = (() => {
-      const parts: THREE.BufferGeometry[] = [];
-      for (let i = 0; i < 6; i++) {
-        const a = Math.random() * 6.28, d = Math.random() * 0.3, h = 0.9 + Math.random() * 0.7;
-        parts.push(new THREE.CylinderGeometry(0.008, 0.02, h, 4).translate(Math.cos(a) * d, h / 2, Math.sin(a) * d));
-        if (i % 2 === 0) parts.push(new THREE.CylinderGeometry(0.03, 0.03, 0.16, 5).translate(Math.cos(a) * d, h, Math.sin(a) * d));
+      const parts: THREE.BufferGeometry[] = [], stalk = new THREE.Color('#5c6a34'), head = new THREE.Color('#4a2f1c'), blade = new THREE.Color('#56692e');
+      const add = (g: THREE.BufferGeometry, c: THREE.Color, dark: number) => {
+        const p = g.attributes.position, arr = new Float32Array(p.count * 3);
+        for (let i = 0; i < p.count; i++) { const k = dark + (1 - dark) * Math.min(1, p.getY(i)); arr.set([c.r * k, c.g * k, c.b * k], i * 3); }
+        parts.push(g.setAttribute('color', new THREE.BufferAttribute(arr, 3)));
+      };
+      for (let i = 0; i < 5; i++) {
+        const a = Math.random() * 6.28, d = Math.random() * 0.26, h = 1 + Math.random() * 0.6, x = Math.cos(a) * d, z = Math.sin(a) * d;
+        add(new THREE.CylinderGeometry(0.004, 0.007, h, 4).translate(x, h / 2, z), stalk, 0.4);
+        if (i < 3) add(new THREE.CapsuleGeometry(0.014, 0.11, 1, 5).translate(x, h - 0.05, z), head, 1);
+      }
+      // long blades that rise with the stalks and hang over at the tips
+      for (let i = 0; i < (LITE ? 5 : 9); i++) {
+        const a = i * 2.4 + Math.random(), d = Math.random() * 0.2, h = 0.8 + Math.random() * 0.6, g = new THREE.PlaneGeometry(0.026, h, 1, LITE ? 3 : 4).translate(0, h / 2, 0), p = g.attributes.position, reach = 0.15 + Math.random() * 0.3;
+        for (let j = 0; j < p.count; j++) { const t = p.getY(j) / h; p.setX(j, p.getX(j) * (1 - t * 0.9)); p.setZ(j, reach * t * t); p.setY(j, h * (t - 0.18 * t * t * t)); }
+        const turned = g.rotateY(a).translate(Math.cos(a) * d, 0, Math.sin(a) * d); turned.computeVertexNormals();
+        const back = turned.clone(), ix = back.index!; for (let j = 0; j < ix.count; j += 3) { const q = ix.getX(j); ix.setX(j, ix.getX(j + 1)); ix.setX(j + 1, q); }
+        add(turned, blade, 0.35); add(back, blade, 0.3);
       }
       const g = mergeGeometries(parts)!;
-      const p = g.attributes.position, arr = new Float32Array(p.count * 3), c = new THREE.Color();
-      for (let i = 0; i < p.count; i++) { c.set(p.getY(i) > 0.85 && Math.abs(p.getX(i)) + Math.abs(p.getZ(i)) > 0 && i % 3 === 0 ? '#5a3a22' : '#6f9a3c'); arr.set([c.r, c.g, c.b], i * 3); }
-      g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      // (its skin is the grain of bark: the tile of leaves is far too coarse for a thing this thin)
+      const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, 2.5, 0);
       return g;
     })();
     const reeds = new Scatter(scene, reedGeo, leafMat, 330);

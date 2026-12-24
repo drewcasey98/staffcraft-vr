@@ -43,8 +43,8 @@ const BALL_FRAG = /* glsl */ `
     float soot = uSoot * (1.0 - smoothstep(0.02, 0.34, heat)) * smoothstep(0.2, 0.55, uAge);
     col = mix(col, vec3(0.03, 0.025, 0.022) * (0.6 + vLump + max(0.0, d.y) * 0.5), soot);
     // it wears through from the edge inward
-    float hold = facing * 1.5 + thick * 0.75 - 0.52 - uAge * uAge * 1.75;
-    float alpha = smoothstep(0.0, 0.42, hold);
+    float hold = facing * 1.45 + thick * 0.95 - 0.78 - uAge * uAge * 1.75;
+    float alpha = smoothstep(0.0, 0.9, hold);
     gl_FragColor = vec4(col * alpha, alpha * mix(0.8, 0.95, soot));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

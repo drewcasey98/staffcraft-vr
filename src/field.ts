@@ -89,7 +89,7 @@ export class Meadow {
     // --- a tuft: seven blades leaning their own ways
     const pos: number[] = [], col: number[] = [], idx: number[] = [];
     const base = new THREE.Color('#1c2a10'), mid = new THREE.Color('#4b602d'), tip = new THREE.Color('#9c9c5c');
-    for (let b = 0; b < 12; b++) {
+    for (let b = 0; b < (/OculusBrowser|Quest|Android/i.test(navigator.userAgent) ? 10 : 12); b++) {
       const a = Math.random() * 6.28, r = b === 0 ? 0 : 0.08 + Math.random() * 0.3;
       const ox = Math.cos(a) * r, oz = Math.sin(a) * r;
       const face = Math.random() * 6.28, wx = Math.cos(face), wz = Math.sin(face);
@@ -210,7 +210,7 @@ export class Water {
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
         uHeight: { value: terrain.heightTex }, uState: { value: terrain.stateTex }, uDetail: { value: terrain.detailTex },
         uTime: terrain.uTime, uLevel: terrain.uWater, uSun: { value: sunDir },
-        uSky: { value: new THREE.Color('#9cc8f2') }, uLight: { value: 1 }, uKeep: KEEP, uLava: { value: 0 }, uTops: heightsAbove, uSpellAt: spellAt, uSpell: spellColor,
+        uSky: { value: new THREE.Color('#9cc8f2') }, uLight: { value: 1 }, uKeep: KEEP, uLava: { value: 0 }, uRange: { value: 1 }, uTops: heightsAbove, uSpellAt: spellAt, uSpell: spellColor,
       },
       vertexShader: /* glsl */ `
         #include <fog_pars_vertex>
@@ -226,7 +226,7 @@ export class Water {
       fragmentShader: /* glsl */ `
         #include <fog_pars_fragment>
         uniform sampler2D uHeight; uniform sampler2D uState; uniform sampler2D uDetail;
-        uniform float uTime; uniform float uLevel; uniform vec3 uSun; uniform vec3 uSky; uniform float uLight; uniform vec4 uKeep; uniform float uLava; uniform sampler2D uTops; uniform vec4 uSpellAt[${SPELLS}]; uniform vec3 uSpell[${SPELLS}];
+        uniform float uTime; uniform float uLevel; uniform vec3 uSun; uniform vec3 uSky; uniform float uLight; uniform vec4 uKeep; uniform float uLava; uniform float uRange; uniform sampler2D uTops; uniform vec4 uSpellAt[${SPELLS}]; uniform vec3 uSpell[${SPELLS}];
         varying vec3 vWorld; ${LAVA}
         void main() {
           vec2 xz = vWorld.xz;
@@ -243,32 +243,44 @@ export class Water {
             gl_FragColor = vec4(hot, 1.0);
           } else {
           vec2 flow = vec2(0.012, 0.03) * uTime;
-          float n1 = texture2D(uDetail, xz * 0.09 + flow).g;
-          float n2 = texture2D(uDetail, xz * 0.21 - flow * 1.7 + 0.5).g;
-          float fine = texture2D(uDetail, xz * 0.6 + flow * 3.0).r;
+          vec3 V = cameraPosition - vWorld; float away = length(V); V /= away;
+          // ripples of three sizes, each drifting its own way: how the surface leans is the slope between neighbouring looks
+          float calm = 1.0 / (1.0 + away * 0.02);
+          vec2 p1 = xz * 0.055 + flow, p2 = xz * 0.17 - flow.yx * 1.6 + 0.5, p3 = xz * 0.52 + flow * 3.4;
+          float n1 = texture2D(uDetail, p1).g, n2 = texture2D(uDetail, p2).g, fine = texture2D(uDetail, p3).g;
+          vec2 lean = vec2(texture2D(uDetail, p1 + vec2(0.012, 0.0)).g - n1, texture2D(uDetail, p1 + vec2(0.0, 0.012)).g - n1) * 0.5
+            + vec2(texture2D(uDetail, p2 + vec2(0.012, 0.0)).g - n2, texture2D(uDetail, p2 + vec2(0.0, 0.012)).g - n2) * 0.55
+            + vec2(texture2D(uDetail, p3 + vec2(0.012, 0.0)).g - fine, texture2D(uDetail, p3 + vec2(0.0, 0.012)).g - fine) * 0.5 * calm;
           float wave = n1 + n2 - 1.0;
-          vec3 V = normalize(cameraPosition - vWorld);
-          vec3 N = normalize(vec3(wave * 0.5 + (fine - 0.5) * 0.25, 1.0, (n1 - n2) * 0.5));
-          vec3 col = mix(vec3(0.1, 0.66, 0.68), vec3(0.03, 0.27, 0.52), smoothstep(0.05, 1.5, depth));
-          float fres = pow(1.0 - max(dot(V, N), 0.0), 4.0);
+          vec3 N = normalize(vec3(lean.x, 1.0, lean.y));
+          float fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(V, N), 0.0, 1.0), 5.0);
+          // the bed shows through until there is too much water in between: green-brown over the shallows, dark where it is deep
+          float through = max(depth, 0.0) / max(V.y, 0.22), body = 1.0 - exp(-through * 1.15);
+          vec3 col = mix(vec3(0.06, 0.15, 0.115), vec3(0.012, 0.058, 0.07), smoothstep(0.2, 2.2, depth)) * (0.85 + 0.5 * n1);
           // the banks, the trees and the houses stand upside down in it, as far as a few looks along the way can tell
-          vec3 R = reflect(-V, N);
+          vec3 R = reflect(-V, N); R.y = abs(R.y);
           float bank = 0.0;
           for (int i = 0; i < 4; i++) {
             float t = float(i * i) * 2.6 + 1.4;
             bank = max(bank, smoothstep(-0.4, 1.4, texture2D(uTops, (xz + R.xz * t) / ${SIZE.toFixed(1)} + 0.5).g - uLevel - R.y * t));
           }
-          // (deeper blue the higher the piece of sky it shows)
-          vec3 seen = mix(uSky * mix(vec3(0.9), vec3(0.3, 0.52, 0.86), smoothstep(0.02, 0.5, R.y)), vec3(0.05, 0.13, 0.09) + uSky * 0.1, bank * 0.85);
-          col = mix(col, seen, 0.12 + fres * 0.66);
-          col += vec3(1.0, 0.93, 0.78) * pow(max(dot(N, normalize(uSun + V)), 0.0), 140.0) * 1.6;
-          // foam where the water thins out against the bank, in slow bands
-          float lap = sin(depth * 16.0 - uTime * 1.3 + n1 * 5.0);
-          float foam = (1.0 - smoothstep(0.02, 0.2, depth + wave * 0.1)) + smoothstep(0.55, 0.95, lap) * (1.0 - smoothstep(0.2, 0.75, depth)) * 0.55;
-          col = mix(col, vec3(1.0), clamp(foam, 0.0, 1.0) * 0.9);
+          // (deeper blue the higher the piece of sky it shows, and the mountains along the bottom of it)
+          vec3 seen = uSky * mix(vec3(0.95, 0.97, 1.0), vec3(0.3, 0.5, 0.82), smoothstep(0.03, 0.6, R.y));
+          float crest = 0.2 + 0.16 * texture2D(uDetail, vec2(atan(R.z, R.x) * 0.31, 0.27)).g;
+          seen = mix(seen, mix(vec3(0.1, 0.15, 0.1), vec3(0.42, 0.46, 0.52), smoothstep(0.06, 0.2, R.y)) * (0.4 + 0.6 * uSky), uRange * (1.0 - smoothstep(crest - 0.02, crest + 0.02, R.y)) * 0.85);
+          seen = mix(seen, vec3(0.035, 0.055, 0.025) + uSky * 0.05, bank * 0.88);
+          float alpha = mix(body * 0.96, 1.0, fres);
+          col = mix(col * body, seen, fres) / max(alpha, 0.001);
+          float glint = max(dot(N, normalize(uSun + V)), 0.0);
+          float spark = pow(glint, 1400.0) * 3.0 + pow(glint, 260.0) * 0.16;
+          col += vec3(1.0, 0.92, 0.76) * spark; alpha = min(1.0, alpha + spark);
+          // a thin line of foam where it meets the bank, broken up, coming and going
+          float lap = sin(depth * 14.0 - uTime * 1.1 + n1 * 7.0);
+          float foam = ((1.0 - smoothstep(0.0, 0.09, depth + wave * 0.06)) * 0.75 + smoothstep(0.7, 1.0, lap) * (1.0 - smoothstep(0.08, 0.4, depth)) * 0.4) * smoothstep(0.38, 0.62, fine + (n2 - 0.5) * 0.5);
+          col = mix(col, vec3(0.78, 0.82, 0.8), clamp(foam, 0.0, 1.0)); alpha = max(alpha, clamp(foam, 0.0, 1.0));
           float ice = smoothstep(0.25, 0.6, texture2D(uState, xz / ${SIZE.toFixed(1)} + 0.5).g);
           col = mix(col, vec3(0.78, 0.9, 1.0) * (0.78 + 0.3 * n2 + 0.15 * fine), ice);
-          float alpha = mix(mix(0.62, 0.95, smoothstep(0.0, 1.3, depth)), 0.97, max(ice, clamp(foam, 0.0, 1.0)));
+          alpha = max(alpha, ice * 0.97);
           alpha *= smoothstep(-0.02, 0.03, depth);
           col *= uLight;
           for (int i = 0; i < ${SPELLS}; i++) {
@@ -290,7 +302,7 @@ export class Water {
   }
 
   /** Water, lava, or nothing at all. */
-  lay() { this.mat.uniforms.uLava.value = land.now.liquid === 'lava' ? 1 : 0; this.mesh.visible = land.now.liquid !== 'none'; }
+  lay() { this.mat.uniforms.uLava.value = land.now.liquid === 'lava' ? 1 : 0; this.mat.uniforms.uRange.value = land.now.peaks ? 1 : 0; this.mesh.visible = land.now.liquid !== 'none'; }
 
   /** Match the water to the daylight (storms and eclipses darken it). */
   setLight(k: number, sky: THREE.Color) {

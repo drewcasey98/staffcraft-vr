@@ -43,8 +43,9 @@ const FRAG = /* glsl */ `
     // plasma: bright threads crawl over a deep, lit body
     vec3 d = normalize(vP);
     float n = ball(d, 0.55, vec2(uNow * 0.35, uNow * -0.28)), m = ball(d, 1.2, vec2(uNow * -0.5, uNow * 0.42));
-    float heat = clamp(f * 0.55 + n * 0.55 + m * 0.3 - 0.32, 0.0, 1.0);
-    col = burn(uColor, heat); a = smoothstep(0.0, 0.45, f + (n - 0.5) * 0.35); cover = 0.8;
+    float heat = clamp(f * f * 0.72 + (n - 0.5) * 0.75 + (m - 0.5) * 0.45 + 0.12, 0.0, 0.92);
+    // no outline: it thins into tongues and gaps well before its edge
+    col = burn(uColor, heat); a = smoothstep(0.12, 0.95, f + (n - 0.5) * 0.9 + (m - 0.5) * 0.4); cover = 0.62;
   #elif KIND == 1
     // a beam: a white thread inside running light
     float turn = atan(vP.z, vP.x) / 6.2832;
