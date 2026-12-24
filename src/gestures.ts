@@ -37,6 +37,7 @@ const NOCK = 0.24, ARM = 0.45; // how near the left palm the right hand takes ho
 const PULL = 0.18; // less than this is not a shot
 const FULL = 0.56; // hands this far apart is all the bow has
 const WINGS = 1.12;
+const JUMP = 0.3; // a palm that gets this far between two frames was found again, not moved
 
 export class Gestures {
   pose: Pose | null = null;
@@ -150,6 +151,7 @@ export class Gestures {
     if (l && r) {
       this.gap = l.at.distanceTo(r.at) / scale;
       if (this.pose !== 'bow') this.mid.copy(l.at).lerp(r.at, 0.5);
+      if (had && (had.l.distanceTo(this.rel[0]) > JUMP || had.r.distanceTo(this.rel[1]) > JUMP)) this.past.length = 0;
       this.past.push({ t: this.now, gap: this.gap, l: this.rel[0].clone(), r: this.rel[1].clone(), z: (this.rel[0].z + this.rel[1].z) / 2, face: !l.bare || !r.bare || this.facing(l, r, 0.15) });
       while (this.past[0].t < this.now - 0.45) this.past.shift();
     }

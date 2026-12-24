@@ -713,7 +713,7 @@ async function start() {
   // --- VR input
   boons.onPick = (b) => { game.picked(b); };
   const xr = new XRInput(renderer, player, scene, camera, atlas, {
-    castBegin: (aim) => { if (cinema.skip()) return; if (ui.open) { ui.click(); } else if (!boons.click() && !tower.click()) casting.begin(aim); },
+    castBegin: (aim) => { if (cinema.skip()) return; if (ui.open) { ui.click(); } else if (!boons.click() && !tower.click() && !settling()) casting.begin(aim); },
     castEnd: () => casting.end(),
     palmPush: (aim) => { if (!ui.open && loadout === WIZARD && !bending.canShove(aim.dir)) spells.palmPush(aim); },
     cycleSpell: (step) => { cycle(step); xr.haptic(0.3, 30); },
@@ -941,7 +941,22 @@ async function start() {
   ];
   const tips = { t: 3, next: 0, done: TIPS.map(() => false), shown: TIPS.map(() => 0) };
   let roomNote = 0;
+  /**
+   * Seconds until the headset is taken at its word. When a session starts (or comes
+   * back from the system menu, or is recentred) head and hands leap to where they
+   * really are, which looks just like a stomp or a shove and knocked the walls over.
+   */
+  let arriving = 0;
+  /** Fists or grips that were already closed on arrival mean nothing until they have been opened. */
+  let gripping = false;
+  /** Seconds since the menu was open: hands that drop after pressing a button are not a stomp. */
+  let sinceMenu = 9;
+  const settling = () => arriving > 0 || cinema.titles;
+  const arrival = (s: number) => { arriving = Math.max(arriving, s); casting.end(); };
   renderer.xr.addEventListener('sessionstart', () => {
+    arrival(1.5);
+    renderer.xr.getSession()?.addEventListener('visibilitychange', () => { if (renderer.xr.getSession()?.visibilityState === 'visible') arrival(0.8); });
+    renderer.xr.getReferenceSpace()?.addEventListener('reset', () => arrival(0.8));
     overlay.classList.add('hidden');
     crosshair.style.display = 'none';
     spellHud.style.display = 'none';
@@ -1084,7 +1099,7 @@ async function start() {
     else if (what === 'spent' && n <= 4) ui.say('Worn through', 'The ward comes back in a few seconds', '#c9d2ea', 1.6);
   };
   /** When both hands are free to make a sign: not with a menu up, not as a giant, not over the table. */
-  const mayGesture = () => !ui.open && !boons.open && !cinema.titles && !tower.on && !titan.active && !(table.on && !table.small) && !lesson.on && !journey && !runes.drawing && !runes.loaded;
+  const mayGesture = () => !ui.open && !boons.open && !cinema.titles && !tower.on && !titan.active && !(table.on && !table.small) && !lesson.on && !journey && !settling() && !runes.drawing && !runes.loaded;
   const struck = stage.onHurt;
   stage.onHurt = (amount, from) => { arts.touched(from); struck(amount, from); };
   xr.claims = (right) => signs.claims(right, mayGesture() && (!casting.held || !xr.rightIsHand) && !xr.dualCast);
@@ -1188,14 +1203,17 @@ async function start() {
         if (!xr.wheelGrip) wheel.close(!xr.wheelLost);
       }
       // grips (or aimed fists) pour fire from the hands whatever power is chosen, and that is also how you fly
-      bending.grips.R = ui.open || wheel.isOpen || cloud[1] ? null : xr.flameAim('right');
-      bending.grips.L = ui.open || wheel.isOpen || cloud[0] ? null : xr.flameAim('left');
+      arriving -= realDt; sinceMenu = ui.open ? 0 : sinceMenu + realDt;
+      const flames = [xr.flameAim('right'), xr.flameAim('left')];
+      gripping = settling() || (gripping && !!(flames[0] || flames[1]));
+      bending.grips.R = ui.open || wheel.isOpen || cloud[1] || gripping ? null : flames[0];
+      bending.grips.L = ui.open || wheel.isOpen || cloud[0] || gripping ? null : flames[1];
       if (xr.fistOf('right') && casting.held) casting.end();
       hands = xr.handPositions();
       signs.lastHold = xr.rightPinch;
       readSigns(realDt, xr.palms());
       if (signs.pose) xr.take();
-      body.update(realDt, hands, stage.head, camera.getWorldDirection(facing), camera.position.y, player.scale.x, ui.open || wheel.isOpen || boons.open || casting.held || signs.busy || xr.handsBusy);
+      body.update(realDt, hands, stage.head, camera.getWorldDirection(facing), camera.position.y, player.scale.x, ui.open || wheel.isOpen || boons.open || casting.held || signs.busy || xr.handsBusy || settling() || !!journey || sinceMenu < 0.8);
       if (showMenuIn > 0) { showMenuIn -= realDt; if (showMenuIn <= 0) opening(); }
       // until each has been done once, say how to move, fly and change power, in words for hands or for controllers
       ui.usingHands = xr.rightIsHand;

@@ -22,6 +22,7 @@ const RAISE = 0.36, RAISE_FROM = -0.42, RAISE_TO = -0.24; // how far up both han
 const SHOVE = 0.26, SHOVE_TO = 0.4; // how far forward, and how far in front they end up
 const SLAM = 0.42, SLAM_FROM = -0.3;
 const HOP = 0.11; // the head goes up and comes back down at least this far
+const JUMP = 0.3, HEAD_JUMP = 0.12; // further than this between two frames is the headset finding its feet, not a person moving
 const SKY = 0.12, SKY_HOLD = 0.75, CALL_HOLD = 0.9; // hands above the eyes, and for how long
 
 export class BodyMoves {
@@ -55,6 +56,8 @@ export class BodyMoves {
     // each hand as: to the right, up, forward, seen from the eyes
     const rel = (p: THREE.Vector3) => { const x = p.x - head.x, y = p.y - head.y, z = p.z - head.z; return new THREE.Vector3((x * this.s.x + z * this.s.z) / scale, y / scale, (x * this.f.x + z * this.f.z) / scale); };
     const now: Sample = { t: this.t, l: rel(a), r: rel(b), h: height };
+    const last = this.past[this.past.length - 1];
+    if (last && (last.l.distanceTo(now.l) > JUMP || last.r.distanceTo(now.r) > JUMP || Math.abs(last.h - now.h) > HEAD_JUMP)) { this.past.length = 0; this.rest = Math.max(this.rest, 0.4); }
     this.past.push(now);
     while (this.past[0].t < this.t - WINDOW) this.past.shift();
 
