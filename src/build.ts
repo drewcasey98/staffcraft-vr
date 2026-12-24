@@ -264,6 +264,8 @@ export function house(ph: Physics, keepouts: Keepout[], x: number, z: number, ya
 export class Props {
   /** The light of every street lamp. */
   readonly lamps: Piece[] = [];
+  /** Beds of coals: as long as one is where it was laid, a fire burns on it. */
+  readonly hearths: { on: Piece; size: number }[] = [];
   constructor(private ph: Physics, private keepouts: Keepout[]) {}
   private at(x: number, z: number, yaw = 0, clear = 0) {
     const b = new Builder(this.ph, x, z, yaw, this.keepouts);

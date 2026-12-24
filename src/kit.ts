@@ -155,7 +155,7 @@ export function sketch(k: Kit, v: number): PieceSpec[] {
   return list;
 }
 function raiseOne(ph: Physics, k: Kit, v: number) {
-  const t = own.town!, props = Object.assign(Object.create(Object.getPrototypeOf(t.props)), { ph, keepouts: [], lamps: [] });
+  const t = own.town!, props = Object.assign(Object.create(Object.getPrototypeOf(t.props)), { ph, keepouts: [], lamps: [], hearths: [] });
   reseed(v);
   k.make({ ph, keepouts: [], props, spinners: [], building: () => {} }, 0, 0, 0);
 }

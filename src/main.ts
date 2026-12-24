@@ -306,7 +306,7 @@ async function start() {
     const next = land.now.build(physics);
     next.keepouts.push(TOWER_YARD);
     if (id === 'emberfall') next.keepouts.push(PORCH);
-    Object.assign(village, { update: next.update, restore: next.restore, keepouts: next.keepouts, lamps: next.lamps });
+    Object.assign(village, { update: next.update, restore: next.restore, keepouts: next.keepouts, lamps: next.lamps, hearths: next.hearths });
     village.buildings.splice(0, Infinity, ...next.buildings);
     terrain.lay(next.keepouts);
     terrain.pushToPhysics();
@@ -1284,6 +1284,7 @@ async function start() {
 
     if (!inRoom() && !ui.open) fx.motes(stage.head, realDt);
     fx.eye.copy(stage.head);
+    if (!crypt.on && !tower.on && !blank && (!table.on || table.small)) fx.hearths(dt, village.hearths, stage.head);
     fx.update(dt > 0 ? dt : realDt * 0.2);
     shade!.update(realDt);
     beams.update(realDt, elapsed, stage.head, world.sunDir, world.sunColor, inRoom() ? 0 : world.beamK);

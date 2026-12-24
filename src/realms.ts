@@ -102,7 +102,8 @@ function columns(t: Town, x: number, z: number, n: number, tall: number) {
 function brazier(t: Town, x: number, z: number, tint = SOOT) {
   const b = new Builder(t.ph, x, z, 0.4, t.keepouts).clear(0.8);
   b.box(0, 0.6, 0, 0.5, 1.2, 0.5, TILE.stone, { tint });
-  b.box(0, 1.42, 0, 0.8, 0.44, 0.8, TILE.lava, { glow: 1.4 });
+  b.box(0, 1.34, 0, 0.92, 0.28, 0.92, TILE.metal, { tint: col('#4a4244') });
+  t.props.hearths.push({ on: b.box(0, 1.5, 0, 0.74, 0.12, 0.74, TILE.lava, { glow: 0.5 }), size: 0.8 });
 }
 function cinderTown(t: Town) {
   // nothing grows in the crater or in the streams
@@ -120,9 +121,9 @@ function cinderTown(t: Town) {
     b.roof(w + 0.6, d, top, 0.5, TILE.roof, IRON);
     for (const s of [-1, 1]) {
       b.pillar(s * 4.4, -d / 2 - 1.2, 0, 12, 1.9, 1.9, TILE.brick, RUST);
-      b.box(s * 4.4, 12 * ROW + 0.25, -d / 2 - 1.2, 1.3, 0.5, 1.3, TILE.lava, { glow: 1.6 });
+      t.props.hearths.push({ on: b.box(s * 4.4, 12 * ROW + 0.25, -d / 2 - 1.2, 1.3, 0.5, 1.3, TILE.lava, { glow: 0.6 }), size: 1.9 });
       b.box(s * 3, 0.5, d / 2 + 1.6, 1.8, 1, 1.4, TILE.stone, { tint: BASALT });
-      b.box(s * 3, 1.08, d / 2 + 1.6, 1.4, 0.18, 1, TILE.lava, { glow: 1.5 });
+      t.props.hearths.push({ on: b.box(s * 3, 1.08, d / 2 + 1.6, 1.4, 0.18, 1, TILE.lava, { glow: 0.55 }), size: 1.1 });
     }
     b.box(0, 0.35, d / 2 + 2.2, 1, 0.7, 1, TILE.beam); b.box(0, 0.86, d / 2 + 2.2, 1.5, 0.34, 0.6, TILE.metal, { density: 4 });
     t.building('great forge', b, 9);
@@ -141,7 +142,7 @@ function cinderTown(t: Town) {
   for (let i = 0; i < 9; i++) {
     const a = (i / 9) * Math.PI * 2, b = new Builder(t.ph, PLAIN.x + Math.sin(a) * 24, PLAIN.z + Math.cos(a) * 24, a, t.keepouts).clear(1.4), h = 4 + rand() * 2;
     b.box(0, h * 0.25, 0, 1.3, h / 2, 0.8, TILE.marble, { tint: col('#3a3040'), density: 2 }); b.box(0, h * 0.75, 0, 1, h / 2, 0.65, TILE.marble, { tint: col('#3a3040'), density: 2 });
-    b.box(0, h * 0.55, 0.42, 0.18, h * 0.6, 0.06, TILE.lava, { glow: 1.6 });
+    b.box(0, h * 0.55, 0.42, 0.18, h * 0.6, 0.06, TILE.lava, { glow: 0.7 });
   }
   for (const [x, z, n, h] of [[-36, 8, 12, 6], [36, 6, 14, 7], [44, 30, 10, 5], [-34, 62, 9, 5], [38, 84, 12, 6], [-86, 6, 14, 7], [-20, -22, 7, 4], [30, -20, 9, 5], [90, -2, 12, 8], [-70, 78, 12, 6], [62, 46, 8, 4]]) columns(t, x, z, n, h);
   for (const [x, z] of [[3, 60], [-3, 60], [3.4, 50], [-3.4, 50], [6.4, 40], [-6.4, 40], [-7, 28], [7, 28], [-4, 3], [4, 3], [-4, -18], [4, -18]]) brazier(t, x, z);
@@ -207,7 +208,7 @@ function campfire(t: Town, x: number, z: number) {
   const b = new Builder(t.ph, x, z, 0, t.keepouts).clear(1.6);
   for (let i = 0; i < 7; i++) { const a = (i / 7) * 6.283; b.box(Math.cos(a) * 0.8, 0.14, Math.sin(a) * 0.8, 0.4, 0.28, 0.34, TILE.stone, { tint: vary(COLDSTONE, 0.1), rot: turnY(-a) }); }
   for (let i = 0; i < 3; i++) b.box(0, 0.16 + i * 0.14, 0, 1.1, 0.16, 0.18, TILE.beam, { rot: turnY(i * 1.05), density: 0.6 });
-  b.box(0, 0.62, 0, 0.42, 0.3, 0.42, TILE.lava, { glow: 1.6, density: 0.4 });
+  t.props.hearths.push({ on: b.box(0, 0.56, 0, 0.42, 0.14, 0.42, TILE.lava, { glow: 0.5, density: 0.4 }), size: 1 });
 }
 function frostTown(t: Town) {
   const lodge = (x: number, z: number, yaw: number, o: Partial<HouseOpts> = {}) => {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SPELLS, airy, puffFloor, puffSky, puffSun, spellAt, spellColor, sunAt } from './light';
-import { BURN, CLOUD, DOT, FLAME, GLINT, SPLASH, STREAK, pictureOf, spriteAtlas } from './sprites';
+import { BURN, FILM, fireFilm, CLOUD, DOT, FLAME, GLINT, SPLASH, STREAK, pictureOf, spriteAtlas } from './sprites';
 import { Sfx } from './sound';
 import { FLOW_STYLES, Flows, flowMaterial, noiseTexture } from './flow';
 import { dyed, ownFireNow, recolor } from './dye';
@@ -73,6 +73,7 @@ export class Particles {
     const smoke = !additive && !flame;
     mat.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, { uNow: clock, uNoise: { value: noiseTexture() }, uSunAt: sunAt, uPuffSun: puffSun, uPuffSky: puffSky, uFloor: puffFloor, uSpellAt: spellAt, uSpellColor: spellColor });
+      if (flame) shader.uniforms.uFilm = { value: fireFilm() };
       shader.vertexShader = /* glsl */ `
         attribute float aSize; attribute vec4 aLook; varying vec4 vLook; varying float vNear;
         ${additive ? 'attribute vec3 aVel;' : ''}
@@ -103,7 +104,7 @@ export class Particles {
       shader.fragmentShader = /* glsl */ `
         varying vec4 vLook; varying float vNear; uniform sampler2D uNoise; uniform float uNow;
         ${smoke ? 'uniform vec3 uPuffSun; uniform vec3 uPuffSky; varying vec2 vAbove; varying vec3 vSun; varying vec3 vGlow;' : ''}
-        ${flame ? BURN : ''}
+        ${flame ? BURN + FILM : ''}
       ` + shader.fragmentShader
         .replace('#include <map_particle_fragment>', /* glsl */ `
           vec2 pc = gl_PointCoord - 0.5;
@@ -113,24 +114,24 @@ export class Particles {
           float cs = cos(vLook.y), sn = sin(vLook.y);
           pc = vec2(pc.x * cs - pc.y * sn, pc.x * sn + pc.y * cs);
           ${flame ? /* glsl */ `
-          // the flame licks: its picture is pulled about by a draught that rises through it
-          vec2 draught = texture2D(uNoise, pc * vec2(0.42, 0.3) + vec2(vLook.w * 7.3, vLook.w * 3.1 + uNow * 0.62)).rg - 0.5;
-          pc += draught * vec2(0.3, 0.2) * (0.62 - pc.y);` : smoke ? /* glsl */ `
+          // half of them are seen in a mirror, and each is pulled about a little, so that no two are alike
+          float flip = fract(vLook.w * 17.0) < 0.5 ? -1.0 : 1.0;
+          pc.x *= flip;
+          pc += (texture2D(uNoise, pc * vec2(0.42, 0.3) + vec2(vLook.w * 7.3, vLook.w * 3.1 + uNow * 0.5)).rg - 0.5) * vec2(0.1, 0.07);` : smoke ? /* glsl */ `
           pc += (texture2D(uNoise, pc * 0.22 + vec2(vLook.w * 5.7 + uNow * 0.02, vLook.w * 9.1)).rg - 0.5) * 0.16;` : ''}
           pc = clamp(pc + 0.5, 0.01, 0.99);
-          vec3 pic = texture2D(map, (pc + vec2(mod(vLook.x, 4.0), floor(vLook.x * 0.25))) * 0.25).rgb;
+          ${flame ? '' : 'vec3 pic = texture2D(map, (pc + vec2(mod(vLook.x, 4.0), floor(vLook.x * 0.25))) * 0.25).rgb;'}
           float age = vLook.z;
           ${flame ? /* glsl */ `
-          float eaten = age * age * 0.62, puff = step(vLook.x, 7.5);
-          float body = smoothstep(eaten, eaten + 0.24, pic.r);
-          // hottest where it is thickest and lowest, and cooling all the time
-          float heat = clamp(mix(pic.r * 0.86 + (pc.y - 0.5) * 0.42 - 0.04, pic.r * 1.22 + 0.1, puff) - age * 0.9, 0.0, 1.0);
+          float puff = step(vLook.x, 7.5), row = puff > 0.5 ? vLook.x : vLook.x - 8.0;
+          vec3 gas = filmed(pc, row, puff > 0.5 ? age * 0.94 : fract(vLook.w * 5.3) * 0.35 + age * 0.65);
+          float heat = clamp(gas.r * mix(1.02, 1.2, puff) - age * mix(0.16, 0.06, puff), 0.0, 1.0);
           diffuseColor.rgb = burn(diffuseColor.rgb, heat);
           // a big roll of fire chokes on its own soot
-          float soot = puff * (1.0 - smoothstep(0.0, 0.42, heat)) * smoothstep(0.25, 0.7, age);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.028, 0.022, 0.02), soot * 0.86);
-          diffuseColor.a *= body * vNear * inside;
-          float cover = mix(0.72, 0.94, max(soot, puff * 0.6));` : smoke ? /* glsl */ `
+          float soot = puff * (1.0 - smoothstep(0.12, 0.5, heat));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.024, 0.021), soot * 0.88);
+          diffuseColor.a *= mix(sqrt(gas.b) * 0.96, smoothstep(0.05, 0.9, gas.g), puff) * vNear * inside;
+          float cover = mix(0.86, 0.97, max(soot, puff * 0.7));` : smoke ? /* glsl */ `
           float eaten = age * age * 0.5;
           diffuseColor.a *= smoothstep(eaten, eaten + (vLook.x > 12.5 ? 0.2 : 0.4), pic.r) * vNear * inside;
           vec2 lean = pic.gb * 2.0 - 1.0;
@@ -683,8 +684,15 @@ export class Fx {
     const low = at.y - this.groundY(at.x, at.z) < 1.4 * S, p = new THREE.Vector3();
     // a pale blast (lightning, frost, force) is a burst of light and not a ball of fire
     const fiery = hot.getHSL(HSL).l < 0.74;
-    if (fiery) this.balls.add(at, hot, 1.55 * S, 0.5 + 0.24 * S, withSmoke ? 1 : 0.15);
-    if (fiery && s >= 0.7) this.balls.add(p.set((Math.random() - 0.5) * S, Math.random() * 0.5 * S, (Math.random() - 0.5) * S).add(at), hot, 0.95 * S, 0.4 + 0.18 * S, withSmoke ? 1 : 0.15);
+    if (fiery) {
+      // the first instant is a solid ball of light; what comes out of it is burning gas, rolling over itself as it climbs
+      this.balls.add(at, hot, 0.95 * S, 0.2 + 0.05 * S, 0.1);
+      const many = Math.min(15, Math.round(5 + 5 * s));
+      for (let i = 0; i < many; i++) {
+        this.tmp.randomDirection().multiplyScalar((i ? 1.5 : 0.2) * S * (0.5 + Math.random() * 0.5)); this.tmp.y = Math.abs(this.tmp.y) * 0.9 + 0.5 * S;
+        this.flame.emit(p.copy(at).addScaledVector(this.tmp, 0.22), this.tmp, hot, (0.62 + Math.random() * 0.5) * (0.75 + 0.25 * S), { size: S * (1.9 + Math.random() * 0.9), grow: 0.75, drag: 2.4, gravity: 0.9, alpha: 1, shape: CLOUD });
+      }
+    }
     this.bursts.ring(p.copy(at).setY(at.y + 0.1), UP, hot, 3.4 * S, 0.42, 0.3 * S, 0.7);
     // sparks that arc and bounce, and embers that hang about after
     this.glow.burst(at, Math.min(150, Math.round(70 * s)), 9 * Math.sqrt(s), hot, 1.0, { gravity: -9, size: 0.075, drag: 0.7, shape: STREAK });
@@ -705,7 +713,7 @@ export class Fx {
       }
     }
     if (low && s >= 0.35) this.gout(at, s);
-    this.domes.add(at, hot, 0.3 * S, 2.6 * S, 0.3 + 0.05 * S, 0.4, 0);
+    this.domes.add(at, hot, 0.3 * S, 2.6 * S, 0.3 + 0.05 * S, 0.17, 0);
     if (s >= 0.8) this.chips.burst(at, Math.min(34, Math.round(12 * s)), 5 + 2.5 * Math.sqrt(s), new THREE.Color('#7d7060'), 0.1 + 0.035 * Math.min(s, 4), 0.9);
     this.flash(at, hot, s);
     if (at.y - this.groundY(at.x, at.z) < 1.2 && s < 4) this.scorch(at, 1.25 * s, hot);
@@ -721,17 +729,16 @@ export class Fx {
     const white = new THREE.Color('#fff4e0');
     const v = this.tmp;
     this.domes.add(at, white, r * 0.2, r * 1.1, 0.4, 0.5, 0.02);
-    this.balls.add(at.clone().setY(at.y + r * 0.35), hot, r * 1.05, 2.1, 1, r * 1.6);
-    for (let i = 0; i < 3; i++) { const a = i * 2.1 + Math.random(); this.balls.add(new THREE.Vector3(at.x + Math.cos(a) * r * 0.6, at.y + r * 0.2, at.z + Math.sin(a) * r * 0.6), hot, r * (0.55 + Math.random() * 0.2), 1.5 + Math.random() * 0.4, 1, r * 0.9); }
-    this.domes.add(at, hot, r * 0.3, r * 2.6, 1.1, 0.45, 0.01);
-    this.domes.add(at, hot.clone().lerp(white, 0.5), r * 0.5, r * 4.5, 1.6, 0.35);
+    this.balls.add(at.clone().setY(at.y + r * 0.35), hot, r * 0.7, 0.5, 0.2, r * 0.8);
+    this.domes.add(at, hot, r * 0.3, r * 2.6, 1.1, 0.2, 0.01);
+    this.domes.add(at, hot.clone().lerp(white, 0.5), r * 0.5, r * 4.5, 1.6, 0.16);
     this.bursts.ring(at.clone().setY(at.y + 0.3), new THREE.Vector3(0, 1, 0), hot, r * 3.2, 1.0);
     this.bursts.ring(at.clone().setY(at.y + 0.5), new THREE.Vector3(0, 1, 0), white, r * 5, 1.5);
     // the fireball: big rolling flames rising in a column
-    for (let i = 0; i < 34; i++) {
+    for (let i = 0; i < 40; i++) {
       v.randomDirection().multiplyScalar(r * (0.4 + Math.random() * 1.1)).setY(Math.abs(v.y) * 0.8 + 2 + Math.random() * r * 1.4);
-      const c = new THREE.Color().setHSL(0.02 + Math.random() * 0.09, 1, 0.5 + Math.random() * 0.15);
-      this.flame.emit(at, v, c, 0.9 + Math.random() * 1.1, { size: r * (0.4 + Math.random() * 0.3), grow: 1.4, drag: 1.3, gravity: 2.5, alpha: 0.85, shape: CLOUD });
+      const c = new THREE.Color().setHSL(0.035 + Math.random() * 0.03, 1, 0.5);
+      this.flame.emit(at, v, c, 1.2 + Math.random() * 1.2, { size: r * (0.85 + Math.random() * 0.6), grow: 1.2, drag: 1.3, gravity: 2.5, alpha: 0.85, shape: CLOUD });
     }
     // streaking embers thrown far and high
     this.glow.burst(at, 220, r * 5, hot, 2.2, { gravity: -9, size: 0.13, drag: 0.25, shape: STREAK });
@@ -752,6 +759,29 @@ export class Fx {
     this.flash(at, hot, 8);
     this.sfx.at(at).boom(6);
   }
+
+  private coals = 0;
+  /** Fires that belong where they are (braziers, campfires, forges) burn as long as their coals lie where they were laid. Far ones are fewer and larger flames. */
+  hearths(dt: number, list: { on: { pos: THREE.Vector3; home: { p: THREE.Vector3 }; gone: boolean }; size: number }[], head: THREE.Vector3) {
+    if (!list.length || dt <= 0) return;
+    this.coals += dt;
+    const from = this.coals, c = this.coalColor;
+    if (from < 1 / 24) return;
+    this.coals = 0;
+    for (const h of list) {
+      const p = h.on.pos, d = p.distanceTo(head);
+      if (h.on.gone || d > 75 || h.on.home.p.distanceToSquared(p) > 0.04) continue;
+      if (d < 26) this.glowAt(this.tmp.copy(p).setY(p.y + 0.6), FIRELIGHT, 0.55 * h.size);
+      const near = d < 30, odds = from * (near ? 13 : 5);
+      if (Math.random() > odds) continue;
+      const s = h.size, w = 0.3 * s;
+      this.tmp.set((Math.random() - 0.5) * w, 0.52 * s, (Math.random() - 0.5) * w).add(p);
+      c.setHSL(0.045 + Math.random() * 0.022, 1, 0.5);
+      this.flame.emit(this.tmp, HEAT.set((Math.random() - 0.5) * 0.15, 0.25 + Math.random() * 0.4, (Math.random() - 0.5) * 0.15), c, 0.7 + Math.random() * 0.5, { size: s * (near ? 1.35 : 1.7) * (0.75 + Math.random() * 0.5), grow: 0.1, drag: 0.6, spin: 0 });
+      if (near && Math.random() < 0.35) this.glow.emit(this.tmp, HEAT.set((Math.random() - 0.5) * 0.7, 1.4 + Math.random() * 1.6, (Math.random() - 0.5) * 0.7), c, 1 + Math.random(), { size: 0.028, drag: 0.4, gravity: 0.5 });
+    }
+  }
+  private coalColor = new THREE.Color();
 
   update(dt: number) {
     clock.value = (clock.value + dt) % 1000;
@@ -784,6 +814,7 @@ export class Fx {
   }
 }
 
+const HEAT = new THREE.Vector3();
 const FIRELIGHT = new THREE.Color('#ff8a30');
 
 /** Red: cracks. Green: patches, so they don't all cool at once. Blue: how black the ground is. */

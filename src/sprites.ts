@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import fire from './fire.png?url';
 
 /**
  * The pictures that particles are made of.
@@ -16,9 +17,11 @@ export const DOT = 0, CLOUD = 1, FLAME = 2, GLINT = 3, STREAK = 12, SPLASH = 13;
 /** The colour of something burning, `h` from 0 (going out) to 1 (white hot), whatever colour the fire is. */
 export const BURN = /* glsl */ `
   vec3 burn(vec3 tint, float h) {
-    vec3 deep = tint * tint * vec3(0.62, 0.36, 0.42) + tint * vec3(0.12, 0.02, 0.05);
-    vec3 col = mix(deep, tint, smoothstep(0.08, 0.5, h));
-    return mix(col, mix(tint, vec3(1.0, 0.94, 0.8), 0.72), smoothstep(0.52, 1.0, h));
+    // dull red at the edges, the colour itself through the body, and only the very heart of it near white
+    vec3 deep = tint * tint * vec3(0.5, 0.2, 0.3) + tint * vec3(0.05, 0.006, 0.02);
+    vec3 col = mix(deep, tint, smoothstep(0.05, 0.55, h));
+    col = mix(col, tint * vec3(1.1, 1.9, 1.2) + vec3(0.06, 0.05, 0.02), smoothstep(0.42, 0.8, h));
+    return mix(col, mix(tint, vec3(1.0, 0.88, 0.62), 0.8) * 1.15, smoothstep(0.78, 1.0, h));
   }`;
 
 const FIRST: Record<number, [first: number, count: number]> = { [CLOUD]: [4, 4], [FLAME]: [8, 4], [SPLASH]: [13, 3] };
@@ -29,6 +32,27 @@ export function pictureOf(shape: number) {
   const f = FIRST[shape];
   return f ? f[0] + ((Math.random() * f[1]) | 0) : shape;
 }
+
+/**
+ * Burning gas, filmed: sixteen pictures of each of eight fires, worked out by
+ * tools/fire.ts. Red is how hot, green how thick with its soot, blue how thick
+ * without. The top four rows are tongues of flame, the rest balls of fire.
+ */
+let film: THREE.Texture | null = null;
+export function fireFilm(): THREE.Texture {
+  if (film) return film;
+  film = new THREE.TextureLoader().load(fire);
+  film.flipY = false; film.colorSpace = THREE.NoColorSpace; film.anisotropy = 1;
+  film.minFilter = THREE.LinearMipmapLinearFilter;
+  return film;
+}
+/** Reads the film at `p` (0 to 1 across one picture, from the top left), `age` of the way through clip `row`. */
+export const FILM = /* glsl */ `
+  uniform sampler2D uFilm;
+  vec3 filmed(vec2 p, float row, float age) {
+    float f = clamp(age, 0.0, 1.0) * 15.0, a = floor(f); vec2 q = clamp(p, 0.02, 0.98);
+    return mix(texture2D(uFilm, (q + vec2(a, row)) * vec2(0.0625, 0.125)).rgb, texture2D(uFilm, (q + vec2(min(a + 1.0, 15.0), row)) * vec2(0.0625, 0.125)).rgb, f - a);
+  }`;
 
 let atlas: THREE.DataTexture | null = null;
 
