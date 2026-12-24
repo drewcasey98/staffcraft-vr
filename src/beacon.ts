@@ -62,7 +62,7 @@ export class Beacon {
     const map = new THREE.CanvasTexture(this.pen); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
     this.sign = new THREE.Mesh(new THREE.PlaneGeometry(1, 288 / 1024), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, fog: false, toneMapped: false }));
     this.sign.renderOrder = 6;
-    for (const m of [this.shaft, this.ring, this.sign]) { m.frustumCulled = false; m.visible = false; stage.scene.add(m); }
+    for (const m of [this.shaft, this.ring, this.sign]) { m.name = 'beacon'; m.frustumCulled = false; m.visible = false; stage.scene.add(m); }
   }
 
   get on() { return this.want > 0; }

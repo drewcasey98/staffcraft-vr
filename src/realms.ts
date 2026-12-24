@@ -39,7 +39,7 @@ const EMBERFALL: Realm = {
   },
   growth: {
     kinds: ['oak', 'pine', 'birch', 'blossom'], inner: [0.7, 0, 0.18, 0.12], outer: [0.2, 0.6, 0.2, 0], count: 460, mid: 0.36,
-    bushes: 380, bush: ['#2c4a20', '#8c9f4a'], bushTint: [0.26, 0.2, 0.75], rocks: 220, rock: ['#6d675f', '#a9a59c'], reeds: true, far: 2600, farLeaf: 900, farLow: '#12301f', farHigh: '#4a7444',
+    bushes: 380, bush: ['#2c4a20', '#8c9f4a'], bushTint: [0.26, 0.2, 0.75], rocks: 220, rock: ['#6d675f', '#a9a59c'], reeds: true, far: 2600, farLeaf: 900, farLow: '#1c3020', farHigh: '#5c7040',
   },
   peaks: { forest: '#2c4a30', meadow: '#6d8248', rock: '#8c867f', dark: '#4e4a4c', snow: '#f4f7fc', haze: '#a9c0e0', snowLine: 0.5, treeLine: 0.26, tall: 1 },
   air: {}, fall: null, fountain: true, fights: {}, table: { x: 2, z: -4, r: 33, heart: [0, 0] },

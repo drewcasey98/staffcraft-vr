@@ -75,8 +75,8 @@ function boulder() {
   return g;
 }
 
-function trunk(height: number, r0: number, r1: number, bend: number, low: string, high: string) {
-  const g = new THREE.CylinderGeometry(r1, r0, height, 8, 4).translate(0, height / 2, 0);
+function trunk(height: number, r0: number, r1: number, bend: number, low: string, high: string, afar = false) {
+  const g = new THREE.CylinderGeometry(r1, r0, height, afar ? 5 : 8, afar ? 1 : 4, afar).translate(0, height / 2, 0);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) { const t = p.getY(i) / height; p.setX(i, p.getX(i) + Math.sin(t * 2.2) * bend); }
   g.computeVertexNormals();
@@ -98,27 +98,29 @@ function leafy(heart: THREE.BufferGeometry[], twigs: Cards, low: string, high: s
   return g;
 }
 
-function oakGeometry(leafLow = '#2b4020', leafHigh = '#7d8c46', seed = 1) {
-  const wood = trunk(2.8, 0.3, 0.15, 0.16, '#4a3a2c', '#7a6550'), heart: THREE.BufferGeometry[] = [];
+/* Each tree can also be made to be seen from `afar`: the same crown of far fewer, larger twigs, so that nothing changes colour or shape as you walk up to it. */
+
+function oakGeometry(afar: boolean, leafLow = '#2b4020', leafHigh = '#7d8c46', seed = 1) {
+  const wood = trunk(2.8, 0.3, 0.15, 0.16, '#4a3a2c', '#7a6550', afar), heart: THREE.BufferGeometry[] = [];
   const blobs: [number, number, number, number][] = [[0.1, 3.3, 0, 1.5], [1.15, 2.9, 0.35, 1.05], [-1.0, 3.0, -0.45, 1.1], [0.2, 4.4, -0.2, 1.05], [-0.25, 2.85, 1.05, 0.9], [0.5, 2.95, -1.05, 0.85], [-0.65, 4.0, 0.55, 0.8]];
-  blobs.forEach(([x, y, z, r], i) => heart.push(puff(r * 0.7, 1, seed * 7 + i * 3.1, 0.2, 0.84).translate(x, y, z)));
-  const twigs = crown(blobs, LITE ? 28 : 42, 1.06, SPRIG.broad, 0.86, rand(seed * 3 + 1));
+  blobs.forEach(([x, y, z, r], i) => heart.push(puff(r * 0.7, afar ? 0 : 1, seed * 7 + i * 3.1, 0.2, 0.84).translate(x, y, z)));
+  const twigs = crown(blobs, afar ? 9 : LITE ? 28 : 42, afar ? 1.75 : 1.06, SPRIG.broad, 0.86, rand(seed * 3 + 1));
   return mergeGeometries([wood.toNonIndexed(), leafy(heart, twigs, leafLow, leafHigh, 1.9, 5.3, 0.14, 0.4)])!;
 }
 
-function birchGeometry(low = '#445a2c', high = '#868c50') {
-  const wood = trunk(4.4, 0.15, 0.07, 0.1, '#b9b4a8', '#efeae0'), heart: THREE.BufferGeometry[] = [];
+function birchGeometry(afar: boolean, low = '#445a2c', high = '#868c50') {
+  const wood = trunk(4.4, 0.15, 0.07, 0.1, '#b9b4a8', '#efeae0', afar), heart: THREE.BufferGeometry[] = [];
   const blobs: [number, number, number, number][] = [[0, 4.6, 0, 0.9], [0.4, 3.7, 0.2, 0.76], [-0.35, 3.4, -0.25, 0.68], [0.05, 5.5, 0.05, 0.66], [-0.2, 2.75, 0.3, 0.48]];
-  blobs.forEach(([x, y, z, r], i) => heart.push(puff(r * 0.2, 1, 40 + i * 2.3, 0.24, 1.15).translate(x, y, z)));
-  const twigs = crown(blobs, LITE ? 62 : 88, 0.8, SPRIG.small, 1.15, rand(17));
+  blobs.forEach(([x, y, z, r], i) => heart.push(puff(r * 0.2, afar ? 0 : 1, 40 + i * 2.3, 0.24, 1.15).translate(x, y, z)));
+  const twigs = crown(blobs, afar ? 15 : LITE ? 62 : 88, afar ? 1.45 : 0.8, SPRIG.small, 1.15, rand(17));
   return mergeGeometries([wood.toNonIndexed(), leafy(heart, twigs, low, high, 2.4, 6.3, 0.12, 0.35)])!;
 }
 
 /** A dead tree: a trunk and a few forked arms, burnt black or bare with frost along the top of them. */
-function deadGeometry(low: string, high: string, seed: number, tall: number) {
-  const parts = [trunk(tall, 0.3, 0.07, 0.35, low, high)], r = rand(seed), up = new THREE.Vector3(0, 1, 0);
+function deadGeometry(afar: boolean, low: string, high: string, seed: number, tall: number) {
+  const parts = [trunk(tall, 0.3, 0.07, 0.35, low, high, afar)], r = rand(seed), up = new THREE.Vector3(0, 1, 0);
   const arm = (from: THREE.Vector3, dir: THREE.Vector3, len: number, w: number, deep: number) => {
-    const g = new THREE.CylinderGeometry(w * 0.35, w, len, 5, 1).translate(0, len / 2, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, dir)).translate(from.x, from.y, from.z);
+    const g = new THREE.CylinderGeometry(w * 0.35, w, len, afar ? 3 : 5, 1, afar).translate(0, len / 2, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, dir)).translate(from.x, from.y, from.z);
     parts.push(barked(shade(g, low, high, 0, tall + 1.5, 0.2, 0.3)));
     if (deep) for (let i = 0; i < 2; i++) arm(from.clone().addScaledVector(dir, len * (0.5 + r() * 0.4)), dir.clone().add(new THREE.Vector3(r() - 0.5, r() * 0.7, r() - 0.5).multiplyScalar(1.3)).normalize(), len * 0.6, w * 0.55, deep - 1);
   };
@@ -126,18 +128,18 @@ function deadGeometry(low: string, high: string, seed: number, tall: number) {
   return mergeGeometries(parts.map((p) => p.index ? p.toNonIndexed() : p))!;
 }
 
-function pineGeometry(snow = false) {
-  const wood = trunk(6.4, 0.2, 0.03, 0.03, '#3d2f24', '#5f4c3a'), heart: THREE.BufferGeometry[] = [], r = rand(23), twigs = new Cards(r);
-  for (let i = 0; i < 6; i++) heart.push(new THREE.ConeGeometry((1.75 - i * 0.27) * 0.42, 1.7, LITE ? 7 : 10, 1, true).translate(0, 1.95 + i * 0.92, 0).toNonIndexed());
+function pineGeometry(afar: boolean, snow = false) {
+  const wood = trunk(6.4, 0.2, 0.03, 0.03, '#3d2f24', '#5f4c3a', afar), heart: THREE.BufferGeometry[] = [], r = rand(23), twigs = new Cards(r);
+  for (let i = 0; i < 6; i += afar ? 3 : 1) heart.push(new THREE.ConeGeometry((1.75 - i * 0.27) * 0.42, afar ? 3.6 : 1.7, afar ? 5 : LITE ? 7 : 10, 1, true).translate(0, 1.95 + i * 0.92 + (afar ? 0.6 : 0), 0).toNonIndexed());
   // boughs in whorls: long and hanging at the foot, short and lifted at the top
   const root = new THREE.Vector3(), along = new THREE.Vector3(), side = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-  const tiers = 11;
+  const tiers = afar ? 7 : 11;
   for (let i = 0; i < tiers; i++) {
-    const t = i / (tiers - 1), long = 1.95 * (1 - t) ** 0.85 + 0.34, y = 1.35 + t * 5.35, n = Math.round((LITE ? 7.5 : 9.5) * (1 - t * 0.45));
+    const t = i / (tiers - 1), long = 1.95 * (1 - t) ** 0.85 + 0.34, y = 1.35 + t * 5.35, n = Math.round((afar ? 5 : LITE ? 7.5 : 9.5) * (1 - t * 0.45));
     for (let k = 0; k < n; k++) {
       const a = ((k + r() * 0.55) / n) * 6.283 + i * 1.1, l = long * (0.82 + r() * 0.32), dip = 0.42 - t * 0.75 + (r() - 0.5) * 0.18, cx = Math.cos(a), cz = Math.sin(a);
       along.set(cx, -dip, cz).normalize().multiplyScalar(l);
-      side.crossVectors(along, up).normalize().applyAxisAngle(along.clone().normalize(), (r() - 0.5) * 0.9).multiplyScalar(l * 0.42 + 0.08);
+      side.crossVectors(along, up).normalize().applyAxisAngle(along.clone().normalize(), (r() - 0.5) * 0.9).multiplyScalar(l * (afar ? 0.62 : 0.42) + 0.08);
       root.set(cx * 0.06, y + (r() - 0.5) * 0.3, cz * 0.06);
       twigs.add(SPRIG.pine, root, along, side, (at) => new THREE.Vector3(at.x, 0.45 * Math.hypot(at.x, at.z) + 0.35, at.z).normalize(), true);
     }
@@ -146,34 +148,26 @@ function pineGeometry(snow = false) {
   return mergeGeometries([wood.toNonIndexed(), crownGeo])!;
 }
 
-/** A far-off tree: a couple of cones, for the forests on the hills. */
-function farTreeGeometry(low: string, high: string) {
-  const a = shade(new THREE.ConeGeometry(1.7, 3.6, 7, 1, true).translate(0, 2.4, 0), high, low, 0.6, 3.6, 0.15, 0.5);
-  const b = shade(new THREE.ConeGeometry(1.3, 3.2, 7, 1, true).translate(0, 4.4, 0), high, low, 2.8, 5.6, 0.15, 0.5);
-  const c = shade(new THREE.ConeGeometry(0.85, 2.8, 7, 1, true).translate(0, 6.2, 0), high, low, 4.8, 7.4, 0.15, 0.5);
-  return needled(mergeGeometries([a, b, c])!);
+/** A tree of the forests on the hills, which nobody ever comes near: a fir is three tall boughs through one another, a broadleaf a dozen big twigs round one heart. */
+function hillTree(fir: boolean, low: string, high: string) {
+  if (!fir) { const ball: [number, number, number, number][] = [[0, 3.1, 0, 1.75]]; return leafy([puff(1.45, LITE ? 1 : 0, 5, 0.2, 0.95).translate(0, 3.1, 0)], crown(ball, 5, 2.1, SPRIG.broad, 1.05, rand(9)), low, high, 1.2, 5.2, 0.14, 0.4); }
+  const twigs = new Cards(rand(31)), root = new THREE.Vector3(0, 0.35, 0), up = new THREE.Vector3(0, 7.2, 0);
+  for (let i = 0; i < 3; i++) { const a = i * 1.047; twigs.add(SPRIG.pine, root, up, new THREE.Vector3(Math.cos(a) * 1.9, 0, Math.sin(a) * 1.9), (at) => new THREE.Vector3(at.x, 0.9, at.z).normalize(), true); }
+  return leafy([new THREE.ConeGeometry(0.85, 5.6, 5, 1, true).translate(0, 3.5, 0).toNonIndexed()], twigs, low, high, 0.6, 7.2, 0.16, 0.4);
 }
 
-/** A far-off broadleaf: one soft crown on a stub, so the hill forests are mixed woodland and not a wall of firs. */
-/** Every kind of tree there is: its shape, how tall it is at scale 1, and what it looks like from far away. */
-const TREES: Record<TreeKind, { make: () => THREE.BufferGeometry; height: number; far: 0 | 1; hue: string }> = {
-  oak: { make: () => oakGeometry(), height: 5.4, far: 1, hue: '#76894a' },
-  pine: { make: () => pineGeometry(), height: 7.4, far: 0, hue: '#4d6e46' },
-  birch: { make: () => birchGeometry(), height: 6.2, far: 1, hue: '#8e9650' },
-  blossom: { make: () => oakGeometry('#a8527c', '#f8c4d8', 5), height: 5.4, far: 1, hue: '#f0a4c0' },
-  gold: { make: () => birchGeometry('#9a6420', '#e6b84a'), height: 6.2, far: 1, hue: '#e0ae4a' },
-  azure: { make: () => oakGeometry('#2f6678', '#94d0c2', 9), height: 5.4, far: 1, hue: '#7cc0b8' },
-  charred: { make: () => deadGeometry('#120e0d', '#3a302c', 3, 4.4), height: 5, far: 0, hue: '#2a2220' },
-  bare: { make: () => deadGeometry('#4a4038', '#e6eef6', 11, 4.2), height: 5, far: 0, hue: '#b8c4d0' },
-  snowpine: { make: () => pineGeometry(true), height: 7.4, far: 0, hue: '#e4f0fc' },
+/** Every kind of tree there is: its shape (close to, or from afar) and how tall it is at scale 1. */
+const TREES: Record<TreeKind, { make: (afar: boolean) => THREE.BufferGeometry; height: number }> = {
+  oak: { make: (afar) => oakGeometry(afar), height: 5.4 },
+  pine: { make: (afar) => pineGeometry(afar), height: 7.4 },
+  birch: { make: (afar) => birchGeometry(afar), height: 6.2 },
+  blossom: { make: (afar) => oakGeometry(afar, '#a8527c', '#f8c4d8', 5), height: 5.4 },
+  gold: { make: (afar) => birchGeometry(afar, '#9a6420', '#e6b84a'), height: 6.2 },
+  azure: { make: (afar) => oakGeometry(afar, '#2f6678', '#94d0c2', 9), height: 5.4 },
+  charred: { make: (afar) => deadGeometry(afar, '#120e0d', '#3a302c', 3, 4.4), height: 5 },
+  bare: { make: (afar) => deadGeometry(afar, '#4a4038', '#e6eef6', 11, 4.2), height: 5 },
+  snowpine: { make: (afar) => pineGeometry(afar, true), height: 7.4 },
 };
-
-function farLeafGeometry() {
-  const crown = puff(2.3, 1, 9, 0.22, 0.85).translate(0, 3.4, 0);
-  const side = puff(1.5, 1, 4, 0.2, 0.85).translate(1.3, 2.6, 0.4);
-  const g = mergeGeometries([crown, side])!;
-  return shade(g, '#2e4a26', '#93a458', 1.2, 5.6, 0.2, 0.45);
-}
 
 /**
  * The painted look shared by everything that grows or stands in the valley:
@@ -249,8 +243,6 @@ export function painterly(
 const NEAR_TREES = LITE ? 46 : 70;
 const MOST_TREES = 460;
 const NEAR_CLUTTER = LITE ? 52 : 80;
-/** How tall the simple pine and the simple broadleaf are at scale 1. */
-const FAR_HEIGHT = [7.6, 5.4];
 
 /** A scatter of one small thing (bushes, rocks, reeds) that blasts can clear away. Only what is near the player is drawn. */
 class Scatter {
@@ -338,7 +330,7 @@ export class World {
   private clouds: { x: number; y: number; z: number; size: number; speed: number; puffs: (Omit<Puff, 'dark' | 'alpha'> & { off: THREE.Vector3; vel: THREE.Vector3 })[]; cut: boolean }[] = [];
   private cloudT = 0;
   private treeMeshes: THREE.InstancedMesh[] = [];
-  /** The same trees from afar: one simple pine, one simple broadleaf. */
+  /** The same trees from afar, each of fewer and larger twigs. */
   private farTrees: THREE.InstancedMesh[] = [];
   private treesAt = new THREE.Vector2(1e9, 1e9);
   private treesDirty = true;
@@ -529,17 +521,15 @@ export class World {
 
     // --- Forests on the hills, out of reach: thousands of small trees in one draw call
     {
-      const mat = painterly(new THREE.MeshLambertMaterial({ vertexColors: true }), terrain.detailTex, 'far', { skin: TILE.leaves, size: 3.4, cut: 0.8, scale: 0.05, mottle: 0.3, rim: 0.2, thin: 0.1 }), c = new THREE.Color();
-      const pine = new THREE.BufferGeometry(), leaf = farLeafGeometry();
-      for (const [geo, n] of [[pine, 2600], [leaf, 900]] as const) {
-        const m = new THREE.InstancedMesh(geo, mat, n);
+      const c = new THREE.Color();
+      for (const n of [2600, 900]) {
+        const m = new THREE.InstancedMesh(new THREE.BufferGeometry(), this.treeMat, n);
         m.setColorAt(0, c); m.count = 0; m.frustumCulled = false;
         this.woods.push(m); scene.add(m);
       }
-      // the valley's own trees, seen from a distance, borrow the same two shapes
-      for (const geo of [pine, leaf]) {
-        const mesh = new THREE.InstancedMesh(geo, mat, MOST_TREES);
-        mesh.setColorAt(0, c);
+      // the valley's own trees, seen from a distance
+      for (let sp = 0; sp < 4; sp++) {
+        const mesh = new THREE.InstancedMesh(new THREE.BufferGeometry(), this.treeMat, MOST_TREES);
         mesh.frustumCulled = false;
         scene.add(mesh);
         this.farTrees.push(mesh);
@@ -617,8 +607,9 @@ export class World {
     // --- trees
     this.kinds = want.kinds;
     for (const g of this.treeGeos) g.dispose();
-    this.treeGeos = want.kinds.map((k) => TREES[k].make());
+    this.treeGeos = want.kinds.map((k) => TREES[k].make(false));
     this.treeMeshes.forEach((m, i) => { m.geometry = this.treeGeos[i]; });
+    this.farTrees.forEach((m, i) => { m.geometry.dispose(); m.geometry = TREES[want.kinds[i]].make(true); });
     const spots: Tree[] = [];
     const roll = (w: number[]) => { let k = Math.random() * w.reduce((a, b) => a + b, 0); for (let i = 0; i < w.length; i++) if ((k -= w[i]) < 0) return i; return 0; };
     for (let tries = 0; spots.length < want.count && tries < 16000; tries++) {
@@ -642,9 +633,9 @@ export class World {
     // --- forests on the hills, out of reach: thousands of small trees in one draw call
     {
       const [far, farLeaf] = this.woods, c = new THREE.Color(), q = new THREE.Quaternion();
-      const pine = farTreeGeometry(want.farLow, want.farHigh);
-      far.geometry.dispose();
-      far.geometry = this.farTrees[0].geometry = pine;
+      for (const m of this.woods) m.geometry.dispose();
+      far.geometry = hillTree(true, want.farLow, want.farHigh);
+      farLeaf.geometry = hillTree(false, '#2b4020', '#7d8c46');
       let n = 0, nl = 0;
       for (let tries = 0; n < want.far && tries < 30000; tries++) {
         const rad = 128 + Math.pow(Math.random(), 1.5) * 330, a = Math.random() * 6.283;
@@ -657,11 +648,11 @@ export class World {
         this.m.compose(new THREE.Vector3(x, hillHeight(x, z) - 0.3, z), q.setFromAxisAngle(up, Math.random() * 6.28), new THREE.Vector3(s, s * (0.85 + Math.random() * 0.4), s));
         if (want.farLeaf && Math.random() < 0.36 - rad / 1500) {
           // broadleaves: fresh greens, with the odd tree turning gold
-          if (nl < want.farLeaf) { farLeaf.setMatrixAt(nl, this.m); farLeaf.setColorAt(nl, Math.random() < 0.12 ? c.setHSL(0.1 + Math.random() * 0.05, 0.5, 0.52) : c.setHSL(0.2 + Math.random() * 0.1, 0.55, 0.5 + Math.random() * 0.14)); nl++; }
+          if (nl < want.farLeaf) { farLeaf.setMatrixAt(nl, this.m); farLeaf.setColorAt(nl, Math.random() < 0.12 ? c.setRGB(1.5, 0.95, 0.5) : c.setHSL(0.14 + Math.random() * 0.14, 0.5, 0.78 + Math.random() * 0.16)); nl++; }
           continue;
         }
         far.setMatrixAt(n, this.m);
-        far.setColorAt(n, want.farLeaf ? c.setHSL(0.27 + Math.random() * 0.1, 0.26, 0.4 + Math.random() * 0.2) : c.setHSL(0.6, 0.1, 0.42 + Math.random() * 0.2));
+        far.setColorAt(n, want.farLeaf ? c.setHSL(0.2 + Math.random() * 0.2, 0.3, 0.74 + Math.random() * 0.2) : c.setHSL(0.6, 0.2, 0.78 + Math.random() * 0.2));
         n++;
       }
       far.count = n;
@@ -757,18 +748,14 @@ export class World {
 
   /** Sorts the trees into near ones, drawn in full, and far ones, drawn simply. */
   private layoutTrees() {
-    const { x, y: z } = this.treesAt, near = [0, 0, 0, 0], far = [0, 0], c = new THREE.Color();
+    const { x, y: z } = this.treesAt, near = [0, 0, 0, 0], far = [0, 0, 0, 0];
     for (const t of this.trees) {
       if (!t.alive || (this.kept && !this.kept(t.x, t.z))) continue;
-      if ((t.x - x) ** 2 + (t.z - z) ** 2 < NEAR_TREES * NEAR_TREES) this.treeMeshes[t.species].setMatrixAt(near[t.species]++, this.treeMatrix(t));
-      else {
-        const k = TREES[this.kinds[t.species]].far, i = far[k]++, s = t.height / FAR_HEIGHT[k];
-        this.farTrees[k].setMatrixAt(i, this.m.compose(new THREE.Vector3(t.x, t.y, t.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.rot), new THREE.Vector3(s * (k ? 0.66 : 0.8), s, s * (k ? 0.66 : 0.8))));
-        this.farTrees[k].setColorAt(i, c.set(TREES[this.kinds[t.species]].hue).offsetHSL((t.rot % 1) * 0.04 - 0.02, 0, 0));
-      }
+      const close = (t.x - x) ** 2 + (t.z - z) ** 2 < NEAR_TREES * NEAR_TREES;
+      (close ? this.treeMeshes : this.farTrees)[t.species].setMatrixAt((close ? near : far)[t.species]++, this.treeMatrix(t));
     }
     this.treeMeshes.forEach((m, i) => { m.count = near[i]; m.instanceMatrix.needsUpdate = true; });
-    this.farTrees.forEach((m, i) => { m.count = far[i]; m.instanceMatrix.needsUpdate = m.instanceColor!.needsUpdate = true; });
+    this.farTrees.forEach((m, i) => { m.count = far[i]; m.instanceMatrix.needsUpdate = true; });
     this.treesDirty = false;
   }
 
