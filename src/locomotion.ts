@@ -39,6 +39,9 @@ export class Locomotion {
   limit: number | null = null;
   /** How much of that is left, 0 to 1. It comes back while you stand on something. */
   lift = 1;
+  /** Arms spread like wings: you fall slowly, and go where you look. */
+  wings = false;
+  gliding = false;
   /** Called when it runs out in the air. */
   onSpent: () => void = () => {};
   private spent = false;
@@ -209,6 +212,9 @@ export class Locomotion {
     this.camera.getWorldDirection(this.fwd).setY(0);
     if (this.fwd.lengthSq() < 1e-4) this.fwd.set(0, 0, -1);
     this.fwd.normalize();
+    const thrown = this.push.lengthSq() > 0.01;
+    if (this.wings && this.flying && !thrown) this.flying = false; // from hanging in the air into a glide
+    this.gliding = this.wings && !this.grounded && !ferry && !this.flying && !thrown && !this.heavy && this.slamFrom === null && this.vy < 1 && this.altitude > 0.8;
     if (ferry) { this.push.set(0, 0, 0); this.flying = false; if (input.jump) this.onHopOff(); }
     const thrusting = this.push.lengthSq() > 0.01;
     if (thrusting && !this.flying && (this.forceLift ? this.push.y > 0 : this.push.y > (this.grounded ? LIFT_OFF : 3))) {
@@ -245,6 +251,13 @@ export class Locomotion {
       if (sp > FLY_MAX) { const k = FLY_MAX / sp; this.vel.x *= k; this.vel.z *= k; this.vy *= k; }
       if (this.floorY > (this.limit === null ? CEILING : BATTLE_CEILING) && this.vy > 0) this.vy = 0;
       if (input.jump) this.flying = false; // let go and fall
+    } else if (this.gliding) {
+      // the nose of the glide is where you look: down is faster, up spends that speed on staying in the air
+      const dive = THREE.MathUtils.clamp(-this.camera.getWorldDirection(this.now).y, -0.5, 0.9), speed = 9 + Math.max(0, dive) * 13 + Math.min(0, dive) * 8;
+      const ease = 1 - Math.exp(-1.6 * dt);
+      this.vel.x += (this.fwd.x * speed + wishX * 0.5 - this.vel.x) * ease;
+      this.vel.z += (this.fwd.z * speed + wishZ * 0.5 - this.vel.z) * ease;
+      this.vy += (-1.5 - Math.max(0, dive) * 11 - this.vy) * (1 - Math.exp(-3 * dt));
     } else {
       // ice underfoot keeps you sliding, and so does a fall at speed
       const hold = this.grounded ? 1 - 0.88 * this.slip(this.head.x, this.floorY, this.head.z) : Math.hypot(this.vel.x, this.vel.z) > SPRINT * 1.1 ? 0.06 : 1;

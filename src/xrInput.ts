@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { PLAY_RADIUS } from './terrain';
 import type { Aim } from './spells';
 import type { MoveInput } from './locomotion';
+import type { Palm } from './gestures';
 import type { Worn } from './gear';
 import { sculptMaterial, TILE } from './atlas';
 import { shapeBox, shapeGeometry } from './shapes';
@@ -29,6 +30,10 @@ interface HandState {
   lostT: number;
   /** A fist was made during this pinch, so it must not teleport when it ends. */
   noTeleport: boolean;
+  /** This pinch, trigger or fist belongs to a gesture of both hands, and to nothing else until it opens. */
+  taken: boolean;
+  /** And for how much longer after that. */
+  takenT: number;
 }
 
 export interface XRInputCallbacks {
@@ -86,6 +91,8 @@ export class XRInput {
   private anchor = new THREE.Matrix4();
   /** The equipped power also fires from the left hand, so the left trigger casts instead of teleporting. */
   dualCast = false;
+  /** Asked as a pinch or trigger closes: is it part of a gesture made with both hands (see gestures.ts)? */
+  claims: (right: boolean) => boolean = () => false;
   /** Off in mixed reality: no teleport. */
   canTeleport = true;
   /** How far the wrist ring was twisted this frame (radians), by either hand. */
@@ -115,7 +122,7 @@ export class XRInput {
       const grip = renderer.xr.getControllerGrip(i);
       const hand = renderer.xr.getHand(i);
       player.add(ray, grip, hand);
-      const state: HandState = { ray, grip, hand, source: null, isHand: false, selecting: false, prevWrist: null, vel: new THREE.Vector3(), ringGrab: false, squeeze: false, fistT: 0, lostT: 0, noTeleport: false, fist: false };
+      const state: HandState = { ray, grip, hand, source: null, isHand: false, selecting: false, prevWrist: null, vel: new THREE.Vector3(), ringGrab: false, squeeze: false, fistT: 0, lostT: 0, noTeleport: false, taken: false, takenT: 0, fist: false };
       this.slots.push(state);
 
       ray.addEventListener('connected', (e) => {
@@ -295,7 +302,7 @@ export class XRInput {
   /** Where the left hand points, for powers that fire from both hands. Null unless its trigger (or pinch) is held. */
   leftAim(): Aim | null {
     const l = this.left;
-    if (!l || !l.source || !l.selecting || !this.dualCast) return null;
+    if (!l || !l.source || !l.selecting || l.taken || !this.dualCast) return null;
     if (l.isHand && !l.hand.joints['wrist']?.visible) return null;
     l.ray.getWorldQuaternion(this.tmpQ);
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.tmpQ).normalize();
@@ -332,6 +339,8 @@ export class XRInput {
 
   private onSelect(state: HandState, down: boolean) {
     state.selecting = down;
+    if (down && this.claims(state === this.right)) { state.taken = true; state.takenT = 0.35; if (state === this.left) this.teleportTarget = null; return; }
+    if (!down && state.taken) { this.teleportTarget = null; return; }
     if (state === this.right) {
       if (down && state.isHand && state.fist) return; // a clenched fist is not a pinch
       if (down) {
@@ -479,7 +488,7 @@ export class XRInput {
           this.flameLatch = true;
           this.wheelLost = this.wheelGrip;
         }
-        on = l.fist && !this.flameLatch;
+        on = l.fist && !this.flameLatch && !l.taken;
       } else {
         on = this.wheelButton;
         l.noTeleport = false;
@@ -528,7 +537,7 @@ export class XRInput {
    */
   flameAim(side: Side): Aim | null {
     const h = this.bySide[side];
-    if (!h || !h.source) return null;
+    if (!h || !h.source || h.taken) return null;
     if (!h.isHand) {
       if (!h.squeeze || (side === 'right' && this.gripOnRing)) return null;
       h.ray.getWorldQuaternion(this.tmpQ);
@@ -543,6 +552,28 @@ export class XRInput {
     const right = new THREE.Vector3().crossVectors(dir, THREE.Object3D.DEFAULT_UP).normalize();
     return { origin: k.addScaledVector(dir, 0.05 * this.big), dir, right };
   }
+
+  /** Both palms, left then right, for reading gestures: null while a hand is out of sight. */
+  palms(): (Palm | null)[] {
+    return (['left', 'right'] as const).map((side) => {
+      const h = this.bySide[side], v = () => new THREE.Vector3();
+      if (!h?.source) return null;
+      if (!h.isHand) {
+        const q = h.grip.getWorldQuaternion(new THREE.Quaternion());
+        return { at: h.grip.getWorldPosition(v()), normal: v().set(side === 'left' ? 1 : -1, 0, 0).applyQuaternion(q), fingers: v().copy(PALM).negate().applyQuaternion(q), tip: h.ray.getWorldPosition(v()), bare: false, hold: h.selecting, fist: h.squeeze, open: 1.5 };
+      }
+      const j = h.hand.joints, wrist = j['wrist'], knuckle = j['middle-finger-phalanx-proximal'], a = j['thumb-tip'], b = j['index-finger-tip'], open = this.curl(h);
+      if (!wrist?.visible || !knuckle || !a || !b || open === null) return null;
+      const w = wrist.getWorldPosition(v()), k = knuckle.getWorldPosition(v()), normal = v().set(0, -1, 0).applyQuaternion(wrist.getWorldQuaternion(new THREE.Quaternion()));
+      return { at: w.clone().lerp(k, 0.85).addScaledVector(normal, 0.025 * this.big), normal, fingers: k.sub(w).normalize(), tip: a.getWorldPosition(v()).lerp(b.getWorldPosition(v()), 0.5), bare: true, hold: h.selecting, fist: h.fist, open };
+    });
+  }
+  /** A gesture has the hands: whatever they are closed on now does nothing else until they open. */
+  take() {
+    for (const h of [this.left, this.right]) if (h?.source) { h.taken = true; h.takenT = 0.35; h.ringGrab = false; h.vel.set(0, 0, 0); }
+    this.teleportTarget = null; this.wheelLost = this.wheelGrip; this.wheelGrip = false; this.flameLatch = false;
+  }
+  private release(dt: number) { for (const h of [this.left, this.right]) if (h?.taken && !h.selecting && !h.fist && !h.squeeze && (h.takenT -= dt) < 0) h.taken = false; }
 
   /** True while a bare hand is clenched (the game holds its casting while it is). */
   fistOf(side: Side) { const h = this.bySide[side]; return !!h && h.isHand && h.fist; }
@@ -568,6 +599,7 @@ export class XRInput {
 
   update(dt: number) {
     this.gamepads();
+    this.release(dt);
     this.readWheel(dt);
     this.readPoint(dt);
     this.bHeld = this.bDown ? this.bHeld + dt : 0;
@@ -630,7 +662,7 @@ export class XRInput {
   // --- Teleport: hold left trigger (or pinch with the left hand), aim, release to glide there
   private updateTeleportArc() {
     const l = this.left;
-    if (!l || !l.selecting || this.dualCast || !this.canTeleport || l.noTeleport || this.wheelGrip) { this.arc.visible = false; this.marker.visible = false; this.teleportTarget = null; return; }
+    if (!l || !l.selecting || l.taken || this.dualCast || !this.canTeleport || l.noTeleport || this.wheelGrip) { this.arc.visible = false; this.marker.visible = false; this.teleportTarget = null; return; }
     const origin = l.ray.getWorldPosition(new THREE.Vector3());
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(l.ray.getWorldQuaternion(this.tmpQ));
     const v = dir.multiplyScalar(8.5);
@@ -668,7 +700,7 @@ export class XRInput {
     }
     state.prevWrist = w;
     const speed = state.vel.length();
-    if (speed < 1.6 || state.selecting) return;
+    if (speed < 1.6 || state.selecting || state.taken) return;
     const t = tip.getWorldPosition(new THREE.Vector3());
     const extended = t.distanceTo(w) > 0.14 * this.big;
     // the palm faces along the wrist joint's -Y axis

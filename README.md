@@ -252,6 +252,20 @@ Point one finger (or hold **B**) and it leaves a line of light. Draw a shape, an
 
 With the elements chosen, the same shapes call up great moves of the elements instead.
 
+### Hand signs
+
+Shapes made with both hands are powers by themselves, whatever else is chosen (`src/gestures.ts` reads them, `src/arts.ts` is what they do). The menu has them under **Guide**, **Hand signs**.
+
+| Sign | Bare hands | Controllers | What it does |
+| --- | --- | --- | --- |
+| Orb | Hold open hands around a ball of air, in front of you | Close together, hold both triggers | Light gathers. Push it away: a starbeam that follows your hands. Pull it apart: shooting stars that seek enemies |
+| Bow | Left arm out, pinch beside that hand with the right (a fist works too), draw back, open | Left arm out, right trigger beside that hand, draw back, let go | An arrow of light, or of the chosen element. Fully drawn it goes through three things |
+| Ward | Cross your forearms | Cross your forearms | A wall of light that breaks what is thrown and takes 85% of a blow, for five seconds. Throw your arms open to burst it |
+| Clap | Swing both hands together from wide apart | The same, stopping short | Lightning that jumps between four enemies, and a shove |
+| Wings | In the air, both arms straight out | The same | You glide where you look |
+
+At a keyboard: hold T for the orb (G tears it open), Y for the bow, U for the ward, K for wings, and J claps.
+
 ### Body moves
 
 With an element equipped, your arms are enough (`src/moves.ts`):
@@ -388,6 +402,8 @@ You can also debug on the headset: plug the Quest into your PC, enable USB debug
 | `src/ring.ts` | The mechanical ring on the left wrist |
 | `src/locomotion.ts` | Smooth walking, turning, jumping, gliding, flying |
 | `src/ride.ts` | The wave, the ice ramp and the flying slab |
+| `src/gestures.ts` | Reading shapes made with both hands: orb, bow, ward, clap, wings |
+| `src/arts.ts` | What those shapes do, and how they look |
 | `src/moves.ts` | Recognizing raise, shove, stomp and arms to the sky |
 | `src/titan.ts` | Giant form |
 | `src/fingers.ts` | Lifting roofs, houses, trees and stones off the tabletop, and what is under a roof |

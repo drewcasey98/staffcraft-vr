@@ -10,7 +10,7 @@ import { REALMS } from './realms';
 import { Wheel, icon } from './wheel';
 import { DOTS, Glass, TITLE, lines, rule, star, word, type Ink, type Pane } from './glass';
 import { GRADES, clockOf, type Report } from './tally';
-import { MOVES, FIGHT, CONTROLS } from './help';
+import { MOVES, FIGHT, CONTROLS, SIGNS } from './help';
 import { RUNES, drawRune } from './runes';
 
 /**
@@ -148,7 +148,7 @@ export class Menu {
   private power = 0;
   /** What was last picked up in the wardrobe. */
   private dress: { slot: Slot; id: string } | null = null;
-  private topic: 'help' | 'moves' | 'fight' | 'runes' = 'help';
+  private topic: 'help' | 'signs' | 'moves' | 'fight' | 'runes' = 'help';
   private list: Pane[] = [];
 
   constructor(scene: THREE.Scene, camera: THREE.Camera, private actions: MenuActions) {
@@ -696,7 +696,7 @@ export class Menu {
           return;
         }
         if (this.topic !== 'help') {
-          const rows = this.topic === 'moves' ? MOVES : FIGHT, step = (ph - 24) / rows.length;
+          const rows = this.topic === 'moves' ? MOVES : this.topic === 'signs' ? SIGNS : FIGHT, step = (ph - 24) / rows.length;
           rows.forEach(([name, color, text], i) => { const y = 16 + i * step; if (i) { g.fillStyle = 'rgba(255,255,255,0.07)'; g.fillRect(24, y, w - 48, 1.5); } word(g, name, 28, y + step / 2 + 9, { size: 28, font: TITLE, weight: 400, color, max: 250 }); set2(g, text, 300, y + step / 2, w - 330); });
           return;
         }
@@ -705,9 +705,9 @@ export class Menu {
         CONTROLS.forEach((r, i) => { const y = 60 + i * step; word(g, r[0], 24, y + step / 2 + 9, { size: 28, font: TITLE, weight: 400, color: AMBER }); set2(g, r[1], 196, y + step / 2, cw - 30, 19); set2(g, r[2], 206 + cw, y + step / 2, cw - 30, 19); });
       } });
     const y = this.hero('guide', 'How to play', 'The craft', AMBER, 0.42) - 0.01;
-    ([['help', 'Controls'], ['moves', 'What your body can do'], ['fight', 'Winning fights'], ['runes', 'Spells you draw']] as const).forEach(([id, name], i) => { const on = this.topic === id; this.add({ id: `topic:${id}`, u: RX, v: y - 0.055 - i * 0.112, w: IN, h: 0.102, tap: true, on, fill: on ? ['#3a3a4c', 0.98] : CHIP, lift: on ? 0.035 : 0.025, key: `${on}`, paint: (g, _w, ph) => word(g, name, 28, ph / 2 + 10, { size: 28, font: TITLE, weight: 400, color: on ? AMBER : '#e4e9f6' }) }); });
+    ([['help', 'Controls'], ['signs', 'Hand signs'], ['moves', 'What your body can do'], ['fight', 'Winning fights'], ['runes', 'Spells you draw']] as const).forEach(([id, name], i) => { const on = this.topic === id; this.add({ id: `topic:${id}`, u: RX, v: y - 0.045 - i * 0.092, w: IN, h: 0.084, tap: true, on, fill: on ? ['#3a3a4c', 0.98] : CHIP, lift: on ? 0.035 : 0.025, key: `${on}`, paint: (g, _w, ph) => word(g, name, 28, ph / 2 + 10, { size: 28, font: TITLE, weight: 400, color: on ? AMBER : '#e4e9f6' }) }); });
     if (this.topic === 'runes') this.gold('lesson', 'Practice now', BOT + 0.035);
-    else this.text('blurb', RL, y - 0.46, IN, 0.14, '', (g, w) => { lines(g, 'The wheel in your left fist always has the menu at the bottom. Opening it stops the fight.', 2, 28, w - 4, 28, { size: 21, weight: 500, color: PALE }); });
+    else this.text('blurb', RL, y - 0.48, IN, 0.14, '', (g, w) => { lines(g, 'The wheel in your left fist always has the menu at the bottom. Opening it stops the fight.', 2, 28, w - 4, 28, { size: 21, weight: 500, color: PALE }); });
   }
 
   // ------------------------------------------------------------------ settings

@@ -582,6 +582,19 @@ export class Spellbook {
 
   // ------------------------------------------------------------------ Starbeam
 
+  /** Whatever was being gathered comes to nothing. */
+  drop() { this.charge = null; this.chargeOrb.visible = false; this.draw = null; }
+
+  /** Where a starbeam let go of by both hands is pointing, for as long as it lasts: it follows them, not the wand. */
+  steer: Aim | null = null;
+  /** A starbeam from between the hands. `k`, 0 to 1, is how much light had gathered there. */
+  beamFrom(aim: Aim, k: number) {
+    this.stopBeam();
+    this.steer = aim;
+    this.fireBeam(aim, 0.3 + 1.3 * k);
+    this.beam!.dur += 0.5;
+  }
+
   private fireBeam(aim: Aim, held: number) {
     if (held < 0.3) { this.fx.sparks(aim.origin, COLOR.starbeam, 12, 2); return; }
     const k = THREE.MathUtils.clamp((held - 0.3) / 1.3, 0, 1);
@@ -599,6 +612,7 @@ export class Spellbook {
   private stopBeam() {
     if (!this.beam) return;
     this.beam = null;
+    this.steer = null;
     this.beamOuter.visible = this.beamInner.visible = false;
     this.fx.sfx.beam(false);
     this.cooldown.starbeam = 0.8;
@@ -976,7 +990,7 @@ export class Spellbook {
     this.updateGrasp(dt, aim);
     this.updateDraw(aim);
     this.updateStorm(dt, aim);
-    this.updateBeam(dt, aim);
+    this.updateBeam(dt, this.steer ?? aim);
     this.updateOrbs(dt);
     this.updateWells(dt);
     this.updateMeteors(dt);

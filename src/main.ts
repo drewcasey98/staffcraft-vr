@@ -55,6 +55,8 @@ import { Hud } from './hud';
 import { XRInput } from './xrInput';
 import { Ring } from './ring';
 import { mine, recolor, setDye } from './dye';
+import { Gestures, type Palm } from './gestures';
+import { Arts, type Quiver } from './arts';
 import { Wardrobe, type Slot } from './unlocks';
 import { Robes } from './wardrobe';
 import { FINISH, Gear, curled, type Worn } from './gear';
@@ -248,7 +250,7 @@ async function start() {
   };
 
   const rebuild = () => {
-    spells.reset();
+    spells.reset(); arts.clear();
     bending.reset();
     const touched = table.fingers.clear();
     physics.restore();
@@ -294,7 +296,7 @@ async function start() {
     if (land.now.id === id) return;
     if (table.on) table.end(true); // the next one goes in its place
     casting.end();
-    spells.reset(); bending.reset();
+    spells.reset(); arts.clear(); bending.reset();
     game.works.stand(false);
     folk.stop();
     titan.stop(true); mount.reset();
@@ -497,6 +499,8 @@ async function start() {
   const casting = {
     held: false,
     begin(aim: Aim) { if (table.on && (table.steering || table.grab(xr.pinchPoints()[1]))) return; const drawn = runes.release(aim); if (drawn) { if (!(table.on && !table.small)) invoke(drawn, aim); return; } if (conjured) return; this.held = true; if (power().move) mine(() => bending.begin(aim), false); else mine(() => spells.begin(aim), true); },
+    /** Whatever was being gathered is let go of without going off: the hands have become a gesture. */
+    drop() { this.held = false; spells.drop(); if (!conjured) mine(() => bending.end(), false); },
     end() { table.letGo(); this.held = false; mine(() => spells.end(), true); if (!conjured) mine(() => bending.end(), false); },
   };
 
@@ -671,7 +675,7 @@ async function start() {
     fell: (kind) => { if (kind === 'dragon' && mount.tame()) stage.after(3.5, () => ui.say('The dragon is yours', 'Hold your right arm straight up to call it', '#c8b8ff', 5)); if (kind === 'dragon') voices.tell('narrator', 'tamed', { after: 5 }); },
     build: () => { casting.end(); pushMenu(); ui.show('town'); },
     sent: () => { table.grow(true); ui.say('Out of the village', 'They knocked you back to your own size', '#ff9a7a', 3.5); },
-    guard: () => Math.max(bending.guard, titan.active ? 0.65 : 0),
+    guard: () => Math.max(bending.guard, arts.guard, titan.active ? 0.65 : 0),
   }, folk, village.buildings, posts);
   try { game.tableMap = realm(localStorage.getItem('staffcraft.table')).id; } catch { /* the village, then */ }
   ui.album = stage.tally.album;
@@ -919,8 +923,11 @@ async function start() {
     ['To fly', 'Close BOTH fists and point your knuckles at the ground', 'Squeeze BOTH grips and point them at the ground'],
     ['To change power', 'Close your LEFT fist, move it to a power, open your hand. Punch forward for fire', 'Hold X, move to a power, let go'],
     ['To draw a spell', 'Point your RIGHT finger, fold the others, and draw a circle in the air. The menu\'s Guide teaches all nine', 'Hold B and draw a circle in the air. The menu\'s Guide teaches all nine'],
+    ['To gather a starbeam', 'Hold your open hands around a ball of air in front of you, then push', 'Bring the controllers together in front of you, hold both triggers, then push'],
+    ['To draw a bow', 'Left arm straight out. Pinch beside that hand with your right, draw back, let go', 'Left arm straight out. Right trigger beside that hand, draw back, let go'],
+    ['To raise a ward', 'Cross your forearms in front of you. Throw them open to burst it', 'Cross your forearms in front of you. Throw them open to burst it'],
   ];
-  const tips = { t: 3, next: 0, done: [false, false, false, false], shown: [0, 0, 0, 0] };
+  const tips = { t: 3, next: 0, done: TIPS.map(() => false), shown: TIPS.map(() => 0) };
   let roomNote = 0;
   renderer.xr.addEventListener('sessionstart', () => {
     overlay.classList.add('hidden');
@@ -994,7 +1001,8 @@ async function start() {
     keys.add(e.code);
     const digit = /^Digit([0-9])$/.exec(e.code);
     if (digit) equip(gi, (Number(digit[1]) + 9) % 10);
-    if (e.code === 'KeyG') equipGroup(gi + 1); // next element
+    if (e.code === 'KeyG') { if (signs.pose === 'orb') { deskSplit = true; keys.delete('KeyT'); } else equipGroup(gi + 1); } // next element
+    if (e.code === 'KeyT' && !e.repeat) deskSplit = false;
     if (e.code === 'KeyR') rebuild();
     if (e.code === 'KeyN' && !e.repeat && desktopActive && !ui.open) callDragon();
     if (e.code === 'KeyC' && !e.repeat && desktopActive && !ui.open && !wheel.isOpen) {
@@ -1049,6 +1057,26 @@ async function start() {
     else if (m === 'stomp' && !locomotion.slam()) bending.stomp();
   };
   body.onMove = bodyMove;
+
+  // --- shapes made with both hands
+  const signs = new Gestures(), arts = new Arts(stage, signs, spells, () => camera.getWorldDirection(gaze));
+  const gaze = new THREE.Vector3(), taught: Record<string, number> = {};
+  arts.onBuzz = (k, ms, side) => xr.haptic(k, ms, side);
+  /** Said the first few times only: what to do next with what is in your hands. */
+  arts.onDone = (what, name) => {
+    const n = taught[what] = (taught[what] ?? 0) + 1, vr = renderer.xr.isPresenting;
+    if (what === 'orb') { tips.done[4] = true; if (n <= 3) ui.say(name, !vr ? 'Let go of T to push it, or press G to pull it apart' : signs.bare ? 'Push it away from you, or pull your hands apart' : 'Push it away, or let go of the triggers. Or pull your hands apart', '#9fd0ff', 2.6); }
+    else if (what === 'bow') { tips.done[5] = true; if (n <= 3) ui.say(name, !vr ? 'Let go of Y to shoot' : signs.bare ? 'Draw back, then open your fingers' : 'Draw back, then let go of the trigger', '#ffe0a0', 2.2); }
+    else if (what === 'ward') { tips.done[6] = true; if (n <= 3) ui.say(name, 'Throw your arms open to burst it', '#9fd0ff', 2.4); }
+    else if (what === 'clap') { if (n <= 2) ui.say(name, '', '#cfe4ff', 1.4); }
+    else if (what === 'spent' && n <= 4) ui.say('Worn through', 'The ward comes back in a few seconds', '#c9d2ea', 1.6);
+  };
+  /** When both hands are free to make a sign: not with a menu up, not as a giant, not over the table. */
+  const mayGesture = () => !ui.open && !boons.open && !cinema.titles && !tower.on && !titan.active && !(table.on && !table.small) && !lesson.on && !journey && !runes.drawing && !runes.loaded;
+  const struck = stage.onHurt;
+  stage.onHurt = (amount, from) => { arts.touched(from); struck(amount, from); };
+  xr.claims = (right) => signs.claims(right, mayGesture() && (!casting.held || !xr.rightIsHand) && !xr.dualCast);
+  let wasGliding = false, glides = 0;
   locomotion.onSlam = (drop) => bending.stomp(drop);
   const facing = new THREE.Vector3();
   titan.onStart = (name, color) => ui.say(name, 'Swing your fists. Walk through walls', color, 2.6);
@@ -1074,6 +1102,40 @@ async function start() {
   let testFlat: (() => (THREE.Vector3 | null)[]) | null = null;
   let testTable: (() => [(THREE.Vector3 | null)[], (THREE.Vector3 | null)[], boolean, boolean]) | null = null; // and reach into the tabletop
   let testGrips: (() => Aim | null) | null = null; // lets a test hold the grips
+  let testPalms: ((dt: number) => (Palm | null)[]) | null = null; // hands that make signs
+  /** The two hands of someone at a keyboard: T holds the orb, Y the bow, U the ward, J claps, K spreads the arms. */
+  let deskT = 0, deskWas = '', deskOut = false, deskSplit = false, deskPull = 0;
+  const deskPalms = (dt: number): (Palm | null)[] => {
+    const key = ['KeyT', 'KeyY', 'KeyU', 'KeyJ', 'KeyK'].find((k) => keys.has(k)) ?? '';
+    if (key) { deskT = key !== deskWas || deskOut ? 0 : deskT + dt; deskWas = key; deskOut = false; }
+    else if (deskWas) { deskT = deskOut ? deskT + dt : 0; deskOut = true; if (deskT > 0.3) deskWas = ''; }
+    if (!deskWas) return [null, null];
+    const going = deskOut, was = deskWas, t = deskT;
+    const eye = camera.getWorldPosition(new THREE.Vector3()), f = camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize(), look = camera.getWorldDirection(new THREE.Vector3()), s = new THREE.Vector3(-f.z, 0, f.x), up = new THREE.Vector3(0, 1, 0);
+    const put = (x: number, y: number, z: number) => eye.clone().addScaledVector(s, x).addScaledVector(up, y).addScaledVector(f, z);
+    const palm = (at: THREE.Vector3, n: THREE.Vector3, fingers: THREE.Vector3, hold = false): Palm => ({ at, tip: at.clone(), normal: n, fingers, bare: true, hold, fist: false, open: 1.6 });
+    const out = going ? Math.min(1, deskT / 0.16) : 0;
+    if (was === 'KeyT') { const z = 0.38 + (deskSplit ? 0 : out * 0.32), w = 0.12 + (deskSplit ? out * 0.4 : 0); return [palm(put(-w, -0.2, z), s, f), palm(put(w, -0.2, z), s.clone().negate(), f)]; }
+    if (was === 'KeyY') { if (!going) deskPull = Math.min(0.5, t * 0.9); const at = eye.clone().addScaledVector(look, 0.6).addScaledVector(s, -0.12).addScaledVector(up, -0.1), r = palm(at.clone().addScaledVector(look, -0.06 - deskPull).addScaledVector(s, 0.02), s, f, !going); signs.lastHold = !going; return [palm(at, f, up), r]; }
+    if (was === 'KeyU') { const w = 0.09 - out * 0.45; return [palm(put(w, -0.2, 0.36), f, up), palm(put(-w, -0.2, 0.36), f, up)]; }
+    if (was === 'KeyJ') { const w = Math.max(0.05, 0.34 - Math.max(0, t - 0.06) * 2.6); return [palm(put(-w, -0.2, 0.4), s, f), palm(put(w, -0.2, 0.4), s.clone().negate(), f)]; }
+    return [palm(put(-0.75, -0.2, 0.05), f, s.clone().negate()), palm(put(0.75, -0.2, 0.05), f, s)];
+  };
+
+  /** With controllers the first of the two triggers has already begun a cast when the second closes. */
+  const inPads = () => renderer.xr.isPresenting && !xr.rightIsHand;
+  /** What both hands are saying, and what comes of it. */
+  const readSigns = (dt: number, palms: (Palm | null)[]) => {
+    const was = signs.pose;
+    arts.scale = player.scale.x;
+    const quiver: Quiver = loadout === ELEMENTS ? (ELEMENTS.groups[gi].glyph as Quiver) : 'light';
+    if (!signs.pose) arts.quiver = quiver;
+    mine(() => signs.update(dt, palms[0], palms[1], stage.head, camera.getWorldDirection(facing), player.scale.x, mayGesture() && (!casting.held || (inPads() && !xr.dualCast))), true);
+    if (signs.pose && !was) casting.drop();
+    locomotion.wings = signs.wings && !inRoom() && !mount.riding;
+    if (locomotion.gliding) { arts.glide(dt, palms.map((h) => h && h.at), locomotion.velocity); if (!wasGliding) { fx.sfx.whoosh(); if (glides++ < 2) ui.say('Gliding', 'You go where you look. Look down to dive', '#cfeee0', 2.4); } }
+    wasGliding = locomotion.gliding;
+  };
   const frame = (realDt: number, aimOverride?: Aim | null) => {
     elapsed += realDt;
     frameNo++;
@@ -1099,7 +1161,7 @@ async function start() {
       gear.update(realDt, xr.worn(), casting.held ? 1 : 0);
       xr.ringCentre = anchor ? ring.center(ringCentre) : null;
       ring.twist(xr.twist);
-      ring.touch(xr.ringHeld || wheel.isOpen ? null : xr.pokeTip(), xr.rightIsHand ? 0.02 : 0.03);
+      ring.touch(xr.ringHeld || wheel.isOpen || signs.pose || signs.beside ? null : xr.pokeTip(), xr.rightIsHand ? 0.02 : 0.03);
       // the power wheel follows the left fist (or the squeezed left grip)
       const cloud = table.on && !ui.open ? table.sky.claims : [false, false];
       table.sky.fists[0] = xr.grasp('left'); table.sky.fists[1] = xr.grasp('right');
@@ -1116,7 +1178,10 @@ async function start() {
       bending.grips.L = ui.open || wheel.isOpen || cloud[0] ? null : xr.flameAim('left');
       if (xr.fistOf('right') && casting.held) casting.end();
       hands = xr.handPositions();
-      body.update(realDt, hands, stage.head, camera.getWorldDirection(facing), camera.position.y, player.scale.x, ui.open || wheel.isOpen || boons.open || casting.held || xr.handsBusy);
+      signs.lastHold = xr.rightPinch;
+      readSigns(realDt, xr.palms());
+      if (signs.pose) xr.take();
+      body.update(realDt, hands, stage.head, camera.getWorldDirection(facing), camera.position.y, player.scale.x, ui.open || wheel.isOpen || boons.open || casting.held || signs.busy || xr.handsBusy);
       if (showMenuIn > 0) { showMenuIn -= realDt; if (showMenuIn <= 0) opening(); }
       // until each has been done once, say how to move, fly and change power, in words for hands or for controllers
       ui.usingHands = xr.rightIsHand;
@@ -1126,7 +1191,7 @@ async function start() {
         tips.t -= realDt;
         if (tips.t <= 0) {
           let k = -1;
-          for (let j = 0; j < 4; j++) { const c = (tips.next + j) % 4; if (!tips.done[c] && tips.shown[c] < 3) { k = c; break; } }
+          for (let j = 0; j < TIPS.length; j++) { const c = (tips.next + j) % TIPS.length; if (!tips.done[c] && tips.shown[c] < 3) { k = c; break; } }
           if (k >= 0) {
             const [title, hand, pad] = TIPS[k];
             ui.say(title, xr.rightIsHand ? hand : pad, '#ffe07a', 7);
@@ -1159,6 +1224,7 @@ async function start() {
       spells.reach = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
       ring.place(null);
       gear.update(realDt, testWorn ? testWorn() : [null, null], casting.held ? 1 : 0);
+      readSigns(realDt, testPalms ? testPalms(realDt) : desktopActive ? deskPalms(realDt) : [null, null]);
       if (wheel.isOpen) wheel.point(deskWheel.x, deskWheel.y, realDt);
       // F stands in for the grips: fire from the hand, and flight
       bending.grips.R = bending.grips.L = testGrips ? testGrips() : desktopActive && !ui.open && keys.has('KeyF') ? desktopAim() : null;
@@ -1191,15 +1257,19 @@ async function start() {
       guide.hide();
       mine(() => spells.update(0, null), true);
       mine(() => bending.update(0, null), false);
+      arts.hush();
     } else {
       // a power that fires from both hands uses the left hand too (on a flat screen the one "hand" counts as both)
       const left = !both ? null : inVR && aimOverride === undefined ? xr.leftAim() : casting.held ? aim : null;
       mine(() => spells.update(dt, bend ? null : aim), true);
+      mine(() => arts.update(dt), true);
       bending.active = bend;
       mine(() => bending.update(dt, bend ? aim : null, left), false);
       // the laser hides while a beam or tether is already showing the line
       const holding = bend ? bending.holding : spells.holding;
-      guide.update(realDt, holding || tower.busy ? null : aim, powerColor, camera, bend ? bending.area : spells.area, bend || !spells.beaming);
+      const bowed = arts.aim, two = signs.busy || !!spells.steer;
+      if (bowed) guide.update(realDt, bowed, arts.tint, camera, 0, true);
+      else guide.update(realDt, holding || two || tower.busy ? null : aim, powerColor, camera, bend ? bending.area : spells.area, bend || !spells.beaming);
     }
     if (conjured && !ui.open && (conjured.t -= dt) <= 0) endConjured();
     {
@@ -1298,7 +1368,7 @@ async function start() {
     ui.update(realDt, game.pain, game.playing && game.hp < 30, elapsed);
     hud.stand(table.on && !table.small ? player : null, (bar) => table.sign(bar, camera.position));
     hud.setVitals(!game.playing || boons.open || game.staged ? null : game.mode === 'table' && !table.small ? { hp: game.townHp / TOWN_HP, hpText: String(game.townHp), status: `${game.status}   ·   ${game.level.name}`, shield: false, lift: null, giant: null, perks: [], town: null } : game.mode === 'trial' ? { clock: true, hp: game.trials.part, hpText: game.trials.clock, status: game.trials.status, shield: false, lift: null, giant: null, perks: [], town: null } : {
-      hp: game.hp / game.maxHp, hpText: String(Math.max(0, Math.ceil(game.hp))), status: `${game.status}   ·   ${game.level.name}`, shield: bending.guard > 0,
+      hp: game.hp / game.maxHp, hpText: String(Math.max(0, Math.ceil(game.hp))), status: `${game.status}   ·   ${game.level.name}`, shield: bending.guard > 0 || arts.guard > 0,
       lift: inRoom() ? null : locomotion.lift, giant: roomMode ? null : { k: titan.meter, on: titan.active }, perks: boons.held, town: game.mode === 'defend' || game.mode === 'table' ? { hp: game.townHp, max: TOWN_HP } : null,
     });
 
@@ -1367,7 +1437,7 @@ async function start() {
         setQuality: (q: number) => { quality = q; applyQuality(); },
         gear, wardrobe, robes, wearing, dye: { setDye, recolor }, curled, JOINTS, setWorn: (f: typeof testWorn) => { testWorn = f; }, cinema, snap, tower, crypt, wayUp, wayDown, goHome, setTips: (f: typeof testTips) => { testTips = f; }, pushMenu, titan, weather, mount, table, rift, runes, lesson, setPen: (f: typeof testPen) => { testPen = f; }, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
         setGrips: (f: (() => Aim | null) | null) => { testGrips = f; },
-        meadow, water, nature, voices, body, bodyMove, wilds, scenery, land, travel, setMap: (id: RealmId) => { map = id; },
+        meadow, water, nature, voices, body, bodyMove, signs, arts, setPalms: (f: typeof testPalms) => { testPalms = f; }, wilds, scenery, land, travel, setMap: (id: RealmId) => { map = id; },
       },
     });
   }
