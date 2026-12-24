@@ -7,7 +7,7 @@ import type { Plaza, Road } from './terrain';
  * its hollows, its colours, what grows there, and who can be fought where.
  * `land.now` is the map being played; the maps themselves are in realms.ts.
  */
-export type RealmId = 'emberfall' | 'cinder' | 'frost' | 'isles' | 'own';
+export type RealmId = 'emberfall' | 'cinder' | 'frost' | 'isles' | 'city' | 'own';
 type RGB = [number, number, number];
 
 export interface Paint {
@@ -38,6 +38,8 @@ export interface Growth {
   /** Four kinds of tree, and how likely each is in the middle of the map and in the ring around it. */
   kinds: [TreeKind, TreeKind, TreeKind, TreeKind]; inner: number[]; outer: number[];
   count: number;
+  /** Trees somebody planted: where each stands, whatever else grows or is paved there. */
+  planted?: [number, number][];
   /** Share of all trees that stand in the middle. */
   mid: number;
   bushes: number; bush: [string, string]; bushTint: [number, number, number];
@@ -76,6 +78,8 @@ export interface Realm {
   snow: boolean;
   /** Solid ground ends: beyond it is nothing but air. */
   isles: boolean;
+  /** Streets, pavements and a park, drawn along the lines in terrain.ts (GRIDLINES). */
+  city?: boolean;
   /** Where the ground is ice from the start. */
   ice?(x: number, z: number): number;
   /** How much of the grass grows here, 0 to 1. */
@@ -91,8 +95,8 @@ export interface Realm {
   /** The old town's fountain and well are here. */
   fountain: boolean;
   /** Where each boss and rival is met here: them, then you. Those that are missing are met at home. */
-  /** The piece of it that fits on a table: where, how far across (half), and where its people gather. */
-  table: { x: number; z: number; r: number; heart: [number, number] };
+  /** The piece of it that fits on a table: where, how far across (half), where its people gather, and how it is turned to begin with. */
+  table: { x: number; z: number; r: number; heart: [number, number]; turn?: number };
   fights: Record<string, { at: [number, number]; you: [number, number, number] }>;
 }
 

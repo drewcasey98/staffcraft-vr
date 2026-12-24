@@ -146,7 +146,7 @@ export class Tabletop {
       this.still = [0, 0];
       this.real = 0.5;
       this.at.set(head.x - Math.sin(yaw) * 0.85, THREE.MathUtils.clamp(head.y - 0.6, 0.45, 0.9), head.z - Math.cos(yaw) * 0.85);
-      this.turn = -yaw;
+      this.turn = -yaw + (land.now.table.turn ?? 0);
       this.real = this.shelter(this.at, this.real, 0.34);
     }
     this.again = false;
@@ -385,7 +385,7 @@ export class Tabletop {
   /** On a real surface, as big as it allows, turned so that you look up the main street. */
   private stand(t: Top, head: THREE.Vector3) {
     const real = fit(t), at = spot(t, head, real);
-    this.glide(at, -Math.atan2(head.x - at.x, head.z - at.z), real);
+    this.glide(at, -Math.atan2(head.x - at.x, head.z - at.z) + (land.now.table.turn ?? 0), real);
   }
 
   /** Slides over to a new place, and clicks when it gets there. */
@@ -418,7 +418,7 @@ export class Tabletop {
       else {
         // just beyond the hand, so that it is not standing on it
         const real = 0.42, d = p.clone().sub(head).setY(0).normalize(), at = p.clone().addScaledVector(d, real * 0.75);
-        this.glide(at, -Math.atan2(head.x - at.x, head.z - at.z), real);
+        this.glide(at, -Math.atan2(head.x - at.x, head.z - at.z) + (land.now.table.turn ?? 0), real);
         this.moved = true;
       }
       this.stage.onHaptic(0.8, 120);

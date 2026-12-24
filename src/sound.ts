@@ -260,6 +260,8 @@ export class Sfx {
   }
   /** A bowstring let go, and what was on it. */
   twang(k = 1) { this.tone(0.5, 196, 185, 0.2, 'triangle'); this.tone(0.35, 392, 372, 0.1, 'sawtooth'); this.noiseHit(0.09, 5200, 1400, 0.4, 'bandpass'); this.noiseHit(0.35 + k * 0.25, 4200, 500, 0.25 + k * 0.25, 'bandpass', 0.02); if (k > 0.7) this.tone(0.7, 90, 42, 0.5, 'sine'); }
+  /** A motorist who would like you to move. */
+  honk(k = 1) { for (const at of [0, 0.24]) { this.tone(at ? 0.4 : 0.14, 392 * k, 388 * k, 0.12, 'square', at); this.tone(at ? 0.4 : 0.14, 494 * k, 490 * k, 0.1, 'sawtooth', at); } }
   /** Two hands that mean it. */
   clap() { this.noiseHit(0.06, 3200, 1200, 1, 'bandpass'); this.noiseHit(0.5, 1500, 90, 0.9); this.tone(0.55, 95, 32, 0.8, 'sine'); this.noiseHit(1.7, 420, 45, 0.6, 'lowpass', 0.06); }
   whoosh() { this.noiseHit(0.6, 300, 3000, 0.4, 'bandpass'); this.tone(0.4, 90, 45, 0.4); }

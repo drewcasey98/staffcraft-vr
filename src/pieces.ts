@@ -1586,5 +1586,7 @@ export class Physics {
 /** What a piece looks like on the inside once it is broken (doors and windows become plain wood). */
 function plainTile(p: Piece): { tile: number; fit: boolean } {
   if (!p.fit) return { tile: p.tile, fit: false };
+  if (p.tile === TILE.glass || p.tile === TILE.lit) return { tile: TILE.glass, fit: false };
+  if (p.tile >= TILE.stonework && p.tile <= TILE.shop3) return { tile: TILE.concrete, fit: false };
   return { tile: p.tile === TILE.window ? TILE.beam : TILE.planks, fit: true };
 }

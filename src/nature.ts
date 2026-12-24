@@ -136,7 +136,7 @@ export class Nature {
     const s = this.source();
     if (s) { this.drain(s, amount); return s; }
     if (this.reserve >= amount) { this.reserve -= amount; return { pos: this.stage.feet.clone(), kind: 'carried' }; }
-    this.note('No water', land.now.liquid === 'lava' ? 'Wait: it gathers slowly out of the steam' : land.now.isles ? 'Go to the fountain or the well' : 'Go to the lake, the river, the fountain or the well', '#5fd0ff');
+    this.note('No water', land.now.liquid === 'lava' ? 'Wait: it gathers slowly out of the steam' : land.now.isles || land.now.city ? 'Go to the fountain or the well in the park' : 'Go to the lake, the river, the fountain or the well', '#5fd0ff');
     return null;
   }
 

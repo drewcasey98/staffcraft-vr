@@ -78,6 +78,12 @@ const PEOPLE: ({ name: string; temper: Temper; size?: number } & Outfit)[] = [
   { name: 'Bettany', temper: 'merry', cloth: '#866595', trim: '#ddcde3', legs: '#3d3d47', boots: '#6a4430', skin: '#a86a42', hair: '#4a2a18', head: 'long', hat: '', skirt: true, apron: '#f4ead8' },
 ];
 
+/** The same sixteen, if they had grown up in the city. */
+const TOWNIES: typeof PEOPLE = PEOPLE.map((o, i) => ({
+  ...o, apron: undefined, skirt: o.skirt && i % 3 !== 0, head: o.head === 'straw' || o.head === 'kerchief' ? 'long' : o.head, hat: '#2c3038', scarf: i % 4 === 1 ? '#b8443a' : undefined, boots: '#23211f',
+  cloth: ['#2c3a50', '#8a8f96', '#a83c3a', '#e0b040', '#3a6a72', '#26282c', '#d86a4a', '#4a5a48'][i % 8], trim: ['#20242c', '#3c4048', '#5a2a34'][i % 3], legs: ['#25282e', '#34445e', '#4a4640'][i % 3],
+}));
+
 /** What each kind of person says, and when. */
 type When = 'up' | 'high' | 'down' | 'palm' | 'fall' | 'throw' | 'edge' | 'roof' | 'look' | 'chimney' | 'near' | 'wet' | 'rain' | 'wind';
 const LINES: Record<Temper, Record<When, string[]>> = {
@@ -124,6 +130,9 @@ export class Villagers {
   giant: Giant | null = null;
   readonly bubbles: Bubbles;
   private figures: Figures;
+  /** The set of clothes that is not being worn: one for the country, one for the city. */
+  private other: Figures | null = null;
+  private urban = false;
   private held: (Person | null)[] = [null, null];
   private tips = [new THREE.Vector3(), new THREE.Vector3()];
   private pace = [new THREE.Vector3(), new THREE.Vector3()];
@@ -145,12 +154,14 @@ export class Villagers {
 
   /** Learns which buildings there are. */
   settle(buildings: Building[]) {
+    const city = !!land.now.city;
+    if (city !== this.urban) { const on = this.active; this.figures.visible = false; [this.figures, this.other] = [this.other ?? new Figures(this.stage.scene, this.atlas, city ? TOWNIES : PEOPLE), this.figures]; this.urban = city; this.figures.visible = on; }
     const [hx, hz] = land.now.table.heart;
     this.middle.set(hx, 0, hz);
     this.heart.copy(land.now.id === 'emberfall' ? HEART : this.middle);
     this.every = [];
     for (const b of buildings) {
-      if (Math.hypot(b.x - this.heart.x, b.z - this.heart.z) > REACH || b.height < (land.now.id === 'emberfall' ? 4 : 2.6) || b.name === 'gate') continue;
+      if (Math.hypot(b.x - this.heart.x, b.z - this.heart.z) > (city ? 56 : REACH) || b.height < (land.now.id === 'emberfall' ? 4 : 2.6) || b.name === 'gate') continue;
       const box = this.stage.physics.footprint(b.structure);
       if (!box) continue;
       // people go in on the side that faces the square
@@ -191,7 +202,7 @@ export class Villagers {
     return new THREE.Vector3(cx + Math.cos(toward) * ((box.max.x - box.min.x) / 2 + 0.7), 0, cz + Math.sin(toward) * ((box.max.y - box.min.y) / 2 + 0.7));
   }
 
-  constructor(private stage: Stage, buildings: Building[], atlas: THREE.DataArrayTexture) {
+  constructor(private stage: Stage, buildings: Building[], private atlas: THREE.DataArrayTexture) {
     this.figures = new Figures(stage.scene, atlas, PEOPLE);
     this.bubbles = new Bubbles(stage.scene, stage.camera);
     this.settle(buildings);

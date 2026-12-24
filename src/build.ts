@@ -442,12 +442,18 @@ export function gate(t: Town, x: number, z: number, reach: [number, number], tin
 /** A whole building, for keeping count of what is still standing. */
 export interface Building { name: string; x: number; z: number; height: number; structure: number }
 
+/** A set of traffic lights, red over amber over green. `axis` 0: for whoever drives north or south, 1: east or west. */
+export interface Signal { axis: 0 | 1; lamps: Piece[] }
+
 /** What every part of the town is built with. */
 export interface Town {
   ph: Physics;
   keepouts: Keepout[];
   props: Props;
   spinners: Spinner[];
+  /** Red lights on the tips of towers, that blink. */
+  beacons: Piece[];
+  signals: Signal[];
   building(name: string, b: Builder, height: number): void;
 }
 

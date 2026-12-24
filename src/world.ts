@@ -626,6 +626,10 @@ export class World {
       const scale = 1 + Math.random() * 0.75 + (species === 1 ? 0.3 : 0);
       spots.push({ x, y: terrain.height(x, z) - 0.05, z, scale, rot: Math.random() * 6.28, species, alive: true, index: 0, height: TREES[want.kinds[species]].height * scale });
     }
+    for (const [x, z] of want.planted ?? []) {
+      const scale = 0.72 + Math.random() * 0.2, species = roll(want.inner);
+      spots.push({ x, y: terrain.height(x, z) - 0.05, z, scale, rot: Math.random() * 6.28, species, alive: true, index: 0, height: TREES[want.kinds[species]].height * scale });
+    }
     this.trees.length = 0;
     this.trees.push(...spots);
     this.treesDirty = true;

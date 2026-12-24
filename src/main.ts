@@ -8,6 +8,9 @@ import { Physics } from './pieces';
 import { SPAWN } from './village';
 import { land, type RealmId } from './realm';
 import { realm, REALMS, settle } from './realms';
+import { Crowd } from './crowd';
+import { Skyline } from './skyline';
+import { Traffic } from './traffic';
 import { Scenery } from './scenery';
 import { Wilds } from './wilds';
 import { KEEP, Terrain } from './terrain';
@@ -164,7 +167,8 @@ async function start() {
   const scenery = new Scenery(scene, terrain, world);
   shade = new Shade(physics, terrain, world);
   const beams = new Beams(scene, shade, terrain, standalone ? 26 : 44);
-  const dress = () => { scenery.lay(); meadow.lay(); water.lay(); shade!.lay(); };
+  const skyline = new Skyline(scene);
+  const dress = () => { skyline.lay(!!land.now.city); scenery.lay(); meadow.lay(); water.lay(); shade!.lay(); };
   dress();
 
   const fx = new Fx(scene, standalone ? 4 : 6);
@@ -298,7 +302,7 @@ async function start() {
     casting.end();
     spells.reset(); arts.clear(); bending.reset();
     game.works.stand(false);
-    folk.stop();
+    folk.stop(); traffic.stop(); crowd.stop();
     titan.stop(true); mount.reset();
     physics.raze();
     physics.fell();
@@ -308,7 +312,7 @@ async function start() {
     const next = land.now.build(physics);
     next.keepouts.push(TOWER_YARD);
     if (id === 'emberfall') next.keepouts.push(PORCH);
-    Object.assign(village, { update: next.update, restore: next.restore, keepouts: next.keepouts, lamps: next.lamps, hearths: next.hearths });
+    Object.assign(village, { update: next.update, restore: next.restore, keepouts: next.keepouts, lamps: next.lamps, hearths: next.hearths, beacons: next.beacons, signals: next.signals });
     village.buildings.splice(0, Infinity, ...next.buildings);
     terrain.lay(next.keepouts);
     terrain.pushToPhysics();
@@ -319,7 +323,7 @@ async function start() {
     dress();
     nature.restore();
     folk.settle(village.buildings);
-    weather.lay(village.lamps);
+    weather.lay(village.lamps); traffic.lay(village.signals, village.beacons); bustled = '';
     wilds.reset();
     fx.clearMarks();
     fx.sfx.restore();
@@ -642,7 +646,15 @@ async function start() {
   };
   const wildlife = new Wildlife(stage, atlas);
   wildlife.onNote = (title, sub) => { if (!ui.open && !game.fighting) ui.say(title, sub, '#e8d8a8', 3); };
-  stage.onNear = (at, r, loud) => wildlife.bang(at, r, loud);
+  const traffic = new Traffic(stage, standalone ? 18 : 26), crowd = new Crowd(stage, standalone ? 72 : 120);
+  traffic.lay(village.signals, village.beacons);
+  stage.onNear = (at, r, loud) => { wildlife.bang(at, r, loud); traffic.bang(at, r, loud); crowd.bang(at, r, loud); };
+  let bustled = '';
+  /** The city's traffic and everybody on its pavements, whatever else is going on there. */
+  const bustle = () => {
+    const now = !land.now.city || (inRoom() && !table.on) || crypt.on || tower.on ? '' : table.on && !table.small ? 'table' : 'street';
+    if (now !== bustled) { bustled = now; if (now) traffic.start(now === 'table'); else traffic.stop(); if (now === 'street') crowd.start(); else crowd.stop(); }
+  };
   let roamed = '';
   /** The animals of the land, wherever there is land to be seen. */
   const roam = () => {
@@ -1087,6 +1099,8 @@ async function start() {
   let frameNo = 0;
   let physAcc = 0;
   let skipPhysics = false;
+  /** Buildings on their way down: where, how many pieces so far, and how long since the last. */
+  const falls: { at: THREE.Vector3; n: number; left: number; tick: number }[] = [];
   let rumbleCd = 0;
   let slowTime = 0;
   let qualityHold = 4;
@@ -1303,6 +1317,8 @@ async function start() {
     if (titan.ready && !giantWas && !ui.open && giantTold < (game.playing ? 4 : 1)) { giantTold++; ui.say('Giant form is ready', inVR ? 'Hold both arms up to the sky' : 'Press B', '#ffd98a', 3); fx.sfx.charge(0.6); }
     giantWas = titan.ready;
     day();
+    bustle();
+    { const you = bustled === 'street' ? stage.feet : null; traffic.update(worldDt, horde.list, you); crowd.update(worldDt, horde.list, you); }
     folk.update(worldDt, horde.list, inRoom() || crypt.on ? null : stage.feet, ui.open ? 0 : realDt);
     roam();
     { const big = table.on && !table.small, free = !big && !inRoom(); wildlife.update(worldDt, ui.open ? 0 : realDt, { feet: free && !cinema.titles ? stage.feet : null, head: stage.head, tips: big ? xr.pinchPoints() : [], hands: free ? hands : [], poses: free ? gear.poses() : [], foes: horde.list, huge: titan.active || mount.riding }); }
@@ -1348,6 +1364,18 @@ async function start() {
     for (const p of physics.collapses) {
       fx.dust(p, 1.6);
       if (rumbleCd <= 0) { rumbleCd = 0.8; fx.sfx.at(p).rumble(1.4, 0.35); stage.shake(p, 1); }
+      let fall = falls.find((f) => Math.hypot(f.at.x - p.x, f.at.z - p.z) < 11);
+      if (!fall) falls.push((fall = { at: p.clone(), n: 0, left: 0, tick: 0 }));
+      fall.left = 1.6;
+      if (++fall.n === 14) { traffic.bang(fall.at, 14, true); crowd.bang(fall.at.setY(stage.ground(fall.at.x, fall.at.z) + 20), 14, true); }
+    }
+    // when a whole building goes, its dust rolls out down the street
+    for (let i = falls.length - 1; i >= 0; i--) {
+      const f = falls[i];
+      if ((f.left -= dt) <= 0) { falls.splice(i, 1); continue; }
+      if (f.n < 14 || dt <= 0 || table.on || (f.tick -= dt) > 0) continue;
+      f.tick = 0.13; fx.billow(f.at, 6);
+      if (rumbleCd <= 0) { rumbleCd = 0.6; fx.sfx.at(f.at).rumble(2, 0.8); stage.shake(f.at.clone().setY(stage.head.y), 1.6); }
     }
 
     // a cut mountain grinds as it slides
@@ -1362,6 +1390,7 @@ async function start() {
     terrain.update(elapsed, here());
     meadow.update(here(), realDt);
     water.setLight(world.daylight, world.skyColor);
+    skyline.show(!!land.now.city && terrain.vast);
     scenery.update(realDt, world.daylight, world.skyColor);
     world.eye.copy(stage.head);
     world.update(realDt);
@@ -1437,7 +1466,7 @@ async function start() {
         setQuality: (q: number) => { quality = q; applyQuality(); },
         gear, wardrobe, robes, wearing, dye: { setDye, recolor }, curled, JOINTS, setWorn: (f: typeof testWorn) => { testWorn = f; }, cinema, snap, tower, crypt, wayUp, wayDown, goHome, setTips: (f: typeof testTips) => { testTips = f; }, pushMenu, titan, weather, mount, table, rift, runes, lesson, setPen: (f: typeof testPen) => { testPen = f; }, setTable: (f: typeof testTable) => { testTable = f; }, setFlat: (f: typeof testFlat) => { testFlat = f; }, setHands: (f: typeof testHands) => { testHands = f; },
         setGrips: (f: (() => Aim | null) | null) => { testGrips = f; },
-        meadow, water, nature, voices, body, bodyMove, signs, arts, setPalms: (f: typeof testPalms) => { testPalms = f; }, wilds, scenery, land, travel, setMap: (id: RealmId) => { map = id; },
+        meadow, water, nature, voices, body, bodyMove, signs, arts, traffic, crowd, skyline, setPalms: (f: typeof testPalms) => { testPalms = f; }, wilds, scenery, land, travel, setMap: (id: RealmId) => { map = id; },
       },
     });
   }

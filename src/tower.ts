@@ -26,7 +26,7 @@ const BAY = Math.PI / 6, A = 6.27; // twelve walls, this far from the middle
 const EDGE = 8.7; // how far out the balcony goes
 const SPAN = 1.62; // and how far round to each side
 const MAP_R = 0.92, LAND = 98, SMALL = MAP_R / LAND, TABLE_TOP = 0.9;
-export const WORLDS: RealmId[] = ['emberfall', 'cinder', 'frost', 'isles'];
+export const WORLDS: RealmId[] = ['emberfall', 'cinder', 'frost', 'isles', 'city'];
 
 type V3 = [number, number, number];
 /** Where the outfit stands: on a step to the left as you come in. */
@@ -253,9 +253,9 @@ export class Tower {
     for (const s of [-0.95, 0.95]) candles([hx + s, 1.77, hz - 0.45], s, 1.15);
     candles(out(4.7, Math.PI - 0.72, 0.6), 2, 0.7);
     candles(out(5.45, 2.5 * BAY, 0), 1, 1.7); candles(out(5.45, -2.5 * BAY, 0), 3, 1.7); candles(out(5.4, 4.5 * BAY, 0), 1.4, 1.7); candles(out(5.4, -4.5 * BAY, 0), 2.2, 1.7);
-    // --- the four worlds at the edge of the table
+    // --- the five worlds at the edge of the table
     WORLDS.forEach((id, i) => {
-      const a = Math.PI + (i - 1.5) * 0.52, at: V3 = out(1.085, a, TABLE_TOP);
+      const a = Math.PI + (i - 2) * 0.46, at: V3 = out(1.085, a, TABLE_TOP);
       c.shape('tw.cup', at, brass, a, 0.8);
       const glass = new THREE.Mesh(new THREE.SphereGeometry(0.095, 24, 16), glassy(realm(id).color));
       glass.position.set(at[0], at[1] + 0.215, at[2]);

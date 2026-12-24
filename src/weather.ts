@@ -199,6 +199,7 @@ export class Weather {
     this.wet += (RAIN[kind] - this.wet) * ease;
     this.night += ((kind === 'night' ? 1 : kind === 'dusk' ? 0.45 : kind === 'storm' ? 0.5 : 0) - this.night) * ease;
     if (this.wet < 0.01) this.wet = 0;
+    skins.uDark.value = this.indoors ? 0 : this.night;
 
     // --- wind: always from one side, wandering a little, in gusts
     this.angle += dt * 0.03;

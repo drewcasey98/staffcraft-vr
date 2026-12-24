@@ -133,6 +133,59 @@ export const hillHeight = (x: number, z: number) => land.now.hill(x, z);
 /** Lower than this there is no ground at all, only air. */
 const NOTHING = -20;
 
+/**
+ * The plan of the city's streets: avenues along both axes that stop at the park
+ * in the middle, and cross streets at 33 and 76 m. city.ts builds along the same lines.
+ */
+export const GRIDLINES = { avenue: 7, park: 27.5, walk: 4, streets: [[33, 5.5], [76, 5]] as [number, number][] };
+const WAYS = /* glsl */ `
+        float lineOf(float x, float w) { float f = fwidth(x) * 0.7 + 0.004; return 1.0 - smoothstep(w - f, w + f, abs(x)); }
+        float fill(float x) { float f = fwidth(x) * 0.7 + 0.004; return smoothstep(-f, f, x); }
+        // how far into the nearest street this is (negative inside), how far from the middle of it, and half its width
+        vec3 way(float a, float s, float along) {
+          vec3 o = vec3(99.0, 99.0, 1.0);
+          if (along > 27.5) o = vec3(abs(s) - 7.0, s, 7.0);
+          float d = abs(a - 33.0) - 5.5; if (d < o.x) o = vec3(d, a - 33.0, 5.5);
+          d = abs(a - 76.0) - 5.0; if (d < o.x) o = vec3(d, a - 76.0, 5.0);
+          float q = a - 119.0; q -= 43.0 * floor(q / 43.0 + 0.5); d = abs(q) - 5.0; if (a > 97.0 && d < o.x) o = vec3(d, q, 5.0); // and so on, out of reach
+          return o;
+        }`;
+const STREETS = () => /* glsl */ `${WAYS}
+        void streets(vec2 p, vec2 det, float broad, float close, inout vec3 alb) {
+          vec2 a = abs(p);
+          vec3 n = way(a.x, p.x, a.y), e = way(a.y, p.y, a.x);
+          float d = min(n.x, e.x), park = 1.0 - fill(max(a.x, a.y) - 24.4);
+          bool ns = n.x < e.x;
+          vec3 w = ns ? n : e; float along = ns ? p.y : p.x, other = ns ? e.x : n.x; // 'other': how far the next crossing is
+          float road = 1.0 - fill(d), crossing = 1.0 - fill(max(n.x, e.x));
+          // the stones of the pavement, and the asphalt with its patches, tracks and manholes
+          vec3 at = vec3(p / 1.8, road > 0.5 ? ${TILE.asphalt}.0 : ${TILE.paving}.0);
+          vec4 cut = texture(uRelief, at); vec3 skin = texture(uAtlas, at).rgb;
+          float fine = 1.0 - smoothstep(20.0, 60.0, length(vViewPosition));
+          vec2 cell = floor(p / vec2(6.3, 9.1)); float h = fract(sin(dot(cell, vec2(12.9, 78.2))) * 437.5);
+          vec3 tar = mix(vec3(0.062, 0.064, 0.068), skin, 0.55 * fine + 0.2) * (0.72 + 0.55 * broad) * (h > 0.86 ? 0.74 : 1.0);
+          tar *= 1.0 - 0.2 * (lineOf(abs(abs(w.y) - w.z * 0.52) - 0.85, 0.28)) * (0.4 + det.g); // where the wheels go
+          vec3 paint = vec3(0.62, 0.61, 0.57) * (0.62 + 0.5 * det.r), yellow = vec3(0.68, 0.42, 0.06) * (0.65 + 0.5 * det.r);
+          float free = fill(other - 5.4), chip = smoothstep(0.12, 0.3, det.g + 0.1);
+          tar = mix(tar, yellow, (lineOf(abs(w.y) - 0.16, 0.06)) * free * chip * 0.9);
+          if (w.z > 6.0) tar = mix(tar, paint, lineOf(abs(w.y) - 3.5, 0.07) * step(0.55, fract(along / 6.0)) * free * chip * 0.9);
+          tar = mix(tar, paint, lineOf(abs(w.y) - w.z + 0.32, 0.06) * free * chip * 0.8);
+          // zebra crossings, and the line to stop at
+          float zebra = fill(other - 0.8) * (1.0 - fill(other - 3.8)) * (1.0 - fill(abs(w.y) - w.z + 0.5));
+          tar = mix(tar, paint, zebra * lineOf(fract(w.y / 1.1) - 0.5, 0.27) * chip * 0.95);
+          tar = mix(tar, paint, lineOf(other - 4.8, 0.2) * step(0.0, w.y * (ns ? p.y : -p.x)) * (1.0 - fill(abs(w.y) - w.z + 0.4)) * chip * 0.95);
+          vec2 hole = (fract(p / 23.0 + 0.37) - 0.5) * 23.0; float lid = length(hole);
+          tar = mix(tar, vec3(0.05, 0.045, 0.04) * (0.7 + 0.8 * step(0.5, fract(lid * 9.0))), 1.0 - fill(lid - 0.42)); tar *= 1.0 - 0.5 * lineOf(lid - 0.46, 0.04);
+          vec3 stone = mix(vec3(0.33, 0.32, 0.3), skin * 1.05, 0.75 * fine + 0.2) * (0.78 + 0.42 * broad);
+          // the kerb: a pale stone, with the gutter dark beneath it
+          stone = mix(stone, vec3(0.42, 0.41, 0.39) * (0.85 + 0.3 * det.r) * (1.0 - 0.4 * lineOf(fract(along / 1.6) - 0.5, 0.008)), 1.0 - fill(d - 0.24));
+          stone *= 1.0 - 0.35 * lineOf(d - 0.26, 0.02);
+          tar *= 1.0 - 0.45 * smoothstep(-0.5, -0.02, d);
+          vec3 all = mix(stone, tar, road);
+          alb = mix(all, alb, park);
+          if (park < 0.5) { carved = (cut.rg - 0.502) * 4.0 * close; gloss = cut.a * mix(0.8, 1.15, road); }
+        }`;
+
 export class Terrain {
   /** Ground heights, row by row along z. */
   readonly heights = new Float32Array(N1 * N1);
@@ -171,6 +224,8 @@ export class Terrain {
   /** The paved squares: where, and how far they reach. */
   private uPlaza = { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, 0, -9)) };
   private uSnow = { value: 0 };
+  /** 1 where there are streets: they are drawn by the shader (see STREETS), so that every line on them is sharp. */
+  private uCity = { value: 0 };
   private uHeat = { value: new THREE.Vector2(0, 9) };
 
   constructor(scene: THREE.Scene, keepouts: Keepout[]) {
@@ -192,16 +247,17 @@ export class Terrain {
       shader.uniforms.uState = { value: this.stateTex };
       shader.uniforms.uDetail = { value: this.detailTex };
       shader.uniforms.uWater = this.uWater; shader.uniforms.uTime = this.uTime;
-      Object.assign(shader.uniforms, { uKeep: KEEP, uEdge: this.uEdge, uRock: this.uRock, uUnder: this.uUnder, uHeat: this.uHeat, uAtlas: skins.uAtlas, uRelief: skins.uRelief, uWet: skins.uWet, uFine: skins.uFine, uPlaza: this.uPlaza, uSnow: this.uSnow });
+      Object.assign(shader.uniforms, { uKeep: KEEP, uEdge: this.uEdge, uRock: this.uRock, uUnder: this.uUnder, uHeat: this.uHeat, uAtlas: skins.uAtlas, uRelief: skins.uRelief, uWet: skins.uWet, uFine: skins.uFine, uPlaza: this.uPlaza, uSnow: this.uSnow, uCity: this.uCity });
       shader.vertexShader = 'attribute float aDig;\nvarying vec3 vGround;\nvarying float vDig;\nvarying float vLevel;\nvarying float vOver;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vGround = position; vDig = aDig; vLevel = normal.y; vOver = position.y < -50.0 ? 1.0 : 0.0;');
       shader.fragmentShader = `
         #define GLOSSY
-        precision highp sampler2DArray; uniform sampler2DArray uAtlas; uniform sampler2DArray uRelief; uniform float uWet; uniform float uFine; uniform vec3 uPlaza[6]; uniform float uSnow;
+        precision highp sampler2DArray; uniform sampler2DArray uAtlas; uniform sampler2DArray uRelief; uniform float uWet; uniform float uFine; uniform vec3 uPlaza[6]; uniform float uSnow; uniform float uCity;
         float gloss = 0.0; vec2 carved = vec2(0.0);
         uniform sampler2D uState; uniform sampler2D uDetail; uniform float uWater; uniform vec4 uKeep;
         uniform vec3 uEdge; uniform vec4 uRock; uniform vec3 uUnder[4]; uniform vec2 uHeat; uniform float uTime;
         varying vec3 vGround; varying float vDig; varying float vLevel; varying float vOver;
-      ` + shader.fragmentShader.replace('#include <map_fragment>', /* glsl */ `
+      ` + shader.fragmentShader.replace('void main() {', `${STREETS()}
+void main() {`).replace('#include <map_fragment>', /* glsl */ `
         if ${LEFT_OUT('vGround.xz')} discard;
         // past the edge of an island there is only a lip of turf hanging over
         if (vOver > uHeat.y) discard;
@@ -225,6 +281,7 @@ export class Terrain {
         alb = mix(alb * mix(1.0, dot(bedCol, vec3(0.7)) * (uSnow > 0.5 ? 0.64 : 1.4), close * (paved > 0.5 ? 0.0 : 0.85)), bedCol * (0.95 + 0.5 * broad), paved);
         carved = (bedCut.rg - 0.502) * 4.0 * mix(close, 1.0, paved);
         gloss = bedCut.a * mix(0.8, 1.0, paved);
+        if (uCity > 0.5) streets(vGround.xz, det, broad, close, alb);
         // too steep for anything to lie on: bare rock, in layers
         float cliff = uRock.w * (1.0 - smoothstep(0.68, 0.84, vLevel + (det.r - 0.5) * 0.16));
         alb = mix(alb, uRock.rgb * (0.66 + det.r * 0.35 + det.g * 0.2 + 0.13 * sin(vGround.y * 1.9 + broad * 4.0 + det.g * 2.0)), cliff);
@@ -299,16 +356,22 @@ export class Terrain {
     far.setAttribute('color', new THREE.BufferAttribute(new Float32Array(far.attributes.position.count * 3), 3));
     const farMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     farMat.onBeforeCompile = (shader) => {
-      shader.uniforms.uDetail = { value: this.detailTex };
+      shader.uniforms.uDetail = { value: this.detailTex }; shader.uniforms.uCity = this.uCity;
       shader.vertexShader = 'varying vec3 vGround;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vGround = position;');
-      shader.fragmentShader = 'uniform sampler2D uDetail;\nvarying vec3 vGround;\n' + shader.fragmentShader.replace('#include <map_fragment>',
-        'vec2 fd = texture2D(uDetail, vGround.xz * 0.31).rg; float fb = texture2D(uDetail, vGround.xz * 0.011).g; diffuseColor.rgb *= (0.7 + fd.r * 0.6) * (0.82 + fb * 0.36);');
+      shader.fragmentShader = `uniform sampler2D uDetail; uniform float uCity;\nvarying vec3 vGround;\n${WAYS}\n` + shader.fragmentShader.replace('#include <map_fragment>',
+        `vec2 fd = texture2D(uDetail, vGround.xz * 0.31).rg; float fb = texture2D(uDetail, vGround.xz * 0.011).g; diffuseColor.rgb *= (0.7 + fd.r * 0.6) * (0.82 + fb * 0.36);
+        if (uCity > 0.5) {
+          vec2 a = abs(vGround.xz); vec3 n = way(a.x, vGround.x, a.y), e = way(a.y, vGround.z, a.x), w = n.x < e.x ? n : e; float road = 1.0 - fill(min(n.x, e.x));
+          diffuseColor.rgb = mix(vec3(0.27, 0.265, 0.25), mix(vec3(0.075), vec3(0.6, 0.42, 0.08), lineOf(abs(w.y) - 0.16, 0.06) * fill(max(n.x, e.x) - 5.4)), road) * (0.75 + fd.r * 0.5);
+        }`);
     };
     this.hills = new THREE.Mesh(far, airy(farMat, 'hills'));
     scene.add(this.hills);
     this.lay(keepouts);
   }
   private hills: THREE.Mesh;
+  /** Is there anything to be seen beyond the map? Not on a table. */
+  get vast() { return this.hills.visible; }
 
   /** Lays out the land of the map being played, with these places kept clear of anything that grows. */
   lay(keepouts: Keepout[]) {
@@ -333,7 +396,7 @@ export class Terrain {
     this.uRock.value.set(...paint.rock, paint.steep);
     paint.under.forEach((u, i) => this.uUnder.value[i].set(...u));
     this.uHeat.value.set(liquid === 'lava' ? 1 : 0, isles ? 0.02 : 9);
-    this.uSnow.value = land.now.snow ? 1 : 0;
+    this.uSnow.value = land.now.snow ? 1 : 0; this.uCity.value = land.now.city ? 1 : 0;
     this.uPlaza.value.forEach((v, i) => { const p = plazas[i]; if (p) v.set(p.x, p.z, p.r); else v.set(0, 0, -9); });
     for (const t of this.tiles) {
       this.shapeTile(t);
@@ -404,7 +467,7 @@ export class Terrain {
   isPaved(x: number, z: number) { return this.paving(x, z) > 0.25; }
 
   /** True where a tree or a bush may stand: dry, unpaved ground. */
-  plantable(x: number, z: number, margin = 1.2) { return !this.isPaved(x, z) && !this.isVoid(x, z) && shoreDistance(x, z) > margin && this.slope(x, z) < 1.3; }
+  plantable(x: number, z: number, margin = 1.2) { return !(land.now.city && Math.max(Math.abs(x), Math.abs(z)) > 23) && !this.isPaved(x, z) && !this.isVoid(x, z) && shoreDistance(x, z) > margin && this.slope(x, z) < 1.3; }
 
   private initState() {
     const { meadow, ice } = land.now, pave = this.pave, cover = new Float32Array(STATE * STATE).fill(1);

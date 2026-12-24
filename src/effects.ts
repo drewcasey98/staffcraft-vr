@@ -637,6 +637,17 @@ export class Fx {
     }
   }
 
+  /** The cloud that rolls out along the ground when a whole building comes down. Call it a few times a second while it does. */
+  billow(at: THREE.Vector3, r: number) {
+    const p = new THREE.Vector3(), c = new THREE.Color();
+    for (let i = 0; i < 5; i++) {
+      const a = Math.random() * 6.283, v = 5 + Math.random() * 6;
+      p.set(at.x + Math.cos(a) * r, 0, at.z + Math.sin(a) * r); p.y = this.groundY(p.x, p.z) + 0.6 + Math.random() * 1.6;
+      this.tmp.set(Math.cos(a) * v, 0.5 + Math.random() * 1.4, Math.sin(a) * v);
+      this.smoke.emit(p, this.tmp, c.setHSL(0.085, 0.1, 0.56 + Math.random() * 0.14), 2.6 + Math.random() * 2, { size: 4 + Math.random() * 2, grow: 1.9, alpha: 0.5, drag: 1.1, gravity: 0.12 });
+    }
+  }
+
   /** Earth thrown up and outward from where something struck: clods, sprays and a skirt of dust along the ground. */
   gout(at: THREE.Vector3, s: number, dirt = DIRT) {
     const y = this.groundY(at.x, at.z), k = Math.min(s, 3), p = new THREE.Vector3(), c = new THREE.Color();

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import type { Physics } from './pieces';
+import type { Physics, Piece } from './pieces';
 import { TILE } from './atlas';
 import type { Keepout, Plaza, Road } from './terrain';
 import { buildDistricts } from './town';
-import { Builder, reseed, col, gate, house, Props, ROW, THICK, vary, windmill, Y_AXIS, type Building, type HouseOpts, type Opening, type Spinner, type Town } from './build';
+import { Builder, reseed, col, gate, house, Props, ROW, THICK, vary, windmill, Y_AXIS, type Building, type HouseOpts, type Opening, type Signal, type Spinner, type Town } from './build';
 
 /**
  * The village of Emberfall, built piece by piece. Everything here is a physics
@@ -49,6 +49,9 @@ export interface Village {
   lamps: Props['lamps'];
   /** Everything a fire burns on. */
   hearths: Props['hearths'];
+  /** Red lights on the tips of towers. */
+  beacons: Piece[];
+  signals: Signal[];
   update(dt: number): void;
   restore(): void;
 }
@@ -58,16 +61,16 @@ export function raise(ph: Physics, plan: (town: Town) => void): Village {
   const keepouts: Keepout[] = [];
   const props = new Props(ph, keepouts);
   const buildings: Building[] = [];
-  const spinners: Spinner[] = [];
+  const spinners: Spinner[] = [], beacons: Piece[] = [], signals: Signal[] = [];
   reseed();
   ph.startVillage();
   plan({
-    ph, keepouts, props, spinners,
+    ph, keepouts, props, spinners, beacons, signals,
     building: (name, b, height) => { buildings.push({ name, x: b.x, z: b.z, height, structure: b.structure }); },
   });
   ph.finishVillage();
   return {
-    keepouts,
+    keepouts, beacons, signals,
     buildings, lamps: props.lamps, hearths: props.hearths,
     update: (dt) => { for (const s of spinners) s.update(dt); },
     restore: () => { for (const s of spinners) s.restore(); },

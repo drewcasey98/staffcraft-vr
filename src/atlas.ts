@@ -18,8 +18,10 @@ export const TILE = {
   age: 33,
   // what the townspeople are made of
   linen: 34, skin: 35,
+  // what a city is made of. The first six are stretched over one storey of a wall
+  glass: 36, lit: 37, stonework: 38, flats: 39, shop: 40, poster: 41, concrete: 42, asphalt: 43, paving: 44, shop2: 45, shop3: 46, enamel: 47,
 } as const;
-const LAYERS = 36;
+const LAYERS = 48;
 /** The tiles are laid out on a 256-square, painted at twice that, and carved (relief) at that size. */
 const S = 256;
 const PX = 512;
@@ -208,9 +210,11 @@ const CUT: Record<number, [deep: number, gloss: number, grain: number]> = {
   [TILE.ice]: [0.02, 0.72, 0.1], [TILE.crate]: [0.04, 0.12, 0.2], [TILE.brick]: [0.026, 0.12, 0.6], [TILE.cloth]: [0.012, 0.06, 0.2], [TILE.glow]: [0, 0, 0], [TILE.age]: [0, 0, 0], [TILE.linen]: [0.01, 0.05, 0.2], [TILE.skin]: [0.004, 0.2, 0.1], [TILE.marble]: [0.012, 0.4, 0.5],
   [TILE.metal]: [0.02, 0.8, 0.25], [TILE.lava]: [0.05, 0.1, 0.2], [TILE.earth]: [0.05, 0.1, 0.6], [TILE.flowers]: [0.04, 0.1, 0.2], [TILE.plate]: [0.03, 0.88, 0.12], [TILE.scales]: [0.05, 0.6, 0.15],
   [TILE.hide]: [0.03, 0.3, 0.5], [TILE.bone]: [0.02, 0.35, 0.3], [TILE.leaves]: [0.05, 0.3, 0.1], [TILE.bark]: [0.05, 0.08, 0.4], [TILE.crag]: [0.05, 0.12, 0.7], [TILE.soil]: [0.03, 0.08, 0.7], [TILE.snow]: [0.02, 0.4, 0.4], [TILE.needles]: [0.035, 0.18, 0.1], [TILE.steel]: [0.02, 0.86, 0.2],
+  [TILE.glass]: [0.04, 0.68, 0], [TILE.lit]: [0.04, 0.68, 0], [TILE.stonework]: [0.05, 0.16, 0.5], [TILE.flats]: [0.05, 0.14, 0.4], [TILE.shop]: [0.05, 0.5, 0.05], [TILE.shop2]: [0.05, 0.5, 0.05], [TILE.shop3]: [0.05, 0.5, 0.05], [TILE.poster]: [0.01, 0.3, 0.05],
+  [TILE.concrete]: [0.02, 0.16, 0.7], [TILE.enamel]: [0.0, 0.62, 0], [TILE.asphalt]: [0.03, 0.2, 0.8], [TILE.paving]: [0.03, 0.18, 0.6],
 };
 /** Tiles carved by hand below. */
-const CARVED = new Set<number>([TILE.thatch, TILE.age, TILE.linen, TILE.skin, TILE.stone, TILE.cobble, TILE.timber, TILE.plaster, TILE.planks, TILE.beam, TILE.roof, TILE.door, TILE.window, TILE.crate, TILE.brick, TILE.metal, TILE.plate, TILE.scales, TILE.marble, TILE.leaves, TILE.bark, TILE.crag, TILE.soil, TILE.snow, TILE.needles, TILE.cloth, TILE.golem, TILE.earth, TILE.steel]);
+const CARVED = new Set<number>([TILE.glass, TILE.lit, TILE.stonework, TILE.flats, TILE.shop, TILE.shop2, TILE.shop3, TILE.poster, TILE.concrete, TILE.asphalt, TILE.paving, TILE.thatch, TILE.age, TILE.linen, TILE.skin, TILE.stone, TILE.cobble, TILE.timber, TILE.plaster, TILE.planks, TILE.beam, TILE.roof, TILE.door, TILE.window, TILE.crate, TILE.brick, TILE.metal, TILE.plate, TILE.scales, TILE.marble, TILE.leaves, TILE.bark, TILE.crag, TILE.soil, TILE.snow, TILE.needles, TILE.cloth, TILE.golem, TILE.earth, TILE.steel]);
 
 /** Broken rock: facets leaning every way, split by cracks. */
 function facets(g: G, h: G, r: () => number, n: number, hue: number, sat: number, lo: number, hi: number) {
@@ -226,7 +230,130 @@ function facets(g: G, h: G, r: () => number, n: number, hue: number, sat: number
   }
 }
 
+/** A pane of glass with a dim room behind it: a ceiling, sometimes a blind, sometimes somebody's lamp. Whatever is red enough here glows at night. */
+function room(g: G, h: G, r: () => number, x: number, y: number, w: number, t: number, lit: boolean) {
+  const gr = g.createLinearGradient(0, y, 0, y + t), warm = r() < 0.7;
+  if (lit) { gr.addColorStop(0, warm ? '#fff0c8' : '#f2f6ff'); gr.addColorStop(0.35, warm ? '#ffd890' : '#dfe9f8'); gr.addColorStop(1, warm ? '#c08a4c' : '#a8b4c6'); } else { gr.addColorStop(0, '#2b3740'); gr.addColorStop(0.3, '#38474f'); gr.addColorStop(1, '#465860'); }
+  g.fillStyle = gr; g.fillRect(x, y, w, t);
+  h.fillStyle = grey(0.24); h.fillRect(x, y, w, t);
+  if (lit) { // furniture and people, against the light
+    g.fillStyle = 'rgba(50,34,22,0.75)';
+    for (let i = 0; i < 3; i++) { const a = x + r() * w * 0.8, q = t * (0.12 + r() * 0.3); g.fillRect(a, y + t - q, w * (0.1 + r() * 0.25), q); }
+    g.fillStyle = 'rgba(255,255,255,0.8)'; for (let i = 0; i < 2; i++) g.fillRect(x + w * (0.12 + i * 0.45), y + t * 0.07, w * 0.28, 2.4);
+  }
+  if (r() < 0.42) {
+    const q = t * (0.15 + r() * 0.5);
+    g.fillStyle = lit ? 'rgba(240,214,164,0.9)' : 'rgba(122,132,136,0.75)'; g.fillRect(x, y, w, q);
+    g.fillStyle = 'rgba(0,0,0,0.16)'; for (let a = y + 2; a < y + q; a += 4) g.fillRect(x, a, w, 1.4);
+  }
+  // the frame throws a shadow on the glass
+  const s = g.createLinearGradient(0, y, 0, y + 8); s.addColorStop(0, 'rgba(0,0,0,0.5)'); s.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = s; g.fillRect(x, y, w, 8);
+}
+/** One storey of a wall of glass: three panes between fins, and the dark band that hides the floor. */
+function curtain(g: G, h: G, r: () => number, on: (i: number) => boolean) {
+  g.fillStyle = '#7d868c'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.8); h.fillRect(0, 0, S, S);
+  for (let i = 0; i < 3; i++) {
+    const x = 5 + i * 83.7, w = 79;
+    room(g, h, r, x, 8, w, 178, on(i));
+    const gr = g.createLinearGradient(0, 194, 0, 250); gr.addColorStop(0, '#34444d'); gr.addColorStop(1, '#25323a');
+    g.fillStyle = gr; g.fillRect(x, 194, w, 56); h.fillStyle = grey(0.34); h.fillRect(x, 194, w, 56);
+  }
+  // fins stand out from the glass, and catch the light down one side
+  for (const x of [0, 83.7, 167.4, 251]) { g.fillStyle = '#a9b2b8'; g.fillRect(x, 0, 5, S); g.fillStyle = '#5a6268'; g.fillRect(x + 3.6, 0, 1.4, S); h.fillStyle = grey(1); h.fillRect(x, 0, 5, S); }
+  g.fillStyle = '#8d969c'; g.fillRect(0, 186, S, 7); g.fillStyle = '#4c5459'; g.fillRect(0, 192, S, 2);
+}
+/** A sash window set back in a wall: sill, frame, and the wall's own shadow over the top of it. */
+function sash(g: G, h: G, r: () => number, x: number, y: number, w: number, t: number, frame: string, lit = false) {
+  h.fillStyle = grey(0.2); h.fillRect(x, y, w, t); g.fillStyle = '#23211f'; g.fillRect(x, y, w, t);
+  g.fillStyle = frame; g.fillRect(x + 2, y + 2, w - 4, t - 4); h.fillStyle = grey(0.42); h.fillRect(x + 2, y + 2, w - 4, t - 4);
+  const half = (t - 12) / 2;
+  room(g, h, r, x + 6, y + 6, w - 12, half - 1, lit); room(g, h, r, x + 6, y + 7 + half, w - 12, half - 1, lit);
+  const s = g.createLinearGradient(0, y, 0, y + 14); s.addColorStop(0, 'rgba(0,0,0,0.6)'); s.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = s; g.fillRect(x, y, w, 14);
+  const l = g.createLinearGradient(x, 0, x + 8, 0); l.addColorStop(0, 'rgba(0,0,0,0.45)'); l.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = l; g.fillRect(x, y, 8, t);
+}
+/** A shop at street level: a sign over it, a striped awning, one wide window and a glass door. */
+function shopfront(g: G, h: G, r: () => number, name: string, sign: string, letters: string) {
+  g.fillStyle = '#2e2c2b'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.6); h.fillRect(0, 0, S, S);
+  g.fillStyle = sign; g.fillRect(6, 6, S - 12, 34); h.fillStyle = grey(0.95); h.fillRect(6, 6, S - 12, 34);
+  g.fillStyle = letters; g.font = 'bold 25px Georgia, serif'; g.textAlign = 'center'; g.fillText(name, S / 2, 32); g.textAlign = 'left';
+  for (let i = 0; i < 16; i++) { g.fillStyle = i % 2 ? '#f4efe4' : '#b9b2a8'; g.beginPath(); g.moveTo(i * 16, 44); g.lineTo(i * 16 + 16, 44); g.lineTo(i * 16 + 16, 66); g.arc(i * 16 + 8, 66, 8, 0, Math.PI); g.closePath(); g.fill(); }
+  h.fillStyle = grey(1); h.fillRect(0, 44, S, 26); g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(0, 74, S, 6);
+  room(g, h, r, 10, 80, 150, 140, true); room(g, h, r, 172, 80, 74, 168, true);
+  // what is in the window
+  for (let i = 0; i < 9; i++) { g.fillStyle = hsl(r() * 360, 45, 42 + r() * 20); const w = 8 + r() * 12, t = 14 + r() * 34; g.fillRect(16 + i * 15.6, 218 - t, w, t); }
+  g.fillStyle = '#4a4744'; g.fillRect(0, 220, 166, 36); h.fillStyle = grey(0.8); h.fillRect(0, 220, 166, 36); g.fillStyle = '#5f5b57'; g.fillRect(12, 227, 140, 22);
+  for (const q of [82, 160, 246]) { g.fillStyle = '#1f1e1d'; g.fillRect(q, 78, q === 160 ? 12 : 5, S - 78); h.fillStyle = grey(0.9); h.fillRect(q, 78, q === 160 ? 12 : 5, S - 78); }
+  g.fillStyle = '#d8c48a'; g.fillRect(178, 160, 3.4, 34);
+}
+
 const PAINT: Record<number, (g: G, r: () => number, h: G) => void> = {
+  [TILE.glass]: (g, r, h) => curtain(g, h, r, () => false),
+  [TILE.lit]: (g, r, h) => curtain(g, h, r, (i) => i !== 1),
+  [TILE.stonework]: (g, r, h) => {
+    // pale stone between two tall windows, with piers that run on up the building
+    g.fillStyle = '#cfc8ba'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.62); h.fillRect(0, 0, S, S);
+    for (let y = 0; y < S; y += 32) { g.fillStyle = 'rgba(60,50,40,0.32)'; g.fillRect(0, y, S, 1.4); h.fillStyle = grey(0.42); h.fillRect(0, y, S, 1.6); }
+    for (const x of [0, 116, 232]) { g.fillStyle = '#dcd6c9'; g.fillRect(x, 0, 24, S); h.fillStyle = grey(0.96); h.fillRect(x, 0, 24, S); g.fillStyle = 'rgba(40,34,28,0.45)'; g.fillRect(x + 23, 0, 3, S); g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(x, 0, 2, S); for (let y = 0; y < S; y += 64) { g.fillStyle = 'rgba(60,50,40,0.3)'; g.fillRect(x, y, 24, 1.3); } }
+    for (const x of [34, 150]) {
+      sash(g, h, r, x, 40, 72, 150, '#4b4a45', false);
+      g.fillStyle = '#e4dfd3'; g.fillRect(x - 6, 190, 84, 9); h.fillStyle = grey(0.98); h.fillRect(x - 6, 190, 84, 9); g.fillStyle = 'rgba(30,24,18,0.5)'; g.fillRect(x - 6, 199, 84, 4);
+      // a carved panel under each sill
+      g.fillStyle = 'rgba(60,50,40,0.3)'; g.fillRect(x + 6, 212, 60, 32); g.fillStyle = '#d6cfc1'; g.fillRect(x + 9, 215, 54, 26); h.fillStyle = grey(0.45); h.fillRect(x + 6, 212, 60, 32); h.fillStyle = grey(0.7); h.fillRect(x + 9, 215, 54, 26);
+      for (const c of [g, h]) { c.strokeStyle = c === g ? 'rgba(70,60,46,0.6)' : grey(0.4); c.lineWidth = 2; for (let k = 1; k < 5; k++) { c.beginPath(); c.moveTo(x + 36, 241); c.lineTo(x + 9 + k * 10.8, 217); c.stroke(); } }
+    }
+    wear(g, h, r, 60, 14, 0.08); speckle(g, r, 1300, 0.06, 0.08, 1.6);
+  },
+  [TILE.flats]: (g, r, h) => {
+    // old brick, laid small, with stone round the windows. The building's own colour tints the brick
+    courses(g, h, r, 26, 11, () => hsl(16 + r() * 8, 26 + r() * 10, 47 + r() * 13), '#a39a8c', 1.3, 0.1, 0.3, 0.5);
+    for (const x of [22, 146]) {
+      g.fillStyle = '#d9d2c4'; g.fillRect(x - 8, 34, 104, 15); h.fillStyle = grey(0.95); h.fillRect(x - 8, 34, 104, 15);
+      g.fillStyle = 'rgba(30,20,14,0.4)'; g.fillRect(x - 8, 49, 104, 3);
+      sash(g, h, r, x, 50, 88, 142, '#cfc9bd', false);
+      g.fillStyle = '#ddd6c9'; g.fillRect(x - 8, 192, 104, 10); h.fillStyle = grey(1); h.fillRect(x - 8, 192, 104, 10); g.fillStyle = 'rgba(30,20,14,0.5)'; g.fillRect(x - 8, 202, 104, 4);
+    }
+    wear(g, h, r, 50, 18, 0.1); speckle(g, r, 900, 0.06, 0.1, 1.6);
+  },
+  [TILE.shop]: (g, r, h) => shopfront(g, h, r, 'BREAD & CAKES', '#3b2a22', '#ffe4b0'),
+  [TILE.shop2]: (g, r, h) => shopfront(g, h, r, 'OLD BOOKS', '#1f3a36', '#f3e6c4'),
+  [TILE.shop3]: (g, r, h) => shopfront(g, h, r, 'STAFFS & HATS', '#2a2446', '#ffd98a'),
+  [TILE.poster]: (g, r, h) => {
+    // a hoarding for the circus of the elements, which has never once come to town
+    h.fillStyle = grey(0.7); h.fillRect(0, 0, S, S);
+    const sky = g.createLinearGradient(0, 0, 0, S); sky.addColorStop(0, '#2a1a5e'); sky.addColorStop(0.55, '#d8508a'); sky.addColorStop(1, '#ffb45a'); g.fillStyle = sky; g.fillRect(0, 0, S, S);
+    g.fillStyle = '#ffe9a8'; g.beginPath(); g.arc(178, 118, 46, 0, 7); g.fill();
+    for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(255,255,255,${0.3 + r() * 0.7})`; g.fillRect(r() * S, r() * 110, 1.6, 1.6); }
+    g.fillStyle = '#1b1238'; for (let i = 0; i < 15; i++) { const w = 12 + r() * 14, t = 20 + r() * 74; g.fillRect(i * 18 - 4, S - 26 - t, w, t + 30); }
+    // a wizard in the air, over the roofs, with a trail of sparks
+    g.fillStyle = '#120a2a'; g.beginPath(); g.moveTo(120, 92); g.lineTo(158, 70); g.lineTo(150, 88); g.lineTo(196, 112); g.lineTo(152, 112); g.lineTo(108, 142); g.lineTo(128, 112); g.closePath(); g.fill(); g.beginPath(); g.arc(163, 70, 8, 0, 7); g.fill();
+    for (let i = 0; i < 50; i++) { const k = r(); g.fillStyle = `rgba(255,${200 + r() * 55 | 0},120,${1 - k})`; g.beginPath(); g.arc(112 - k * 100, 140 + k * 36 + (r() - 0.5) * 20 * k, 3 * (1 - k) + 0.7, 0, 7); g.fill(); }
+    g.fillStyle = '#fff6dc'; g.font = 'bold 34px Georgia, serif'; g.textAlign = 'center'; g.fillText('LEARN TO FLY', S / 2, 226); g.font = '15px Georgia, serif'; g.fillText('no experience needed', S / 2, 246);
+    g.strokeStyle = '#e9e4da'; g.lineWidth = 5; g.strokeRect(2.5, 2.5, S - 5, S - 5);
+  },
+  [TILE.enamel]: (g, r, h) => {
+    // car paint: even, with the least road dust on it
+    g.fillStyle = '#efefee'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.7); h.fillRect(0, 0, S, S);
+    wear(g, h, r, 8, 90, 0.02); speckle(g, r, 500, 0.02, 0.05, 1.2);
+  },
+  [TILE.concrete]: (g, r, h) => {
+    g.fillStyle = '#a9a7a2'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.7); h.fillRect(0, 0, S, S);
+    wear(g, h, r, 60, 40, 0.07);
+    for (const y of [0, 128]) { g.fillStyle = 'rgba(40,40,40,0.3)'; g.fillRect(0, y, S, 1.4); h.fillStyle = grey(0.35); h.fillRect(0, y, S, 2); }
+    for (const x of [32, 96, 160, 224]) for (const y of [64, 192]) { g.fillStyle = 'rgba(30,30,30,0.4)'; g.beginPath(); g.arc(x, y, 2.6, 0, 7); g.fill(); h.fillStyle = grey(0.2); h.beginPath(); h.arc(x, y, 3, 0, 7); h.fill(); }
+    cracks(g, h, r, 3, 0.4); speckle(g, r, 1800, 0.06, 0.09, 1.6);
+  },
+  [TILE.asphalt]: (g, r, h) => {
+    g.fillStyle = '#46474a'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.45); h.fillRect(0, 0, S, S);
+    for (let i = 0; i < 5200; i++) { const x = r() * S, y = r() * S, q = 0.7 + r() * 1.7, l = 22 + r() * 30; g.fillStyle = hsl(30 + r() * 20, 4, l); g.beginPath(); g.arc(x, y, q, 0, 7); g.fill(); h.fillStyle = grey(0.4 + r() * 0.5); h.beginPath(); h.arc(x, y, q, 0, 7); h.fill(); }
+    cracks(g, h, r, 3, 0.5);
+  },
+  [TILE.paving]: (g, r, h) => {
+    // two slabs by two, and a few of them newer than the rest
+    g.fillStyle = '#5b5955'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.1); h.fillRect(0, 0, S, S);
+    for (const x of [0, 128]) for (const y of [0, 128]) { const l = 58 + r() * 10; slab(g, h, r, x + 1.5, y + 1.5, 125, 125, hsl(36, 5, l), 0.7 + r() * 0.12, 0.4, 1.6); }
+    wear(g, h, r, 60, 22, 0.08); cracks(g, h, r, 2, 0.4); speckle(g, r, 2200, 0.07, 0.1, 1.5);
+    for (let i = 0; i < 12; i++) { g.fillStyle = 'rgba(30,30,30,0.28)'; g.beginPath(); g.arc(r() * S, r() * S, 1.5 + r() * 2, 0, 7); g.fill(); }
+  },
   [TILE.age]: (g, r) => {
     const n = grainCanvas();
     g.fillStyle = '#000'; g.fillRect(0, 0, S, S);
@@ -600,6 +727,8 @@ export const skins = {
   uWet: { value: 0 },
   /** 1: everything. 0: no depth up close and no shine, for a device that is falling behind. */
   uFine: { value: 1 },
+  /** How dark it is, 0 to 1: the lights are on in the city. */
+  uDark: { value: 0 },
   /** Seconds, for whatever glows and flickers by itself. */
   uBeat: { value: 0 }, uAtlas: { value: null as THREE.DataArrayTexture | null }, uRelief: { value: null as THREE.DataArrayTexture | null } };
 
@@ -660,6 +789,24 @@ export function buildAtlas(): THREE.DataArrayTexture {
   skins.uRelief.value = make(carve, S, false);
   return (skins.uAtlas.value = make(data, PX, true));
 }
+
+/**
+ * What a pane of glass sees: `at` is where it is, `R` the way it looks. The
+ * buildings over the road are guessed at, thirteen metres to a block, with rows
+ * of windows, and the sky pales toward the roofs.
+ */
+export const MIRROR = /* glsl */ `
+vec3 across(vec3 at, vec3 R, vec3 sky, vec3 low) {
+  float t = 21.0 / max(max(abs(R.x), abs(R.z)), 0.12);
+  vec3 p = at + R * t;
+  float side = abs(R.x) > abs(R.z) ? p.z : p.x, lot = floor(side / 13.0), h = fract(sin(lot * 91.7 + floor(at.x / 40.0) * 7.0 + floor(at.z / 40.0) * 3.0) * 437.6);
+  vec3 air = mix(sky * 0.8 + 0.22, sky * vec3(0.42, 0.56, 0.8), smoothstep(0.0, 0.75, R.y));
+  vec2 g = fract(vec2(side / 2.1, p.y / 3.6)), w = max(fwidth(vec2(side / 2.1, p.y / 3.6)), vec2(0.001));
+  float win = mix(smoothstep(0.2, 0.2 + w.x + 0.02, g.x) * smoothstep(0.92, 0.9 - w.x, g.x) * smoothstep(0.25, 0.25 + w.y + 0.02, g.y), 0.5, clamp(max(w.x, w.y) * 1.4, 0.0, 1.0));
+  vec3 wall = mix(vec3(0.34, 0.3, 0.26), vec3(0.2, 0.25, 0.3), h) * (sky * 0.45 + low * 0.35) * mix(1.25, 0.45, win);
+  float top = 24.0 + 66.0 * h;
+  return mix(wall, air, smoothstep(top - 0.6, top + 0.6, p.y));
+}`;
 
 /** What anything that shines adds to its light: the sun, the sky and the spells, mirrored as sharply as `gloss` says. */
 export const SHINE = /* glsl */ `#include <lights_fragment_end>
@@ -781,19 +928,19 @@ export function pieceMaterial(atlas: THREE.DataArrayTexture, solid = false): THR
   mat.customProgramCacheKey = () => (solid ? 'piece-solid' : 'piece');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uAtlas = { value: atlas };
-    shader.uniforms.uRelief = skins.uRelief; shader.uniforms.uWet = skins.uWet; shader.uniforms.uFine = skins.uFine;
+    shader.uniforms.uRelief = skins.uRelief; shader.uniforms.uWet = skins.uWet; shader.uniforms.uFine = skins.uFine; shader.uniforms.uDark = skins.uDark;
     shader.vertexShader = `
       attribute vec3 aTile;   // x: layer, y: 1 = stretch to fit the face, z: glow amount
       attribute vec3 aUvOff;
       varying vec3 vTileUv;
-      varying vec2 vGlow;     // glow, and whether the tile is stretched
+      varying vec3 vGlow;     // glow, whether the tile is stretched, and a number of its own
       varying vec4 vFace;     // where on the face this is, and how far the face reaches (metres)
       varying vec3 vAlong;    // the two directions the tile runs in, seen from the eye
       varying vec3 vUp;
-      varying float vWy;
+      varying vec3 vAt;       // where in the world
     ` + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vec3 isz = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
-      vWy = (instanceMatrix * vec4(position, 1.0)).y;
+      vAt = (instanceMatrix * vec4(position, 1.0)).xyz;
       bool fit = aTile.y > 0.5;
       vec3 lp = fit ? position + 0.5 : position * isz / ${TILE_M.toFixed(2)} + aUvOff;
       vec3 an = abs(normal), box = position * isz;
@@ -801,25 +948,30 @@ export function pieceMaterial(atlas: THREE.DataArrayTexture, solid = false): THR
       if (an.x > 0.5) { tuv = lp.zy; vFace = vec4(box.zy, isz.zy * 0.5); along = instanceMatrix[2].xyz / isz.z; upward = instanceMatrix[1].xyz / isz.y; }
       else if (an.y > 0.5) { tuv = lp.xz; vFace = vec4(box.xz, isz.xz * 0.5); along = instanceMatrix[0].xyz / isz.x; upward = instanceMatrix[2].xyz / isz.z; }
       else { tuv = lp.xy; vFace = vec4(box.xy, isz.xy * 0.5); along = instanceMatrix[0].xyz / isz.x; upward = instanceMatrix[1].xyz / isz.y; }
+      // lettering reads from left to right on whichever side it is painted
+      if (fit && normal.x - normal.z > 0.5) { tuv.x = 1.0 - tuv.x; vFace.x = -vFace.x; along = -along; }
       // the grain of a post or a beam runs the long way
       if (aTile.x == 5.0 && vFace.w > vFace.z) { tuv = tuv.yx; vFace = vFace.yxwz; vec3 t = along; along = upward; upward = t; }
       vAlong = normalMatrix * along; vUp = normalMatrix * upward;
       vTileUv = vec3(tuv, aTile.x);
-      vGlow = vec2(aTile.z, aTile.y);`);
+      vGlow = vec3(aTile.z, aTile.y, fract(sin(dot(instanceMatrix[3].xyz, vec3(12.9898, 78.233, 37.719))) * 437.5));`);
     shader.fragmentShader = `
       #define GLOSSY
       precision highp sampler2DArray;
       uniform sampler2DArray uAtlas;
       uniform sampler2DArray uRelief; uniform float uWet; uniform float uFine;
       varying vec3 vTileUv;
-      varying vec2 vGlow;
+      varying vec3 vGlow;
       varying vec4 vFace;
       varying vec3 vAlong;
       varying vec3 vUp;
-      varying float vWy;
+      varying vec3 vAt;
+      uniform float uDark;
       float gloss = 0.0;
+      ${MIRROR}
     ` + shader.fragmentShader
       .replace('#include <map_fragment>', `
+      #define vWy vAt.y
       vec3 faceN = normalize(vNormal), eyeD = normalize(vViewPosition);
       // look past the surface to where the line of sight meets the carving
       vec2 perM = vGlow.y > 0.5 ? 0.5 / vFace.zw : vec2(${(1 / TILE_M).toFixed(4)});
@@ -857,8 +1009,27 @@ export function pieceMaterial(atlas: THREE.DataArrayTexture, solid = false): THR
       diffuseColor.rgb *= mix(0.8, 1.0, smoothstep(-0.2, 0.9, vWy));`)
       .replace('#include <normal_fragment_maps>', `
       normal = normalize(normal + vAlong * (bend.x * sign(vFace.x) * 0.9 - (cut.r - 0.502) * 4.0) + vUp * (bend.y * sign(vFace.y) * 0.9 - (cut.g - 0.502) * 4.0));`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += max(vGlow.x, 0.0) * diffuseColor.rgb * smoothstep(0.35, 0.8, texel.r) * 1.6;')
-      .replace('#include <lights_fragment_end>', SHINE)
+      .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += max(vGlow.x, 0.0) * diffuseColor.rgb * smoothstep(0.35, 0.8, texel.r) * 1.6 * (vTileUv.z > 35.5 ? 0.35 + 1.5 * uDark : 1.0);
+      // after dark people are still at work, one window here and one there
+      if (uDark > 0.01 && abs(vTileUv.z - 37.5) < 1.6 && abs(vTileUv.z - 37.0) > 0.5) {
+        float die = fract((floor(vGlow.z * 997.0 + 0.5) / 997.0 + floor(vTileUv.x * (vTileUv.z < 37.0 ? 3.0 : 2.0)) * 0.37) * 7.31), pane = 1.0 - (vTileUv.z < 37.0 ? smoothstep(0.5, 0.7, cut.b) : smoothstep(0.38, 0.5, cut.b));
+        // brick has joints as deep as a window: only what lies inside the frames is glass
+        vec2 frame = abs(vec2(abs(fract(vTileUv.x) - 0.5) - (vTileUv.z < 38.5 ? 0.227 : 0.243), fract(vTileUv.y) - (vTileUv.z < 38.5 ? 0.55 : 0.527)));
+        pane *= vTileUv.z < 37.0 ? step(0.25, vTileUv.y) : step(frame.x, vTileUv.z < 38.5 ? 0.14 : 0.17) * step(frame.y, vTileUv.z < 38.5 ? 0.29 : 0.275);
+        totalEmissiveRadiance += mix(vec3(1.0, 0.7, 0.34), vec3(0.75, 0.86, 1.0), step(0.75, fract(die * 13.0))) * step(0.66, die) * pane * uDark * (0.3 + 0.35 * fract(die * 29.0)) * (0.55 + 1.6 * texel.g);
+      }`)
+      .replace('#include <lights_fragment_end>', SHINE + `
+  // a wall of glass shows what stands across the street, and the sky over it
+  if (vTileUv.z > 35.5 && vTileUv.z < 37.5 && uFine > 0.5) {
+    float pane = 1.0 - smoothstep(0.5, 0.7, cut.b);
+    vec3 N = normalize(faceN + (fract(sin(vec3(dot(floor(vAt / 3.7), vec3(12.9, 78.2, 37.7))) + vec3(0.0, 1.7, 3.1)) * 437.5) - 0.5) * 0.035);
+    vec3 R = reflect(-eyeD, N) * mat3(viewMatrix);
+    float F = 0.16 + 0.84 * pow(1.0 - max(dot(N, eyeD), 0.0), 3.0);
+    #if NUM_HEMI_LIGHTS > 0
+      totalEmissiveRadiance += across(vAt, R, hemisphereLights[0].skyColor, hemisphereLights[0].groundColor) * F * pane * mix(vec3(1.0), diffuseColor.rgb * 3.0, 0.35);
+      reflectedLight.directDiffuse *= 1.0 - 0.6 * F * pane; reflectedLight.indirectDiffuse *= 1.0 - 0.6 * F * pane;
+    #endif
+  }`)
       // a negative glow marks a "window": nothing is drawn, so the camera feed of the real room shows there
       .replace('#include <dithering_fragment>', solid ? '#include <dithering_fragment>' : '#include <dithering_fragment>\n      if (vGlow.x < -0.5) gl_FragColor = vec4(0.0);');
   };

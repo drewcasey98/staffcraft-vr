@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TILE } from './atlas';
 import { Builder, col, gate, house, rand, ROW, vary, windmill, Y_AXIS, type HouseOpts, type Town } from './build';
 import { land, type Paint, type Realm, type RealmId } from './realm';
+import { downtown, STREET_TREES } from './city';
 import { PLAY_RADIUS, SIZE, valleyHills, valleyShape, valleyShore } from './terrain';
 import { battlements, bridge, drum, dwelling, flag, shaft } from './town';
 import { BROOK, buildOwn } from './kit';
@@ -420,6 +421,34 @@ const SKYWARD: Realm = {
   },
 };
 
+// ------------------------------------------------------------------ the city
+
+const CITY: Realm = {
+  id: 'city', name: 'Glasshaven', note: 'Towers, traffic, crowds. All of it can fall', color: '#8fd0ff', arrive: 'Mind the traffic',
+  spawn: [0, -58, Math.PI], stand: [0, -14, Math.PI], city: true,
+  shape: () => 0, shore: () => 40, hill: () => 0,
+  roads: [{ ax: 0, az: 24, bx: 0, bz: 6, w: 3.2 }, { ax: 0, az: -6, bx: 0, bz: -24, w: 3.2 }, { ax: 6, az: 0, bx: 24, bz: 0, w: 3.2 }, { ax: -24, az: 0, bx: -6, bz: 0, w: 3.2 }],
+  plazas: [{ x: 0, z: 0, r: 9 }],
+  build: (ph) => raise(ph, downtown),
+  liquid: 'none', snow: false, isles: false,
+  meadow: (x, z) => 1 - smooth(Math.max(Math.abs(x), Math.abs(z)), 22.6, 23.6),
+  paint: {
+    ...EMBERFALL.paint, base: '#62803a', worn: [120, 116, 108], road: [[168, 156, 136], [196, 186, 166], [222, 214, 198]], cobble: [30, 5, 60], mortar: [120, 118, 114],
+    edge: [0.2, 0.2, 0.2], under: [[0.12, 0.115, 0.11], [0.3, 0.24, 0.18], [0.36, 0.34, 0.33], [0.2, 0.2, 0.22]], hills: ['#8b8b88', '#858584', '#7e7f80', '#90908c'],
+  },
+  growth: {
+    kinds: ['oak', 'birch', 'blossom', 'gold'], inner: [0.5, 0.2, 0.2, 0.1], outer: [1, 0, 0, 0], count: 26, mid: 1, planted: STREET_TREES,
+    bushes: 40, bush: ['#2c4a20', '#8c9f4a'], bushTint: [0.26, 0.2, 0.75], rocks: 0, rock: ['#6d675f', '#a9a59c'], reeds: false, far: 0, farLeaf: 0, farLow: '#1c3020', farHigh: '#5c7040',
+  },
+  peaks: null,
+  air: { top: '#2f6cc0', mid: '#86b6e4', bottom: '#dce6ee', fog: '#cad8e6', near: 60, far: 720, sun: '#ffe6c4', sunK: 3, fill: '#c8d8f4', ground: '#a8a49c', fillK: 1.15, cloud: '#ffffff', glow: '#ffd8a8', rise: 0.62, cover: 0.36 },
+  fall: null, fountain: true, table: { x: 0, z: 0, r: 64, heart: [0, 0], turn: Math.PI / 4 },
+  fights: {
+    colossus: { at: [0, 46], you: [0, -4, Math.PI] }, cinder: { at: [0, 46], you: [0, -4, Math.PI] }, dragon: { at: [0, 60], you: [0, -14, Math.PI] }, duel: { at: [0, 10], you: [0, -14, Math.PI] },
+    ashka: { at: [0, 14], you: [0, -14, Math.PI] }, maren: { at: [0, 14], you: [0, -14, Math.PI] }, orrin: { at: [0, 14], you: [0, -14, Math.PI] }, sael: { at: [0, 14], you: [0, -14, Math.PI] },
+  },
+};
+
 // ------------------------------------------------------------------ the player's own village
 
 const brook = (x: number, z: number) => along(x, z, BROOK) - 2.1 - 0.3 * Math.sin(z * 0.4 + x * 0.2);
@@ -443,7 +472,7 @@ const OWN: Realm = {
   growth: { ...EMBERFALL.growth, count: 330, mid: 0 }, table: { x: 0, z: 0, r: 33, heart: [0, 0] },
 };
 
-export const REALMS: Realm[] = [EMBERFALL, CINDER, FROST, SKYWARD, OWN];
+export const REALMS: Realm[] = [EMBERFALL, CINDER, FROST, SKYWARD, CITY, OWN];
 export const realm = (id: string | null): Realm => REALMS.find((r) => r.id === id) ?? EMBERFALL;
 /** Makes this the map that everything reads from. What stands on it has to be built again afterwards. */
 export function settle(id: RealmId) { land.now = realm(id); }
