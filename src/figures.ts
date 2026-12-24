@@ -15,9 +15,10 @@ export const AT_EASE = { bend: 0, tilt: 0, twist: 0, nod: 0, lean: 0, armL: 0, a
 export type Bearing = typeof AT_EASE;
 export const JOINTS = Object.keys(AT_EASE) as (keyof Bearing)[];
 
-const HIP = 0.64, NECK = 0.525, SHOULDER = 0.42;
+const HIP = 0.86, NECK = 0.508, SHOULDER = 0.455;
 type Part = { name: string[]; tile: number; tint: string; bright?: number; glow?: number; grain?: number; of: (o: Outfit) => string | null; two?: boolean; shadow?: boolean };
-const SKIN = { tile: TILE.plaster, tint: '#ffffff', grain: 4 }, WOOL = { tile: TILE.cloth, tint: '#ffffff', bright: 1.35, grain: 2 }, LEATHER = { tile: TILE.hide, tint: '#ffffff', bright: 1.7, grain: 2 }, LOCKS = { tile: TILE.thatch, tint: '#ffffff', bright: 1.5, grain: 3 };
+const SKIN = { tile: TILE.skin, tint: '#dccabf', grain: 5 }, WOOL = { tile: TILE.linen, tint: '#ffffff', bright: 1.1, grain: 5 }, LEATHER = { tile: TILE.hide, tint: '#ffffff', bright: 1.7, grain: 2 }, LOCKS = { tile: TILE.thatch, tint: '#ffffff', bright: 2.4, grain: 5 };
+const EYES = ['#5a3a20', '#4a6a7c', '#3c2616', '#5c6c3c', '#6e4c28'];
 const topped = (o: Outfit) => o.head === 'straw' || o.head === 'cap' || o.head === 'kerchief';
 const PARTS: Record<string, Part> = {
   tunic: { name: ['folk.tunic'], ...WOOL, of: (o) => o.cloth, shadow: true },
@@ -30,19 +31,22 @@ const PARTS: Record<string, Part> = {
   thigh: { name: ['folk.thigh'], ...WOOL, of: (o) => o.legs, two: true, shadow: true },
   boot: { name: ['folk.boot'], ...LEATHER, of: (o) => o.boots, two: true, shadow: true },
   head: { name: ['folk.head'], ...SKIN, of: (o) => o.skin, shadow: true },
-  eyes: { name: ['folk.eyes'], tile: TILE.plaster, tint: '#120c0a', grain: 4, of: () => '#ffffff' },
-  mouth: { name: ['folk.mouth'], tile: TILE.plaster, tint: '#4a1512', grain: 4, of: () => '#ffffff' },
+  lips: { name: ['folk.lips'], ...SKIN, of: (o) => '#' + new THREE.Color(o.skin).lerp(new THREE.Color('#9c3a34'), 0.42).multiplyScalar(0.88).getHexString() },
+  brows: { name: ['folk.brows'], ...LOCKS, bright: 1.5, of: (o) => o.hair },
+  eyes: { name: ['folk.white'], tile: TILE.skin, tint: '#e9e4dc', grain: 4, of: () => '#ffffff' },
+  iris: { name: ['folk.iris'], tile: TILE.skin, tint: '#ffffff', grain: 4, of: (o) => EYES[(o.hair.charCodeAt(2) + o.cloth.charCodeAt(3) + o.skin.charCodeAt(5)) % EYES.length] },
+  mouth: { name: ['folk.mouth'], tile: TILE.skin, tint: '#4a1512', grain: 4, of: () => '#ffffff' },
   crop: { name: ['folk.crop'], ...LOCKS, of: (o) => (o.head === 'crop' ? o.hair : null) },
   nape: { name: ['folk.nape'], ...LOCKS, of: (o) => (topped(o) ? o.hair : null) },
   bun: { name: ['folk.bun'], ...LOCKS, of: (o) => (o.head === 'bun' ? o.hair : null) },
   long: { name: ['folk.long'], ...LOCKS, of: (o) => (o.head === 'long' ? o.hair : null) },
   beard: { name: ['folk.beard'], ...LOCKS, of: (o) => (o.beard ? o.hair : null) },
-  straw: { name: ['folk.straw'], tile: TILE.thatch, tint: '#ffffff', bright: 1.6, grain: 2, of: (o) => (o.head === 'straw' ? o.hat : null), shadow: true },
+  straw: { name: ['folk.straw'], tile: TILE.thatch, tint: '#ffffff', bright: 2.2, grain: 5, of: (o) => (o.head === 'straw' ? o.hat : null), shadow: true },
   band: { name: ['folk.band'], ...WOOL, of: (o) => (o.head === 'straw' ? o.cloth : null) },
   cap: { name: ['folk.cap'], ...WOOL, of: (o) => (o.head === 'cap' ? o.hat : null) },
   kerchief: { name: ['folk.kerchief'], ...WOOL, of: (o) => (o.head === 'kerchief' ? o.hat : null) },
 };
-const ON_HEAD = ['head', 'crop', 'nape', 'bun', 'long', 'beard', 'straw', 'band', 'cap', 'kerchief'];
+const ON_HEAD = ['head', 'lips', 'brows', 'crop', 'nape', 'bun', 'long', 'beard', 'straw', 'band', 'cap', 'kerchief'];
 
 export class Figures {
   private meshes: Record<string, THREE.InstancedMesh> = {};
@@ -58,7 +62,10 @@ export class Figures {
   private s = new THREE.Vector3();
   private none = new THREE.Matrix4().makeScale(0, 0, 0);
 
-  constructor(scene: THREE.Scene, atlas: THREE.DataArrayTexture, outfits: Outfit[]) {
+  private young: boolean[];
+
+  constructor(scene: THREE.Scene, atlas: THREE.DataArrayTexture, outfits: (Outfit & { size?: number })[]) {
+    this.young = outfits.map((o) => (o.size ?? 1) < 0.8);
     const mat = sculptMaterial(atlas); mat.vertexColors = true;
     const c = new THREE.Color();
     for (const [key, p] of Object.entries(PARTS)) {
@@ -67,7 +74,7 @@ export class Figures {
       if (!n) continue;
       const look: Look = { tile: p.tile, tint: p.tint, bright: p.bright, grain: p.grain, glow: p.glow }, cast = new Cast();
       for (const name of p.name) cast.shape(name, [0, 0, 0], look);
-      if (key === 'eyes') cast.shape('folk.glint', [0, 0, 0], { tile: TILE.glow, tint: '#ffffff', glow: 0.8 });
+      if (key === 'iris') { cast.shape('folk.pupil', [0, 0, 0], { tile: TILE.skin, tint: '#0a0706', grain: 4 }); cast.shape('folk.glint', [0, 0, 0], { tile: TILE.glow, tint: '#ffffff', glow: 0.8 }); }
       const mesh = cast.build(mat, n);
       mesh.frustumCulled = mesh.visible = false; mesh.castShadow = !!p.shadow; mesh.receiveShadow = true;
       for (let i = 0; i < n; i++) mesh.setMatrixAt(i, this.none);
@@ -94,18 +101,19 @@ export class Figures {
     for (const k of ['tunic', 'belt', 'scarf']) this.put(k, i, body);
     this.joint(m, body, 0, 0, 0, (b.legL + b.legR) * 0.38, 0, 0);
     this.put('skirt', i, m); this.put('apron', i, body);
-    this.joint(skull, body, 0, NECK, 0, b.nod, b.twist, b.lean).scale(this.s.setScalar(1.14));
+    this.joint(skull, body, 0, NECK, 0, b.nod, b.twist, b.lean).scale(this.s.setScalar(this.young[i] ? 1.42 : 1.18));
     for (const k of ON_HEAD) this.put(k, i, skull);
-    this.put('eyes', i, m.makeScale(1, b.eyes, 1).setPosition(0, 0.2 * (1 - b.eyes), 0).premultiply(skull));
-    this.put('mouth', i, m.makeScale(b.mouth, b.mouth, Math.min(1, b.mouth * 3)).setPosition(0, 0.077 * (1 - b.mouth), 0).premultiply(skull));
+    m.makeScale(1, b.eyes, 1).setPosition(0, 0.194 * (1 - b.eyes), 0).premultiply(skull);
+    this.put('eyes', i, m); this.put('iris', i, m);
+    this.put('mouth', i, m.makeScale(b.mouth, b.mouth, Math.min(1, b.mouth * 3)).setPosition(0, 0.111 * (1 - b.mouth), 0).premultiply(skull));
     for (const s of [0, 1]) {
       const L = !s, side = L ? 1 : -1; // (they face +z, so their left is +x)
-      this.joint(m, body, side * 0.185, SHOULDER, 0, L ? b.armL : b.armR, 0, side * (L ? b.outL : b.outR));
+      this.joint(m, body, side * 0.183, SHOULDER, 0, L ? b.armL : b.armR, 0, side * (L ? b.outL : b.outR));
       this.put('arm', i, m, s);
-      this.put('fore', i, this.joint(n, m, 0, -0.205, 0, L ? b.elbowL : b.elbowR, 0, 0), s);
-      this.joint(m, root, side * 0.082, HIP - 0.03, 0, L ? b.legL : b.legR, 0, side * b.apart);
+      this.put('fore', i, this.joint(n, m, 0, -0.255, 0, L ? b.elbowL : b.elbowR, 0, 0), s);
+      this.joint(m, root, side * 0.084, HIP - 0.03, 0, L ? b.legL : b.legR, 0, side * b.apart);
       this.put('thigh', i, m, s);
-      this.put('boot', i, this.joint(n, m, 0, -0.28, 0, L ? b.kneeL : b.kneeR, 0, 0), s);
+      this.put('boot', i, this.joint(n, m, 0, -0.4, 0, L ? b.kneeL : b.kneeR, 0, 0), s);
     }
   }
   done() { for (const m of Object.values(this.meshes)) m.instanceMatrix.needsUpdate = true; }

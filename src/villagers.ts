@@ -60,22 +60,22 @@ export interface Ward { b: Building; label: string; min: THREE.Vector2; max: THR
 export interface Giant { big: number; scale: number; points: (THREE.Vector3 | null)[]; poses: (HandPose | null)[]; closed: boolean[]; inside: (x: number, z: number, pad?: number) => boolean; low: number; centre: THREE.Vector3 }
 
 const PEOPLE: ({ name: string; temper: Temper; size?: number } & Outfit)[] = [
-  { name: 'Marla', temper: 'brave', cloth: '#b8503a', trim: '#7a3428', legs: '#4a3a2c', boots: '#6a4428', skin: '#f0c8a0', hair: '#7a4a20', head: 'bun', hat: '', skirt: true, apron: '#f0e6cc' },
-  { name: 'Old Tobb', temper: 'cross', cloth: '#5a6a4a', trim: '#3c4a34', legs: '#4a4238', boots: '#5a3a24', skin: '#ecbf98', hair: '#d8d2c8', head: 'cap', hat: '#6a5a44', beard: true },
-  { name: 'Ysolde', temper: 'shy', cloth: '#7a4a8a', trim: '#5a3468', legs: '#3a3a4a', boots: '#5a3a2a', skin: '#f4d4b4', hair: '#c89040', head: 'long', hat: '', skirt: true },
-  { name: 'Pim', temper: 'merry', size: 0.68, cloth: '#e0a03a', trim: '#a86a24', legs: '#4a5a7a', boots: '#7a4a2a', skin: '#d8a070', hair: '#3a2a1c', head: 'crop', hat: '', scarf: '#c84a3a' },
-  { name: 'Hanne', temper: 'cross', cloth: '#3f6a9a', trim: '#2c4a70', legs: '#3a3a4a', boots: '#5a3a24', skin: '#f0c8a0', hair: '#a84a20', head: 'kerchief', hat: '#e8dcc0', skirt: true, apron: '#d8e0e6' },
-  { name: 'Corvin', temper: 'brave', cloth: '#8a3a34', trim: '#5a2420', legs: '#3a3432', boots: '#2e2420', skin: '#a86a42', hair: '#1c1a1c', head: 'crop', hat: '', beard: true, apron: '#6a4a30' },
-  { name: 'Little Wren', temper: 'merry', size: 0.66, cloth: '#5aa08a', trim: '#3c7a68', legs: '#5a5a62', boots: '#7a4a2a', skin: '#7a4a30', hair: '#1c1a1c', head: 'bun', hat: '', skirt: true },
-  { name: 'Brask', temper: 'cross', size: 1.1, cloth: '#7a6a58', trim: '#54483a', legs: '#4a3a2c', boots: '#3a2a20', skin: '#d8a070', hair: '#5a2a18', head: 'cap', hat: '#4a5a6a', beard: true, apron: '#54382a' },
-  { name: 'Odile', temper: 'shy', cloth: '#c86a7a', trim: '#8a4450', legs: '#3a3a4a', boots: '#6a4430', skin: '#f4d4b4', hair: '#3a2a1c', head: 'bun', hat: '', skirt: true, scarf: '#f0e0d0' },
-  { name: 'Fenn', temper: 'merry', cloth: '#5a8a4a', trim: '#3c6030', legs: '#6a5a3c', boots: '#5a3a24', skin: '#d8a070', hair: '#c89040', head: 'straw', hat: '#e8c878' },
-  { name: 'Sorrel', temper: 'merry', cloth: '#c8642c', trim: '#8a4420', legs: '#4a4238', boots: '#5a3a24', skin: '#a86a42', hair: '#7a2a14', head: 'long', hat: '', scarf: '#5a8a6a' },
-  { name: 'Goodwife Ash', temper: 'brave', cloth: '#6a6a78', trim: '#4a4a58', legs: '#3a3a4a', boots: '#4a3428', skin: '#ecbf98', hair: '#b0a8a0', head: 'kerchief', hat: '#a84a4a', skirt: true, apron: '#efe6d6' },
-  { name: 'Ivo', temper: 'shy', cloth: '#4a8a8a', trim: '#2e6060', legs: '#5a5a62', boots: '#5a3a24', skin: '#f0c8a0', hair: '#3a2a1c', head: 'cap', hat: '#8a6a3a' },
-  { name: 'Tamsin', temper: 'brave', cloth: '#d8b050', trim: '#9a7430', legs: '#4a3a2c', boots: '#6a4428', skin: '#7a4a30', hair: '#1c1a1c', head: 'straw', hat: '#f0d898', skirt: true },
-  { name: 'Rook', temper: 'cross', cloth: '#3c4a5c', trim: '#2a3440', legs: '#2e2e36', boots: '#2e2420', skin: '#f4d4b4', hair: '#1c1a1c', head: 'crop', hat: '', scarf: '#8a8a94' },
-  { name: 'Bettany', temper: 'merry', cloth: '#8a5aa0', trim: '#e0c8e8', legs: '#3a3a4a', boots: '#6a4430', skin: '#a86a42', hair: '#4a2a18', head: 'long', hat: '', skirt: true, apron: '#f4ead8' },
+  { name: 'Marla', temper: 'brave', cloth: '#a55e4f', trim: '#6d3d35', legs: '#453a31', boots: '#6a4428', skin: '#f0c8a0', hair: '#7a4a20', head: 'bun', hat: '', skirt: true, apron: '#f0e6cc' },
+  { name: 'Old Tobb', temper: 'cross', cloth: '#5e6952', trim: '#3d4638', legs: '#47423b', boots: '#5a3a24', skin: '#ecbf98', hair: '#d8d2c8', head: 'cap', hat: '#64594a', beard: true },
+  { name: 'Ysolde', temper: 'shy', cloth: '#775682', trim: '#563c60', legs: '#3d3d47', boots: '#5a3a2a', skin: '#f4d4b4', hair: '#c89040', head: 'long', hat: '', skirt: true },
+  { name: 'Pim', temper: 'merry', size: 0.68, cloth: '#c59953', trim: '#936939', legs: '#525d72', boots: '#7a4a2a', skin: '#d8a070', hair: '#3a2a1c', head: 'crop', hat: '', scarf: '#b15c51' },
+  { name: 'Hanne', temper: 'cross', cloth: '#4f6d8e', trim: '#374b65', legs: '#3d3d47', boots: '#5a3a24', skin: '#f0c8a0', hair: '#a84a20', head: 'kerchief', hat: '#e2d9c6', skirt: true, apron: '#d8e0e6' },
+  { name: 'Corvin', temper: 'brave', cloth: '#804844', trim: '#512c29', legs: '#393533', boots: '#2e2420', skin: '#a86a42', hair: '#1c1a1c', head: 'crop', hat: '', beard: true, apron: '#6a4a30' },
+  { name: 'Little Wren', temper: 'merry', size: 0.66, cloth: '#659586', trim: '#467064', legs: '#5b5b61', boots: '#7a4a2a', skin: '#7a4a30', hair: '#1c1a1c', head: 'bun', hat: '', skirt: true },
+  { name: 'Brask', temper: 'cross', size: 1.1, cloth: '#776c5f', trim: '#50483e', legs: '#453a31', boots: '#3a2a20', skin: '#d8a070', hair: '#5a2a18', head: 'cap', hat: '#4f5a65', beard: true, apron: '#54382a' },
+  { name: 'Odile', temper: 'shy', cloth: '#b77681', trim: '#7f4f57', legs: '#3d3d47', boots: '#6a4430', skin: '#f4d4b4', hair: '#3a2a1c', head: 'bun', hat: '', skirt: true, scarf: '#ebe0d5' },
+  { name: 'Fenn', temper: 'merry', cloth: '#618256', trim: '#405838', legs: '#635843', boots: '#5a3a24', skin: '#d8a070', hair: '#c89040', head: 'straw', hat: '#d6c08a' },
+  { name: 'Sorrel', temper: 'merry', cloth: '#b06c45', trim: '#794931', legs: '#47423b', boots: '#5a3a24', skin: '#a86a42', hair: '#7a2a14', head: 'long', hat: '', scarf: '#62826d' },
+  { name: 'Goodwife Ash', temper: 'brave', cloth: '#6e6e77', trim: '#4c4c56', legs: '#3d3d47', boots: '#4a3428', skin: '#ecbf98', hair: '#b0a8a0', head: 'kerchief', hat: '#995959', skirt: true, apron: '#efe6d6' },
+  { name: 'Ivo', temper: 'shy', cloth: '#568282', trim: '#365858', legs: '#5b5b61', boots: '#5a3a24', skin: '#f0c8a0', hair: '#3a2a1c', head: 'cap', hat: '#7d6747' },
+  { name: 'Tamsin', temper: 'brave', cloth: '#c1a563', trim: '#896f41', legs: '#453a31', boots: '#6a4428', skin: '#7a4a30', hair: '#1c1a1c', head: 'straw', hat: '#e2d2a6', skirt: true },
+  { name: 'Rook', temper: 'cross', cloth: '#46505d', trim: '#2e343c', legs: '#2f2f35', boots: '#2e2420', skin: '#f4d4b4', hair: '#1c1a1c', head: 'crop', hat: '', scarf: '#8c8c92' },
+  { name: 'Bettany', temper: 'merry', cloth: '#866595', trim: '#ddcde3', legs: '#3d3d47', boots: '#6a4430', skin: '#a86a42', hair: '#4a2a18', head: 'long', hat: '', skirt: true, apron: '#f4ead8' },
 ];
 
 /** What each kind of person says, and when. */
@@ -199,7 +199,7 @@ export class Villagers {
       const child = (o.size ?? 1) < 0.8;
       this.people.push({
         name: o.name, temper: o.temper, child, pos: new THREE.Vector3(), yaw: 0, state: 'stroll', goal: new THREE.Vector3(), shelter: null, t: 0, since: 0, phase: Math.random() * 6, speed: child ? 3.6 : 3.9 + Math.random() * 0.6,
-        size: (o.size ?? 0.96 + Math.random() * 0.08) * 1.12, shout: 0, quiet: 0, fall: 0, grow: 1, hand: -1, swing: new THREE.Vector2(), sway: new THREE.Vector2(), vel: new THREE.Vector3(), turn: new THREE.Quaternion(), spin: new THREE.Vector3(), dizzy: 0, bearing: { ...AT_EASE }, blink: Math.random() * 4,
+        size: (o.size ?? 0.96 + Math.random() * 0.08) * 1.03, shout: 0, quiet: 0, fall: 0, grow: 1, hand: -1, swing: new THREE.Vector2(), sway: new THREE.Vector2(), vel: new THREE.Vector3(), turn: new THREE.Quaternion(), spin: new THREE.Vector3(), dizzy: 0, bearing: { ...AT_EASE }, blink: Math.random() * 4,
       });
     }
   }
@@ -410,7 +410,7 @@ export class Villagers {
   private freeSpot(out: THREE.Vector3, r: number) {
     for (let i = 0; i < 30; i++) {
       const a = Math.random() * 6.283, d = 3 + Math.random() * r, x = this.middle.x + Math.cos(a) * d, z = this.middle.z + Math.sin(a) * d;
-      if (this.blocked(x, z, 0.8) || this.stage.terrain.waterDepth(x, z) > 0) continue;
+      if (this.blocked(x, z, 0.8) || this.thicket(x, z, 0.4) || this.stage.terrain.waterDepth(x, z) > 0) continue;
       out.set(x, this.stage.ground(x, z), z);
       return;
     }
@@ -435,13 +435,25 @@ export class Villagers {
     if (best) p.goal.copy(best.door); else if (threat) p.goal.copy(p.pos).add(this.v.subVectors(p.pos, threat).setY(0).setLength(12));
   }
 
+  /** What grows or lies at a spot, and has to be walked round. */
+  thicket: (x: number, z: number, pad?: number) => { x: number; z: number; r: number } | null = () => null;
   /** One step toward the goal, going round houses. */
   private step(p: Person, speed: number, dt: number) {
     if (Math.hypot(p.goal.x - p.pos.x, p.goal.z - p.pos.z) < 0.25) return true;
     const to = detour(p.pos, p.goal, this.up, 0.5, 5, this.v), deep = this.stage.terrain.waterDepth(p.pos.x, p.pos.z) > 0.35;
     this.face(p, Math.atan2(to.x - p.pos.x, to.z - p.pos.z), 9, dt);
     const diff = Math.abs(wrap(Math.atan2(to.x - p.pos.x, to.z - p.pos.z) - p.yaw));
-    const s = speed * dt * (diff > 1.4 ? 0.3 : 1), nx = p.pos.x + Math.sin(p.yaw) * s, nz = p.pos.z + Math.cos(p.yaw) * s;
+    const s = speed * dt * (diff > 1.4 ? 0.3 : 1);
+    let nx = p.pos.x + Math.sin(p.yaw) * s, nz = p.pos.z + Math.cos(p.yaw) * s;
+    // round a bush, not through it: they follow its edge, whichever way is shorter
+    const t = this.thicket(nx, nz);
+    if (t) {
+      if (Math.hypot(p.goal.x - t.x, p.goal.z - t.z) < t.r + 0.3) return true;
+      const k = t.r + 0.25, here = Math.atan2(p.pos.z - t.z, p.pos.x - t.x), on = here + Math.sign(wrap(Math.atan2(p.goal.z - t.z, p.goal.x - t.x) - here) || 1) * s / k;
+      nx = t.x + Math.cos(on) * k; nz = t.z + Math.sin(on) * k;
+      const jump = Math.hypot(nx - p.pos.x, nz - p.pos.z), most = s * 1.6; // eased out, never thrown
+      if (jump > most) { nx = p.pos.x + (nx - p.pos.x) / jump * most; nz = p.pos.z + (nz - p.pos.z) / jump * most; }
+    }
     if ((deep || this.stage.terrain.waterDepth(nx, nz) < 0.35) && !this.stage.terrain.isVoid(nx, nz) && (!this.giant || this.giant.inside(nx, nz, 0.4) || !this.giant.inside(p.pos.x, p.pos.z, 0.4))) { p.pos.x = nx; p.pos.z = nz; } else { p.yaw += 2.4 * dt * 9; p.goal.copy(this.middle); }
     p.pos.y = this.floor(p.pos.x, p.pos.z);
     p.phase += s * 3.4 / p.size;

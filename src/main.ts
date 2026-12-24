@@ -64,7 +64,7 @@ import { Boundary } from './boundary';
 import { Room } from './room';
 import { BodyMoves, type BodyMove } from './moves';
 import { Titan } from './titan';
-import { clearLight, plainEyes } from './eyes';
+import { clearLight, plainEyes, shutter } from './eyes';
 import { Locomotion, type MoveInput } from './locomotion';
 import { AimGuide } from './aim';
 
@@ -625,6 +625,7 @@ async function start() {
   });
   horde.onFirestorm = (at) => bending.firestorm(at);
   const folk = new Villagers(stage, village.buildings, atlas);
+  folk.thicket = world.thicket;
   table.folk = folk; table.sky.bending = bending;
   let lived = '';
   /** On a quiet day the people of the town go about their business. */
@@ -1334,12 +1335,15 @@ async function start() {
 
   /** The pictures for the results are of the battle, and not of what the player reads. */
   const snap = (dt: number) => stage.tally.expose(dt, renderer, scene, [player, ui.board, ring.group, cinema.board, hud.board, voices.board]);
+  const shut = shutter();
+  scene.add(shut);
   let last = performance.now();
   renderer.setAnimationLoop((now: number) => {
     const dt = Math.min(Math.max((now - last) / 1000, 0), 0.05);
     last = now;
     frame(dt);
     snap(dt);
+    shut.visible = renderer.xr.isPresenting && !throughIt() && blend() !== 'opaque';
     renderer.render(scene, camera);
   });
 

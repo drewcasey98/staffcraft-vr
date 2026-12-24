@@ -14,8 +14,12 @@ export const TILE = {
   leaves: 26, bark: 27, crag: 28, soil: 29, snow: 30, needles: 31,
   // what sculpted armour is made of
   steel: 32,
+  // what the years leave on a wall: soft clouds in red, streaks of rain in green
+  age: 33,
+  // what the townspeople are made of
+  linen: 34, skin: 35,
 } as const;
-const LAYERS = 33;
+const LAYERS = 36;
 /** The tiles are laid out on a 256-square, painted at twice that, and carved (relief) at that size. */
 const S = 256;
 const PX = 512;
@@ -125,15 +129,20 @@ function courses(g: G, h: G, r: () => number, rows: number, per: number, paint: 
   }
 }
 
-/** Scars, chips and pits: dark in the paint, cut into the relief. */
+/** Scars, chips and pits: dark in the paint, cut into the relief. No two have the same outline, and the wider they are the shallower they lie. */
 function wear(g: G, h: G, r: () => number, n: number, size: number, tone = 0.12) {
+  const deep = Math.min(1, 8 / size);
   for (let i = 0; i < n; i++) {
-    const w = size * (0.3 + r()), q = w * (0.4 + r() * 0.6), a = r() * 3.1;
-    const up = r() < 0.35, k = 0.5 + r() * 0.5;
-    wrap(r() * S, r() * S, w, q, (x, y) => {
-      for (const [c, col] of [[g, up ? `rgba(255,250,240,${tone * k})` : `rgba(30,22,14,${tone * k})`], [h, up ? `rgba(255,255,255,${0.14 * k})` : `rgba(0,0,0,${0.2 * k})`]] as const) {
-        c.fillStyle = col; c.beginPath(); c.ellipse(x + w / 2, y + q / 2, w / 2, q / 2, a, 0, 7); c.fill();
-      }
+    const w = size * (0.3 + r()), q = w * (0.35 + r() * 0.6), a = r() * 6.28;
+    const up = r() < 0.35, k = 0.5 + r() * 0.5, rim = Array.from({ length: 9 }, () => 0.55 + r() * 0.75);
+    const blot = (c: G, x: number, y: number, s: number) => {
+      const at = (j: number) => { const t = (j / 9) * 6.283, d = rim[((j % 9) + 9) % 9] * s, X = Math.cos(t) * d * w / 2, Y = Math.sin(t) * d * q / 2; return [x + w / 2 + X * Math.cos(a) - Y * Math.sin(a), y + q / 2 + X * Math.sin(a) + Y * Math.cos(a)] as const; };
+      c.beginPath();
+      for (let j = 0; j < 9; j++) { const [x0, y0] = at(j), [x1, y1] = at(j + 1); if (j === 0) { const [xz, yz] = at(-1); c.moveTo((xz + x0) / 2, (yz + y0) / 2); } c.quadraticCurveTo(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2); }
+      c.closePath(); c.fill();
+    };
+    wrap(r() * S - size * 0.5, r() * S - size * 0.5, w * 1.4, w * 1.4, (x, y) => {
+      for (const [c, col] of [[g, up ? `rgba(255,250,240,${tone * k * 0.5})` : `rgba(30,22,14,${tone * k * 0.5})`], [h, up ? `rgba(255,255,255,${0.08 * k * deep})` : `rgba(0,0,0,${0.13 * k * deep})`]] as const) { c.fillStyle = col; blot(c, x, y, 1); blot(c, x, y, 0.66); }
     });
   }
 }
@@ -141,9 +150,10 @@ function wear(g: G, h: G, r: () => number, n: number, size: number, tone = 0.12)
 /** Cracks, thin and forking. */
 function cracks(g: G, h: G, r: () => number, n: number, deep = 0.6) {
   for (let i = 0; i < n; i++) {
-    let x = r() * S, y = r() * S; const path: [number, number][] = [[x, y]];
-    for (let k = 0; k < 7; k++) { x += (r() - 0.5) * 46; y += (r() - 0.5) * 46; path.push([x, y]); }
-    for (const [c, w, a] of [[g, 1.4, 0.4], [h, 2.6, deep * 0.6], [h, 1.2, deep]] as const) {
+    let x = r() * S, y = r() * S, d = r() * 6.28; const path: [number, number][] = [[x, y]];
+    // it wanders, but keeps going the way it set out
+    for (let k = 0; k < 16; k++) { const l = 3 + r() * 9, t = d + (r() - 0.5) * 1.7; x += Math.cos(t) * l; y += Math.sin(t) * l; d += (r() - 0.5) * 0.5; path.push([x, y]); }
+    for (const [c, w, a] of [[g, 0.8, 0.36], [h, 1.6, deep * 0.5], [h, 0.8, deep]] as const) {
       c.strokeStyle = `rgba(8,6,4,${a})`; c.lineWidth = w; c.beginPath(); path.forEach(([px, py], j) => (j ? c.lineTo(px, py) : c.moveTo(px, py))); c.stroke();
     }
   }
@@ -193,14 +203,14 @@ function stud(g: G, h: G, x: number, y: number, q: number, col: string) {
 
 /** How deep each tile is carved (metres), how much it shines, and how rough its grain is. Tiles left out take their relief from their paint. */
 const CUT: Record<number, [deep: number, gloss: number, grain: number]> = {
-  [TILE.stone]: [0.032, 0.16, 0.5], [TILE.cobble]: [0.05, 0.3, 0.35], [TILE.timber]: [0.04, 0.08, 0.3], [TILE.plaster]: [0.014, 0.05, 0.6], [TILE.planks]: [0.022, 0.16, 0.2], [TILE.beam]: [0.02, 0.14, 0.25],
+  [TILE.stone]: [0.034, 0.14, 0.95], [TILE.cobble]: [0.05, 0.3, 0.35], [TILE.timber]: [0.04, 0.08, 0.3], [TILE.plaster]: [0.014, 0.05, 0.8], [TILE.planks]: [0.022, 0.16, 0.2], [TILE.beam]: [0.02, 0.14, 0.25],
   [TILE.roof]: [0.045, 0.22, 0.3], [TILE.thatch]: [0.04, 0.05, 0.2], [TILE.door]: [0.045, 0.24, 0.2], [TILE.window]: [0.05, 0.5, 0.05], [TILE.hay]: [0.035, 0.05, 0.2], [TILE.golem]: [0.045, 0.14, 0.6],
-  [TILE.ice]: [0.02, 0.72, 0.1], [TILE.crate]: [0.04, 0.12, 0.2], [TILE.brick]: [0.026, 0.12, 0.6], [TILE.cloth]: [0.012, 0.06, 0.2], [TILE.glow]: [0, 0, 0], [TILE.marble]: [0.006, 0.6, 0.1],
+  [TILE.ice]: [0.02, 0.72, 0.1], [TILE.crate]: [0.04, 0.12, 0.2], [TILE.brick]: [0.026, 0.12, 0.6], [TILE.cloth]: [0.012, 0.06, 0.2], [TILE.glow]: [0, 0, 0], [TILE.age]: [0, 0, 0], [TILE.linen]: [0.01, 0.05, 0.2], [TILE.skin]: [0.004, 0.34, 0.1], [TILE.marble]: [0.012, 0.4, 0.5],
   [TILE.metal]: [0.02, 0.8, 0.25], [TILE.lava]: [0.05, 0.1, 0.2], [TILE.earth]: [0.05, 0.1, 0.6], [TILE.flowers]: [0.04, 0.1, 0.2], [TILE.plate]: [0.03, 0.88, 0.12], [TILE.scales]: [0.05, 0.6, 0.15],
   [TILE.hide]: [0.03, 0.3, 0.5], [TILE.bone]: [0.02, 0.35, 0.3], [TILE.leaves]: [0.05, 0.3, 0.1], [TILE.bark]: [0.05, 0.08, 0.4], [TILE.crag]: [0.05, 0.12, 0.7], [TILE.soil]: [0.03, 0.08, 0.7], [TILE.snow]: [0.02, 0.4, 0.4], [TILE.needles]: [0.035, 0.18, 0.1], [TILE.steel]: [0.02, 0.86, 0.2],
 };
 /** Tiles carved by hand below. */
-const CARVED = new Set<number>([TILE.stone, TILE.cobble, TILE.timber, TILE.plaster, TILE.planks, TILE.beam, TILE.roof, TILE.door, TILE.window, TILE.crate, TILE.brick, TILE.metal, TILE.plate, TILE.scales, TILE.marble, TILE.leaves, TILE.bark, TILE.crag, TILE.soil, TILE.snow, TILE.needles, TILE.cloth, TILE.golem, TILE.earth, TILE.steel]);
+const CARVED = new Set<number>([TILE.thatch, TILE.age, TILE.linen, TILE.skin, TILE.stone, TILE.cobble, TILE.timber, TILE.plaster, TILE.planks, TILE.beam, TILE.roof, TILE.door, TILE.window, TILE.crate, TILE.brick, TILE.metal, TILE.plate, TILE.scales, TILE.marble, TILE.leaves, TILE.bark, TILE.crag, TILE.soil, TILE.snow, TILE.needles, TILE.cloth, TILE.golem, TILE.earth, TILE.steel]);
 
 /** Broken rock: facets leaning every way, split by cracks. */
 function facets(g: G, h: G, r: () => number, n: number, hue: number, sat: number, lo: number, hi: number) {
@@ -217,9 +227,21 @@ function facets(g: G, h: G, r: () => number, n: number, hue: number, sat: number
 }
 
 const PAINT: Record<number, (g: G, r: () => number, h: G) => void> = {
+  [TILE.age]: (g, r) => {
+    const n = grainCanvas();
+    g.fillStyle = '#000'; g.fillRect(0, 0, S, S);
+    g.globalCompositeOperation = 'lighter';
+    // red: clouds. Green: the same, drawn out down the wall
+    const tint = (c: string, from: CanvasImageSource) => { const t = document.createElement('canvas'); t.width = t.height = S; const x = t.getContext('2d')!; x.drawImage(from, 0, 0, S, S); x.globalCompositeOperation = 'multiply'; x.fillStyle = c; x.fillRect(0, 0, S, S); g.drawImage(t, 0, 0, S, S); };
+    tint('#ff0000', n);
+    const long = document.createElement('canvas'); long.width = long.height = S; const l = long.getContext('2d')!;
+    for (let i = 0; i < 260; i++) { const x = r() * S, y = r() * S, t = 40 + r() * 150, w = 1 + r() * r() * 12, k = r() * 0.35; for (const oy of [0, -S]) { const f = l.createLinearGradient(0, y + oy, 0, y + oy + t); f.addColorStop(0, `rgba(255,255,255,${k})`); f.addColorStop(1, 'rgba(255,255,255,0)'); l.fillStyle = f; for (const ox of [0, -S]) l.fillRect(x + ox, y + oy, w, t); } }
+    tint('#00ff00', long);
+    g.globalCompositeOperation = 'source-over';
+  },
   [TILE.stone]: (g, r, h) => {
-    courses(g, h, r, 4, 2, () => hsl(35 + r() * 8, 11 + r() * 8, 64 + r() * 18), '#8a7c68', 4, 0.34, 2.2, 4);
-    wear(g, h, r, 130, 22, 0.1); wear(g, h, r, 260, 5, 0.2);
+    courses(g, h, r, 5, 3, () => hsl(30 + r() * 14, 7 + r() * 9, 56 + r() * 22), '#7d7364', 4.5, 0.62, 2.6, 3.4);
+    wear(g, h, r, 150, 26, 0.14); wear(g, h, r, 420, 4, 0.22);
     speckle(g, r, 1600, 0.08, 0.1, 2);
   },
   [TILE.flowers]: (g, r) => {
@@ -292,10 +314,19 @@ const PAINT: Record<number, (g: G, r: () => number, h: G) => void> = {
     }
     wear(g, h, r, 90, 9, 0.16); speckle(g, r, 1300, 0.08, 0.1, 2);
   },
-  [TILE.thatch]: (g, r) => {
-    g.fillStyle = '#a88a48'; g.fillRect(0, 0, S, S);
-    for (let i = 0; i < 900; i++) { g.strokeStyle = hsl(40 + r() * 10, 45, 32 + r() * 34, 0.7); g.lineWidth = 1 + r(); const x = r() * S, y = r() * S; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 6, y + 18 + r() * 30); g.stroke(); }
-    for (let y = 0; y < S; y += 64) { g.fillStyle = 'rgba(40,25,5,0.25)'; g.fillRect(0, y, S, 7); }
+  [TILE.thatch]: (g, r, h) => {
+    // bundles of reed laid from the eaves up, every straw drawn, the ends of each layer ragged and thrown into shade by the next
+    g.fillStyle = '#4a3f2c'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.2); h.fillRect(0, 0, S, S);
+    const rows = 4, rh = S / rows;
+    for (let row = rows - 1; row >= 0; row--) for (let i = 0; i < 620; i++) {
+      const x = r() * S, bunch = Math.sin(x * 0.147 + row * 2.1) * 4 + Math.sin(x * 0.39 + row) * 2.5, end = row * rh + rh + 8 + bunch + (r() - 0.3) * 9, len = rh * (0.8 + r() * 0.5), l = 34 + r() * 30, up = 0.45 + r() * 0.5, sway = (r() - 0.5) * 7, w = 0.9 + r() * 1.1;
+      wrap(x - 6, end - len, 12, len, (X, Y) => {
+        const gr = g.createLinearGradient(0, Y, 0, Y + len); gr.addColorStop(0, hsl(38, 18, l * 0.45)); gr.addColorStop(0.45, hsl(39 + r() * 6, 24, l)); gr.addColorStop(1, hsl(40, 26, l * 1.12));
+        const hr = h.createLinearGradient(0, Y, 0, Y + len); hr.addColorStop(0, grey(0.12)); hr.addColorStop(1, grey(up));
+        for (const [c, f] of [[g, gr], [h, hr]] as const) { c.strokeStyle = f; c.lineWidth = w; c.beginPath(); c.moveTo(X + 6, Y); c.lineTo(X + 6 + sway, Y + len); c.stroke(); }
+      });
+    }
+    wear(g, h, r, 40, 34, 0.12);
   },
   [TILE.door]: (g, r, h) => {
     g.fillStyle = '#1d140e'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.1); h.fillRect(0, 0, S, S);
@@ -343,6 +374,23 @@ const PAINT: Record<number, (g: G, r: () => number, h: G) => void> = {
     courses(g, h, r, 9, 4, () => hsl(9 + r() * 9, 38 + r() * 12, 32 + r() * 15), '#b0a28d', 3.4, 0.16, 1.2, 2.2);
     wear(g, h, r, 200, 7, 0.18); wear(g, h, r, 40, 26, 0.09); speckle(g, r, 1500, 0.08, 0.12, 2);
   },
+  [TILE.linen]: (g, r, h) => {
+    // homespun: thread over thread, some thicker than others, and faded in places
+    g.fillStyle = '#d2cdc4'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.4); h.fillRect(0, 0, S, S);
+    for (const up of [0, 1]) for (let i = 0; i < S; i += 2) {
+      const a = r();
+      h.fillStyle = `rgba(255,255,255,${0.12 + a * 0.3})`; g.fillStyle = a < 0.5 ? `rgba(0,0,0,${0.02 + a * 0.05})` : `rgba(255,255,255,${(a - 0.5) * 0.08})`;
+      for (const c of [g, h]) if (up) c.fillRect(i, 0, 1.1, S); else c.fillRect(0, i, S, 1.1);
+    }
+    wear(g, h, r, 30, 60, 0.12);
+  },
+  [TILE.skin]: (g, r, h) => {
+    g.fillStyle = '#f2ece8'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.7); h.fillRect(0, 0, S, S);
+    // blood close under it here and there, freckles, and pores
+    for (let i = 0; i < 60; i++) { const w = 20 + r() * 50; wrap(r() * S - w / 2, r() * S - w / 2, w, w, (x, y) => { const f = g.createRadialGradient(x + w / 2, y + w / 2, 0, x + w / 2, y + w / 2, w / 2); f.addColorStop(0, r() < 0.6 ? 'rgba(226,130,110,0.14)' : 'rgba(255,244,220,0.16)'); f.addColorStop(1, 'rgba(255,220,200,0)'); g.fillStyle = f; g.fillRect(x, y, w, w); }); }
+    for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(120,60,30,${r() * 0.12})`; g.beginPath(); g.arc(r() * S, r() * S, 0.6 + r() * 1.3, 0, 7); g.fill(); }
+    for (let i = 0; i < 2600; i++) { h.fillStyle = `rgba(0,0,0,${0.08 + r() * 0.16})`; h.fillRect(r() * S, r() * S, 1.1, 1.1); }
+  },
   [TILE.cloth]: (g, r, h) => {
     g.fillStyle = '#d8d2c8'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.5); h.fillRect(0, 0, S, S);
     for (let x = 0; x < S; x += 64) { g.fillStyle = 'rgba(0,0,0,0.16)'; g.fillRect(x, 0, 30, S); }
@@ -352,10 +400,10 @@ const PAINT: Record<number, (g: G, r: () => number, h: G) => void> = {
   },
   [TILE.glow]: (g) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S); },
   [TILE.marble]: (g, r, h) => {
-    g.fillStyle = '#e4e2dc'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.8); h.fillRect(0, 0, S, S);
+    g.fillStyle = '#c6c0b2'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.8); h.fillRect(0, 0, S, S);
     for (let i = 0; i < 30; i++) { g.fillStyle = `rgba(150,155,170,${r() * 0.08})`; g.beginPath(); g.ellipse(r() * S, r() * S, 20 + r() * 50, 8 + r() * 20, 0.7, 0, 7); g.fill(); }
     for (let i = 0; i < 16; i++) { g.strokeStyle = `rgba(110,115,125,${0.15 + r() * 0.3})`; g.lineWidth = 0.6 + r() * 2; let x = r() * S, y = r() * S; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 7; k++) { x += (r() - 0.3) * 50; y += (r() - 0.3) * 40; g.lineTo(x, y); } g.stroke(); }
-    wear(g, h, r, 14, 7, 0.1);
+    wear(g, h, r, 60, 20, 0.12); wear(g, h, r, 120, 4, 0.16); speckle(g, r, 1200, 0.07, 0.1, 2);
   },
   [TILE.metal]: (g, r, h) => {
     g.fillStyle = '#3c3f46'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.7); h.fillRect(0, 0, S, S);
@@ -772,12 +820,28 @@ export function pieceMaterial(atlas: THREE.DataArrayTexture, solid = false): THR
       diffuseColor *= texel;
       gloss = mix(cut.a, 0.62, uWet * (0.35 + 0.65 * cut.b));
       diffuseColor.rgb *= 1.0 - 0.3 * uWet * (1.0 - cut.a);
+      // the years: every wall is lighter here and darker there, rain has run down it, and its foot is damp and green
+      if (vGlow.y < 0.5 && vGlow.x == 0.0) {
+        vec3 wallN = faceN * mat3(viewMatrix);
+        float flatTop = smoothstep(0.35, 0.7, wallN.y), foot = 1.0 - smoothstep(0.05, 1.3, vWy);
+        vec2 old = sqrt(texture(uAtlas, vec3(vTileUv.xy * 0.23 + 0.17, ${TILE.age}.0)).rg);
+        vec2 run = sqrt(texture(uAtlas, vec3(vTileUv.xy * vec2(0.61, 0.31), ${TILE.age}.0)).rg);
+        float cloud = old.r * 0.65 + run.r * 0.35;
+        diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))), diffuseColor.rgb, 0.74);
+        diffuseColor.rgb *= 0.66 + 0.68 * cloud;
+        diffuseColor.rgb *= 1.0 - (0.42 * run.g * (1.0 - flatTop)) * (0.4 + cloud);
+        float moss = smoothstep(0.52, 0.72, cloud * 0.75 + foot * 0.3 + flatTop * 0.12) * max(foot * 0.8, flatTop * 0.5) * step(-0.5, wallN.y);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.095, 0.03) * (0.6 + texel.g), moss * 0.75);
+        gloss *= 1.0 - 0.6 * moss;
+      }
       // edges are worn round, with a dark joint where one block meets the next
       vec2 toEdge = vFace.zw - abs(vFace.xy);
       float round = min(0.035, 0.3 * min(vFace.z, vFace.w));
       vec2 bend = smoothstep(vec2(round), vec2(0.0), toEdge);
       float seam = smoothstep(0.0, round * 0.7, min(toEdge.x, toEdge.y));
-      diffuseColor.rgb *= mix(0.62, 1.0, seam) * (1.0 + 0.16 * max(bend.x, bend.y) * seam);
+      // a wall is built of large panels: where two of those meet hardly shows
+      float panel = smoothstep(0.35, 0.6, min(vFace.z, vFace.w)); bend *= 1.0 - 0.8 * panel;
+      diffuseColor.rgb *= mix(mix(0.62, 0.95, panel), 1.0, seam) * (1.0 + 0.16 * max(bend.x, bend.y) * seam);
       diffuseColor.rgb *= mix(0.8, 1.0, smoothstep(-0.2, 0.9, vWy));`)
       .replace('#include <normal_fragment_maps>', `
       normal = normalize(normal + vAlong * (bend.x * sign(vFace.x) * 0.9 - (cut.r - 0.502) * 4.0) + vUp * (bend.y * sign(vFace.y) * 0.9 - (cut.g - 0.502) * 4.0));`)

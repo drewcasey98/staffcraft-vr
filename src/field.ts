@@ -84,17 +84,17 @@ export class Meadow {
 
   constructor(scene: THREE.Scene, terrain: Terrain, tufts: number) {
     this.tufts = tufts;
-    this.blooms = Math.round(tufts * 0.8);
+    this.blooms = Math.round(tufts * 0.6);
 
     // --- a tuft: seven blades leaning their own ways
     const pos: number[] = [], col: number[] = [], idx: number[] = [];
-    const base = new THREE.Color('#0e3a1c'), mid = new THREE.Color('#2b7a2b'), tip = new THREE.Color('#82bf44');
-    for (let b = 0; b < 10; b++) {
+    const base = new THREE.Color('#1c2a10'), mid = new THREE.Color('#4b602d'), tip = new THREE.Color('#9c9c5c');
+    for (let b = 0; b < 12; b++) {
       const a = Math.random() * 6.28, r = b === 0 ? 0 : 0.08 + Math.random() * 0.3;
       const ox = Math.cos(a) * r, oz = Math.sin(a) * r;
       const face = Math.random() * 6.28, wx = Math.cos(face), wz = Math.sin(face);
       const lean = 0.04 + Math.random() * 0.14, la = Math.random() * 6.28, lx = Math.cos(la) * lean, lz = Math.sin(la) * lean;
-      const h = 0.2 + Math.random() * 0.22, wd = 0.013 + Math.random() * 0.011;
+      const h = 0.2 + Math.random() * 0.22, wd = 0.008 + Math.random() * 0.008;
       const v = pos.length / 3, shade = 0.85 + Math.random() * 0.3;
       const rows: [number, number, THREE.Color][] = [[0, wd, base], [0.5, wd * 0.75, mid], [1, 0, tip]];
       for (const [t, half, c] of rows) {
@@ -115,7 +115,7 @@ export class Meadow {
       float up = position.y / 0.4;
       // meadows run from fresh yellow-green to deep green in drifts; frost whitens the tips, fire blackens
       float patch2 = texture2D(uDetail, w * 0.0063 + 0.37).g;
-      vColor.rgb *= mix(vec3(0.62, 0.9, 0.74), vec3(1.2, 1.07, 0.56), patch_) * mix(vec3(0.8, 0.92, 0.95), vec3(1.1, 1.06, 0.9), smoothstep(0.3, 0.7, patch2));
+      vColor.rgb *= mix(vec3(0.72, 0.92, 0.8), vec3(1.22, 1.04, 0.72), patch_) * mix(vec3(0.8, 0.92, 0.95), vec3(1.1, 1.06, 0.9), smoothstep(0.3, 0.7, patch2));
       vColor.rgb = mix(vColor.rgb, vec3(dot(vColor.rgb, vec3(0.4, 0.5, 0.1))), uGrass.w) * uGrass.rgb;
       vColor.rgb = mix(vColor.rgb, vec3(0.9, 0.97, 1.0), st.g * (0.35 + 0.65 * up));
       vColor.rgb = mix(vColor.rgb, vec3(0.03, 0.025, 0.02), min(1.0, st.r * 1.6));
@@ -134,7 +134,7 @@ export class Meadow {
     fp.push(centre.x, centre.y + 0.44, centre.z); fc.push(-1, -1, -1); // negative marks the eye of the flower
     const P = 10;
     for (let i = 0; i < P; i++) {
-      const a = (i / P) * 6.283, rad = i % 2 ? 0.04 : 0.03;
+      const a = (i / P) * 6.283, rad = i % 2 ? 0.024 : 0.017;
       const p = new THREE.Vector3(Math.cos(a) * rad, i % 2 ? 0.004 : 0, Math.sin(a) * rad).applyMatrix4(tilt);
       fp.push(p.x, p.y + 0.44, p.z); fc.push(1, 1, 1);
     }

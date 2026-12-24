@@ -40,6 +40,22 @@ export function plainEyes(renderer: THREE.WebGLRenderer) {
  */
 export function clearLight(renderer: THREE.WebGLRenderer) {
   const gl = renderer.getContext(), each = gl.blendFuncSeparate.bind(gl), both = gl.blendFunc.bind(gl);
-  gl.blendFuncSeparate = (src, dst, srcA, dstA) => (dst === gl.ONE ? each(src, dst, gl.ZERO, gl.ONE) : each(src, dst, srcA, dstA));
+  gl.blendFuncSeparate = (src, dst, srcA, dstA) => (dst === gl.ONE && src !== gl.ZERO ? each(src, dst, gl.ZERO, gl.ONE) : each(src, dst, srcA, dstA));
   gl.blendFunc = (src, dst) => (dst === gl.ONE ? each(src, dst, gl.ZERO, gl.ONE) : both(src, dst));
+}
+
+/**
+ * The last thing drawn while the valley hides the real room completely, in a
+ * session that could show it. Smoke, glass and the edges of leaves leave the
+ * picture a little see-through, and the living room would sparkle there. This
+ * closes it without touching a colour.
+ */
+export function shutter(): THREE.Mesh {
+  const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }',
+    transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.ZeroFactor,
+  }));
+  m.frustumCulled = false; m.renderOrder = 1e6; m.visible = false;
+  return m;
 }

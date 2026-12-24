@@ -46,7 +46,7 @@ export class Sliceable {
     transform: THREE.Matrix4,
     private capColor: THREE.ColorRepresentation,
     private mode: SliceMode,
-    private opts: { fog?: boolean; shadow?: boolean; glow?: boolean } = {},
+    private opts: { fog?: boolean; shadow?: boolean; glow?: boolean; /** How its shadow is drawn, where that is not simply its outline. */ depth?: THREE.Material } = {},
   ) {
     this.home.copy(transform);
     if (!geo.boundingSphere) geo.computeBoundingSphere();
@@ -74,6 +74,7 @@ export class Sliceable {
       this.parent.add(m);
     }
     front.castShadow = !!this.opts.shadow;
+    if (this.opts.depth) front.customDepthMaterial = this.opts.depth;
     back.visible = local.length > 0;
     const part: Part = {
       front, back, local, world,

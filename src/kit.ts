@@ -13,7 +13,7 @@ import { barn, chapel, inn, raise, smithy, watchtower, waters, type Village } fr
  */
 export type KitId = 'cottage' | 'shop' | 'tall' | 'inn' | 'barn' | 'windmill' | 'chapel' | 'tower' | 'smithy' | 'stall' | 'wall' | 'gate' | 'tree' | 'fence' | 'lamp' | 'cart' | 'bench' | 'hay';
 export interface Kit { id: KitId; name: string; /** Half its length and half its depth, and how tall it is. */ w: number; d: number; tall: number; make(t: Town, x: number, z: number, yaw: number): void }
-const CLOTHS = ['#d8523a', '#3f78c8', '#e0b23a', '#58a070', '#a868c8'], PALE = col('#fff4e0');
+const CLOTHS = ['#b0543e', '#4c6e98', '#c09a50', '#62886c', '#86668e'], PALE = col('#fff4e0');
 
 export const KITS: Kit[] = [
   { id: 'cottage', name: 'Cottage', w: 3.7, d: 3, tall: 5, make: (t, x, z, a) => dwelling(t, x, z, a, 'cottage') },
@@ -45,7 +45,7 @@ function rampart(t: Town, x: number, z: number, yaw: number) {
   t.building('wall', b, 2);
 }
 function gatehouse(t: Town, x: number, z: number, yaw: number) {
-  const b = new Builder(t.ph, x, z, yaw, t.keepouts).clear(2, -3.2, 0).clear(2, 3.2, 0), roof = vary(col('#3f5f9e'), 0.1);
+  const b = new Builder(t.ph, x, z, yaw, t.keepouts).clear(2, -3.2, 0).clear(2, 3.2, 0), roof = vary(col('#46587c'), 0.1);
   for (const s of [-1, 1]) {
     const top = shaft(b, s * 3.1, 0, 2.3, 2.5, 6, { tint: PALE, thick: 0.4, door: false, windows: [4] });
     b.box(s * 3.1, top + 0.1, 0, 2.9, 0.2, 3.1, TILE.stone, { tint: col('#d8d4cc') });

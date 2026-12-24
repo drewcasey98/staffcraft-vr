@@ -96,15 +96,15 @@ export function waters({ ph, keepouts }: Town) {
     }
     for (const s of [-1, 1]) b.box(s * 1.15, 1.2, 0, 0.14, 2.4, 0.14, TILE.beam);
     b.box(0, 2.3, 0, 2.5, 0.14, 0.14, TILE.beam);
-    b.roof(2.8, 1.0, 2.37, 0.6, TILE.roof, col('#b85c2c'), 0.25, 0.1);
+    b.roof(2.8, 1.0, 2.37, 0.6, TILE.roof, col('#96603c'), 0.25, 0.1);
   }
 }
 
-const cream = col('#fff3d6'), white = col('#ffffff'), slate = col('#6f7684'), straw = col('#fff0c0');
+const cream = col('#fff4e0'), white = col('#ffffff'), slate = col('#6f7684'), straw = col('#fff4dc');
 
 export function inn(t: Town, x: number, z: number, yaw: number) {
   const { b } = house(t.ph, t.keepouts, x, z, yaw, {
-    w: 9.6, d: 7, rows: 3, wall: TILE.stone, wallTint: white, post: TILE.stone, upper: { rows: 3, wall: TILE.timber, tint: cream }, roof: TILE.roof, roofTint: col('#8f3a2a'), chimney: true, pitch: 0.75,
+    w: 9.6, d: 7, rows: 3, wall: TILE.stone, wallTint: white, post: TILE.stone, upper: { rows: 3, wall: TILE.timber, tint: cream }, roof: TILE.roof, roofTint: col('#84402f'), chimney: true, pitch: 0.75,
   });
   // a hanging sign and a lantern by the door
   b.box(1.5, 2.55, 3.95, 0.1, 0.1, 0.9, TILE.metal);
@@ -132,7 +132,7 @@ export function chapel(t: Town, x: number, z: number, yaw: number) {
 }
 
 export function barn(t: Town, x: number, z: number, yaw: number) {
-  const { b } = house(t.ph, t.keepouts, x, z, yaw, { w: 8.4, d: 6.4, rows: 4, wall: TILE.planks, wallTint: col('#c9764a'), roof: TILE.thatch, roofTint: straw, doorW: 2.4, pitch: 0.8, noFrontWindows: true });
+  const { b } = house(t.ph, t.keepouts, x, z, yaw, { w: 8.4, d: 6.4, rows: 4, wall: TILE.planks, wallTint: col('#e2a27c'), roof: TILE.thatch, roofTint: straw, doorW: 2.4, pitch: 0.8, noFrontWindows: true });
   t.building('barn', b, 7);
 }
 
@@ -182,20 +182,20 @@ export const buildVillage = (ph: Physics) => raise(ph, (town) => {
   const { keepouts, props } = town;
   const H = Math.PI / 2;
 
-  const rose = col('#ffc2b4'), sage = col('#cfeac0'), ochre = col('#ffd98a'), sky = col('#c4def6'), apricot = col('#ffc890');
-  const red = col('#c8432a'), rust = col('#b85c2c'), blue = col('#3f6fae'), green = col('#4f9050'), plum = col('#93486f'), teal = col('#2f8f8a'), navy = col('#35508a'), wine = col('#a63a3a'), forest = col('#3f7a48');
+  const rose = col('#f0cdbc'), sage = col('#d4dcc0'), ochre = col('#f2d6a0'), sky = col('#cddbe4'), apricot = col('#f2caa0');
+  const red = col('#a04a34'), rust = col('#96603c'), blue = col('#50677f'), green = col('#5c7050'), plum = col('#75505e'), teal = col('#45746e'), navy = col('#435474'), wine = col('#8a4440'), forest = col('#4d6a4c');
 
   // ---- cottages
   const cottages: [number, number, number, Partial<HouseOpts>][] = [
-    [13, -8.5, -H, { w: 6.4, d: 5, wall: TILE.timber, wallTint: cream, roofTint: red, chimney: true, trim: teal, awning: col('#e8563a') }],
+    [13, -8.5, -H, { w: 6.4, d: 5, wall: TILE.timber, wallTint: cream, roofTint: red, chimney: true, trim: teal, awning: col('#b8583e') }],
     [15.5, 9.5, -H, { w: 5.6, d: 4.6, wall: TILE.plaster, wallTint: rose, roofTint: blue, trim: navy }],
-    [-13.5, 10.5, H, { w: 6, d: 4.8, wall: TILE.timber, wallTint: sage, roofTint: green, chimney: true, trim: wine, awning: col('#f0c040') }],
+    [-13.5, 10.5, H, { w: 6, d: 4.8, wall: TILE.timber, wallTint: sage, roofTint: green, chimney: true, trim: wine, awning: col('#c8a254') }],
     [-9.5, 21.5, H, { w: 5.4, d: 4.6, wall: TILE.stone, wallTint: white, roof: TILE.thatch, roofTint: straw, post: TILE.stone, trim: forest }],
-    [9.5, 20, -H, { w: 6, d: 4.8, wall: TILE.timber, wallTint: ochre, roofTint: rust, chimney: true, trim: navy, awning: col('#4a8fd8') }],
+    [9.5, 20, -H, { w: 6, d: 4.8, wall: TILE.timber, wallTint: ochre, roofTint: rust, chimney: true, trim: navy, awning: col('#5c80a4') }],
     [-25, -13, 0.45, { w: 5.6, d: 4.6, wall: TILE.plaster, wallTint: sky, roof: TILE.thatch, roofTint: straw, trim: wine }],
     [21.5, -15, -0.5 - H, { w: 6, d: 4.8, wall: TILE.brick, wallTint: white, roofTint: slate, chimney: true, post: TILE.stone, trim: forest }],
     [9, -17.5, -H, { w: 5.4, d: 4.4, wall: TILE.timber, wallTint: apricot, roofTint: plum, trim: teal }],
-    [-10.5, -14.5, H + 0.5, { w: 5.6, d: 4.6, wall: TILE.stone, wallTint: white, roofTint: red, post: TILE.stone, chimney: true, trim: navy, awning: col('#58b070') }],
+    [-10.5, -14.5, H + 0.5, { w: 5.6, d: 4.6, wall: TILE.stone, wallTint: white, roofTint: red, post: TILE.stone, chimney: true, trim: navy, awning: col('#6a9070') }],
   ];
   for (const [x, z, yaw, o] of cottages) {
     const { b } = house(ph, keepouts, x, z, yaw, { w: 6, d: 5, rows: 3, wall: TILE.timber, wallTint: cream, roof: TILE.roof, roofTint: red, ...o });
@@ -234,9 +234,9 @@ export const buildVillage = (ph: Physics) => raise(ph, (town) => {
 
   // ---- the plaza: fountain, well, market
   waters(town);
-  props.stall(-5.6, 4.2, 2.2, col('#d8523a'));
-  props.stall(5.4, 4.6, -2.3, col('#3f78c8'));
-  props.stall(-5.2, -5.0, 0.85, col('#e0b23a'));
+  props.stall(-5.6, 4.2, 2.2, col('#b0543e'));
+  props.stall(5.4, 4.6, -2.3, col('#4c6e98'));
+  props.stall(-5.2, -5.0, 0.85, col('#c09a50'));
   props.crates(-2.6, 6.6, 0.4); props.barrel(3.2, 6.9); props.barrel(-7.4, 0.6); props.bench(2.9, -6.6, 0.4); props.bench(-2.6, -7.2, -0.3);
   props.cart(4.4, 13, 1.3);
   for (const [x, z] of [[2.6, 25], [-2.6, 25], [2.6, 15.5], [-2.6, 15.5], [8.2, 3.6], [-8.2, 3.6], [3.4, -8.6], [-3.4, -8.6], [15, 5.2], [-21, 0.8], [2.2, -15.5], [2.6, 35.5], [-2.6, 35.5]]) props.lamp(x, z);

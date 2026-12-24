@@ -32,16 +32,16 @@ const EMBERFALL: Realm = {
   shape: valleyShape, shore: valleyShore, hill: valleyHills, roads: ROADS, plazas: PLAZAS, build: buildVillage,
   liquid: 'water', snow: false, isles: false, meadow: () => 1,
   paint: {
-    base: '#4f9a32', drifts: [[102, 176, 52], [58, 132, 44], [132, 186, 58], [76, 150, 40], [48, 120, 50]], stroke: [[190, 226, 96], [22, 72, 26]],
+    base: '#5d7834', drifts: [[116, 138, 58], [72, 100, 44], [146, 148, 72], [90, 118, 46], [62, 92, 46]], stroke: [[186, 190, 110], [34, 50, 22]],
     shore: [214, 190, 132], worn: [150, 118, 74], road: [[168, 130, 84], [196, 160, 108], [232, 214, 180]], cobble: [30, 8, 62], mortar: [124, 116, 104],
-    edge: [0.105, 0.3, 0.045], rock: [0.3, 0.29, 0.31], steep: 0, under: [[0.23, 0.13, 0.07], [0.42, 0.27, 0.15], [0.36, 0.34, 0.35], [0.2, 0.2, 0.24]],
-    hills: ['#5c9a3a', '#4f8a3c', '#3d7240', '#2f5a3c'], grass: [1, 1, 1],
+    edge: [0.115, 0.19, 0.045], rock: [0.3, 0.29, 0.31], steep: 0, under: [[0.23, 0.13, 0.07], [0.42, 0.27, 0.15], [0.36, 0.34, 0.35], [0.2, 0.2, 0.24]],
+    hills: ['#6b8244', '#5c7640', '#48643c', '#364f36'], grass: [1, 1, 1],
   },
   growth: {
     kinds: ['oak', 'pine', 'birch', 'blossom'], inner: [0.7, 0, 0.18, 0.12], outer: [0.2, 0.6, 0.2, 0], count: 460, mid: 0.36,
-    bushes: 380, bush: ['#1f5a24', '#9ccc44'], bushTint: [0.26, 0.2, 0.75], rocks: 220, rock: ['#6d675f', '#a9a59c'], reeds: true, far: 2600, farLeaf: 900, farLow: '#0d3626', farHigh: '#3f8a4c',
+    bushes: 380, bush: ['#2c4a20', '#8c9f4a'], bushTint: [0.26, 0.2, 0.75], rocks: 220, rock: ['#6d675f', '#a9a59c'], reeds: true, far: 2600, farLeaf: 900, farLow: '#12301f', farHigh: '#4a7444',
   },
-  peaks: { forest: '#2f6a3c', meadow: '#5c9440', rock: '#7f7a8a', dark: '#585468', snow: '#fbfcff', haze: '#b4c8ea', snowLine: 0.55, treeLine: 0.26, tall: 1 },
+  peaks: { forest: '#2c4a30', meadow: '#6d8248', rock: '#8c867f', dark: '#4e4a4c', snow: '#f4f7fc', haze: '#a9c0e0', snowLine: 0.5, treeLine: 0.26, tall: 1 },
   air: {}, fall: null, fountain: true, fights: {}, table: { x: 2, z: -4, r: 33, heart: [0, 0] },
 };
 
@@ -404,12 +404,12 @@ const SKYWARD: Realm = {
   liquid: 'none', snow: false, isles: true,
   meadow: () => 1,
   paint: {
-    ...EMBERFALL.paint, base: '#5aa848', drifts: [[122, 196, 84], [64, 150, 84], [150, 206, 96], [84, 172, 100], [180, 206, 110]], stroke: [[206, 238, 130], [22, 84, 52]],
+    ...EMBERFALL.paint, base: '#648a44', drifts: [[128, 160, 78], [76, 118, 66], [156, 166, 88], [94, 138, 76], [176, 176, 100]], stroke: [[200, 208, 128], [32, 62, 38]],
     rock: [0.42, 0.36, 0.36], steep: 1, under: [[0.3, 0.2, 0.13], [0.46, 0.34, 0.26], [0.5, 0.42, 0.42], [0.36, 0.32, 0.4]], grass: [1, 1.12, 1],
   },
   growth: {
     kinds: ['azure', 'pine', 'gold', 'blossom'], inner: [0.3, 0, 0.3, 0.4], outer: [0.4, 0, 0.3, 0.3], count: 74, mid: 1,
-    bushes: 170, bush: ['#1f6a44', '#b4e070'], bushTint: [0.3, 0.2, 0.75], rocks: 60, rock: ['#7d706e', '#c8bcb4'], reeds: false, far: 0, farLeaf: 0, farLow: '#0d3626', farHigh: '#3f8a4c',
+    bushes: 170, bush: ['#2a5a40', '#a0bc68'], bushTint: [0.3, 0.2, 0.75], rocks: 60, rock: ['#7d706e', '#c8bcb4'], reeds: false, far: 0, farLeaf: 0, farLow: '#0d3626', farHigh: '#3f8a4c',
   },
   peaks: null,
   air: { top: '#2a62c8', mid: '#7ab8f4', bottom: '#d6e2fa', fog: '#cddcf6', near: 70, far: 900, sun: '#ffe2b8', sunK: 3.2, fill: '#cdd8ff', ground: '#b8a8c4', fillK: 1.25, cloud: '#ffffff', glow: '#ffd0a0', rise: 0.5, cover: 0.42 },
