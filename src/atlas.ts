@@ -551,11 +551,22 @@ const PAINT: Record<number, (g: G, r: () => number, h: G) => void> = {
     facets(g, h, r, 70, 34, 3, 50, 84); cracks(g, h, r, 9, 0.8); wear(g, h, r, 220, 8, 0.2); speckle(g, r, 1400, 0.1, 0.14, 2);
   },
   [TILE.soil]: (g, r, h) => {
-    g.fillStyle = '#b4b2ae'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.35); h.fillRect(0, 0, S, S);
-    wear(g, h, r, 160, 34, 0.12);
-    // pebbles trodden into it
-    for (let i = 0; i < 210; i++) { const w = 3 + r() * r() * 13, q = w * (0.6 + r() * 0.4), l = 52 + r() * 40, a = r() * 3; wrap(r() * S, r() * S, w, q, (x, y) => { g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(x + w / 2, y + q / 2 + 0.8, w * 0.56, q * 0.56, a, 0, 7); g.fill(); g.fillStyle = hsl(35, 5, l); g.beginPath(); g.ellipse(x + w / 2, y + q / 2, w / 2, q / 2, a, 0, 7); g.fill(); for (let k = 0; k < 4; k++) { const t = 1 - k / 4.4; h.fillStyle = grey(0.5 + 0.5 * Math.sqrt(1 - t * t * 0.9)); h.beginPath(); h.ellipse(x + w / 2, y + q / 2, (w / 2) * t, (q / 2) * t, a, 0, 7); h.fill(); } }); }
-    cracks(g, h, r, 5, 0.3); speckle(g, r, 2200, 0.1, 0.16, 2);
+    g.fillStyle = '#b4b2ae'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.4); h.fillRect(0, 0, S, S);
+    // trodden earth: wide shallow hollows, then crumbs of it
+    wear(g, h, r, 120, 34, 0.1); wear(g, h, r, 700, 5, 0.12);
+    // grit and small broken stones, most of them half sunk; nothing larger than a walnut but for a few
+    const stone = (w: number) => {
+      const q = w * (0.6 + r() * 0.4), l = 50 + r() * 34, a = r() * 6.28, n = 5 + ((r() * 3) | 0), up = 0.46 + r() * 0.22, at = Array.from({ length: n }, (_, k) => [a + ((k + r() * 0.6) / n) * 6.28, 0.8 + r() * 0.25]);
+      wrap(r() * S, r() * S, w, q, (x, y) => {
+        const cx = x + w / 2, cy = y + q / 2, path = (c: CanvasRenderingContext2D, k: number, dy: number) => { c.beginPath(); for (const [t, d] of at) c.lineTo(cx + Math.cos(t) * w * 0.5 * d * k, cy + dy + Math.sin(t) * q * 0.5 * d * k); c.closePath(); c.fill(); };
+        g.fillStyle = 'rgba(0,0,0,0.26)'; path(g, 1.15, 0.6); g.fillStyle = hsl(34, 6, l); path(g, 1, 0); g.fillStyle = hsl(36, 5, l + 7, 0.6); path(g, 0.62, -w * 0.06);
+        h.fillStyle = grey(up); path(h, 1, 0); h.fillStyle = grey(up + 0.07); path(h, 0.6, 0);
+      });
+    };
+    for (let i = 0; i < 1500; i++) stone(1.2 + r() * 1.8);
+    for (let i = 0; i < 170; i++) stone(3 + r() * 2.6);
+    for (let i = 0; i < 16; i++) stone(6 + r() * 3.5);
+    cracks(g, h, r, 4, 0.25); speckle(g, r, 2600, 0.1, 0.16, 1.4);
   },
   [TILE.snow]: (g, r, h) => {
     g.fillStyle = '#f0f0f0'; g.fillRect(0, 0, S, S); h.fillStyle = grey(0.5); h.fillRect(0, 0, S, S);

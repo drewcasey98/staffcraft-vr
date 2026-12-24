@@ -236,6 +236,8 @@ export class Terrain {
         under = mix(under, uUnder[3] * band, smoothstep(3.2, 4.6, d));
         alb = mix(alb, under * (0.75 + det.r * 0.5), smoothstep(0.1, 0.34, d));
         vec4 st = texture2D(uState, gUv);
+        // among the blades the ground lies in their shade
+        alb *= mix(vec3(1.0), vec3(0.56, 0.66, 0.6), st.b * close * (1.0 - paved) * (1.0 - edge));
         alb = mix(alb, vec3(0.022, 0.018, 0.015) + det.g * 0.03, clamp(st.r * 1.15, 0.0, 0.95));
         alb = mix(alb, vec3(0.8, 0.9, 1.0) * (0.8 + det.g * 0.3), clamp(st.g * 1.1, 0.0, 0.92));
         // clear ice where it lies thick and flat: blue in the depths, with white cracks running through it

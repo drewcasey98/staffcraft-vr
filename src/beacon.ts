@@ -44,7 +44,7 @@ export class Beacon {
           vec2 cell = vec2(floor(x), 0.0); float r = hash(cell), y = fract(up / (3.0 + r * 5.0) - uT * (0.10 + r * 0.16) + r * 9.0);
           float mote = pow(max(0.0, 1.0 - length(vec2((fract(x) - 0.5) * 2.4, (y - 0.5) * (3.0 + r * 5.0) * 4.5))), 2.0);
           float fall = exp(-up * 3.2 / uTall) * (1.0 - smoothstep(0.55, 1.0, vUv.y)), foot = exp(-up * 1.6) * (0.5 + uFill);
-          gl_FragColor = vec4(uColor * ((veil * 0.42 * fall + foot) * body + mote * 1.3 * fall * smoothstep(0.1, 0.5, edge)) * uA, 1.0);
+          gl_FragColor = vec4(uColor * ((veil * 0.28 * fall + foot) * body + mote * 1.3 * fall * smoothstep(0.1, 0.5, edge)) * uA, 1.0);
         }`,
     }));
     this.ring = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({

@@ -216,7 +216,7 @@ export function painterly(
         vec3 skT = vec3(skP / (vBark < 0.5 ? ${f(o.size ?? 2)} : vBark < 1.5 ? 0.9 : 1.5), vBark < 0.5 ? ${o.skin}.0 : vBark < 1.5 ? ${TILE.bark}.0 : ${TILE.needles}.0);
         skCut = texture(uRelief, skT);
         diffuseColor.rgb *= texture(uAtlas, skT).rgb * ${o.skin === TILE.leaves ? '2.75' : '2.5'};${o.twigs ? ' }' : ''}
-        gloss = mix(skCut.a * ${f(o.shine ?? 1)}, 0.55, uWet * 0.6);`)
+        gloss = ${o.twigs ? 'vBark < 0.5 ? 0.0 : ' : ''}mix(skCut.a * ${f(o.shine ?? 1)}, 0.55, uWet * 0.6);`)
       .replace('#include <normal_fragment_maps>', `
         normal = normalize(normal - mat3(viewMatrix) * (skU * (skCut.r - 0.502) + skV * (skCut.g - 0.502)) * ${f((o.cut ?? 1) * 4)});`)
       .replace('#include <lights_fragment_end>', SHINE);
@@ -231,7 +231,7 @@ export function painterly(
         float pSun = dot(normal, normalize((viewMatrix * vec4(uPaintSun, 0.0)).xyz));
         outgoingLight *= mix(vec3(0.84, 0.93, 1.16), vec3(1.08, 1.01, 0.88), smoothstep(-0.3, 0.6, pSun));
         float pRim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0);
-        outgoingLight += diffuseColor.rgb * vec3(0.8, 0.92, 1.0) * pRim * ${f(rim)} * uPaintLight;
+        outgoingLight += diffuseColor.rgb * vec3(0.8, 0.92, 1.0) * pRim * ${f(rim)} * uPaintLight${o.twigs ? ' * step(0.5, vBark)' : ''};
         outgoingLight += diffuseColor.rgb * vec3(1.0, 0.95, 0.5) * (1.0 - smoothstep(-0.8, 0.0, pSun)) * ${f(thin)} * uPaintLight;
         #include <opaque_fragment>`);
     extra?.(shader);
@@ -663,7 +663,7 @@ export class World {
     // --- bushes, boulders and reeds
     const [bushes, rocks, reeds] = this.scatters;
     const clump: [number, number, number, number][] = [[0, 0, 0, 0.6], [0.4, -0.08, 0.18, 0.38], [-0.34, -0.1, -0.22, 0.4]];
-    bushes.empty(leafy(clump.map(([x, y, z, r], i) => puff(r * 0.82, 2, 3 + i * 4, 0.2, 0.8).translate(x, y, z)), crown(clump, LITE ? 62 : 90, 0.52, SPRIG.wild, 0.8, rand(5)), want.bush[0], want.bush[1], -0.4, 0.5, 0.1, 0.35));
+    bushes.empty(leafy(clump.map(([x, y, z, r], i) => puff(r * 0.66, 2, 3 + i * 4, 0.2, 0.8).translate(x, y, z)), crown(clump, LITE ? 74 : 90, LITE ? 0.58 : 0.52, SPRIG.wild, 0.8, rand(5)), want.bush[0], want.bush[1], -0.4, 0.5, 0.1, 0.35));
     rocks.empty(shade(boulder(), ...want.rock, -0.4, 0.45, 0.14, 0.3));
     reeds.empty();
     const c = new THREE.Color(), q = new THREE.Quaternion();

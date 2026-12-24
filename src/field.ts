@@ -88,7 +88,7 @@ export class Meadow {
 
     // --- a tuft: seven blades leaning their own ways
     const pos: number[] = [], col: number[] = [], idx: number[] = [];
-    const base = new THREE.Color('#1c2a10'), mid = new THREE.Color('#4b602d'), tip = new THREE.Color('#9c9c5c');
+    const base = new THREE.Color('#2c3d18'), mid = new THREE.Color('#5c7236'), tip = new THREE.Color('#a3a462');
     for (let b = 0; b < (/OculusBrowser|Quest|Android/i.test(navigator.userAgent) ? 10 : 12); b++) {
       const a = Math.random() * 6.28, r = b === 0 ? 0 : 0.08 + Math.random() * 0.3;
       const ox = Math.cos(a) * r, oz = Math.sin(a) * r;
