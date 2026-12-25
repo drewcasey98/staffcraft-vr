@@ -83,7 +83,7 @@ export class Parley {
     const far = this.d.length();
     if (far > 7) { this.close(); return; }
     this.d.normalize();
-    m.position.set(this.at.x + this.d.z * 0.62 + this.d.x * 0.3, Math.max(this.at.y - 0.05, head.y - 0.1), this.at.z - this.d.x * 0.62 + this.d.z * 0.3);
+    m.position.set(this.at.x + this.d.z * 0.78 + this.d.x * 0.3, Math.max(this.at.y + 0.05, head.y), this.at.z - this.d.x * 0.78 + this.d.z * 0.3);
     m.rotation.set(0, Math.atan2(head.x - m.position.x, head.z - m.position.z), 0);
     m.updateMatrixWorld(true);
     this.aimed = false;
