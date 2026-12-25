@@ -7,7 +7,7 @@ import type { Plaza, Road } from './terrain';
  * its hollows, its colours, what grows there, and who can be fought where.
  * `land.now` is the map being played; the maps themselves are in realms.ts.
  */
-export type RealmId = 'emberfall' | 'cinder' | 'frost' | 'isles' | 'city' | 'own';
+export type RealmId = 'emberfall' | 'cinder' | 'frost' | 'isles' | 'city' | 'own' | 'stead';
 type RGB = [number, number, number];
 
 export interface Paint {
@@ -62,6 +62,8 @@ export interface Realm {
   color: string;
   /** What is said on arriving. */
   arrive: string;
+  /** The player built what stands here, and may build more. */
+  made?: boolean;
   /** Where the player first stands: x, z and the way they face. */
   spawn: [number, number, number];
   /** Where a siege begins. */

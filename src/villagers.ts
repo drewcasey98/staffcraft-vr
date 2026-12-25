@@ -6,6 +6,7 @@ import { Bubbles } from './bubbles';
 import { AT_EASE, Figures, JOINTS, type Bearing, type Outfit } from './figures';
 import { land } from './realm';
 import { detour, within } from './route';
+import { soul } from './stead';
 import { WATER_Y } from './terrain';
 
 /**
@@ -20,7 +21,7 @@ import { WATER_Y } from './terrain';
  * it bounces; throw one off the edge and it hangs on by its fingers and climbs
  * back. Nobody is ever hurt by your fingers.
  */
-type State = 'stroll' | 'run' | 'inside' | 'lost' | 'cheer' | 'look' | 'held' | 'fly' | 'sit' | 'palm' | 'climb' | 'home' | 'taken';
+type State = 'stroll' | 'run' | 'inside' | 'lost' | 'cheer' | 'look' | 'held' | 'fly' | 'sit' | 'palm' | 'climb' | 'home' | 'taken' | 'away';
 type Temper = 'merry' | 'shy' | 'cross' | 'brave';
 export interface Person {
   name: string;
@@ -52,6 +53,11 @@ export interface Person {
   dizzy: number;
   bearing: Bearing;
   blink: number;
+  /** In a town that grows: where they sleep and where they work. */
+  house: Ward | null;
+  work: { x: number; z: number; ward: Ward | null } | null;
+  /** Somebody is talking to them: they stand and listen. */
+  heed: number;
 }
 
 /** A building that counts. */
@@ -84,24 +90,37 @@ const TOWNIES: typeof PEOPLE = PEOPLE.map((o, i) => ({
   cloth: ['#2c3a50', '#8a8f96', '#a83c3a', '#e0b040', '#3a6a72', '#26282c', '#d86a4a', '#4a5a48'][i % 8], trim: ['#20242c', '#3c4048', '#5a2a34'][i % 3], legs: ['#25282e', '#34445e', '#4a4640'][i % 3],
 }));
 
+/** The people of a town that grows: as many as are ever out of doors at once. Who each one is comes from the town's books (see `stead.ts`). */
+const CLOTH = ['#a55e4f', '#5e6952', '#775682', '#c59953', '#4f6d8e', '#804844', '#659586', '#776c5f', '#b77681', '#618256', '#b06c45', '#6e6e77', '#568282', '#c1a563', '#46505d', '#866595'];
+const SKINS = ['#f0c8a0', '#ecbf98', '#f4d4b4', '#d8a070', '#a86a42', '#7a4a30'], HAIR = ['#7a4a20', '#d8d2c8', '#c89040', '#3a2a1c', '#a84a20', '#1c1a1c', '#5a2a18', '#b0a8a0', '#7a2a14', '#4a2a18'];
+export const WALKERS = 60;
+const STEADERS: typeof PEOPLE = Array.from({ length: WALKERS }, (_, i) => {
+  const o = soul(i), h = (k: number) => { const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); }, woman = h(1) < 0.5, cloth = CLOTH[Math.floor(h(2) * CLOTH.length)];
+  const head = (woman ? ['bun', 'long', 'kerchief', 'straw'] as const : ['crop', 'cap', 'straw', 'crop'] as const)[Math.floor(h(3) * 4)];
+  return {
+    name: `${o.name} ${o.house}`, temper: o.temper, size: o.child ? 0.62 + h(4) * 0.1 : h(5) < 0.12 ? 1.08 : undefined, cloth, trim: '#' + new THREE.Color(cloth).multiplyScalar(0.66).getHexString(), legs: ['#453a31', '#47423b', '#3d3d47', '#525d72', '#5b5b61'][Math.floor(h(6) * 5)], boots: ['#6a4428', '#5a3a24', '#3a2a20', '#7a4a2a'][Math.floor(h(7) * 4)],
+    skin: SKINS[Math.floor(h(8) * SKINS.length)], hair: HAIR[Math.floor(h(9) * HAIR.length)], head, hat: head === 'straw' ? '#d6c08a' : head === 'kerchief' ? '#e2d9c6' : '#64594a', skirt: woman && h(10) < 0.8, beard: !woman && !o.child && h(11) < 0.4, apron: h(12) < 0.3 ? '#efe6d6' : undefined, scarf: h(13) < 0.2 ? '#b15c51' : undefined,
+  };
+});
+
 /** What each kind of person says, and when. */
-type When = 'up' | 'high' | 'down' | 'palm' | 'fall' | 'throw' | 'edge' | 'roof' | 'look' | 'chimney' | 'near' | 'wet' | 'rain' | 'wind';
+type When = 'up' | 'high' | 'down' | 'palm' | 'fall' | 'throw' | 'edge' | 'roof' | 'look' | 'chimney' | 'near' | 'wet' | 'rain' | 'wind' | 'new';
 const LINES: Record<Temper, Record<When, string[]>> = {
   merry: {
     up: ['Wheeee!', 'I can fly!', 'Higher! Higher!'], high: ['I can see my house from here!', 'Hello, big face!', 'You have enormous eyes.'], down: ['Again! Again!', 'Best day of my life.', 'My turn is over already?'], palm: ['It is warm up here.', 'This beats walking.', 'Onward, giant!'],
-    fall: ['Ha! Bouncy!', 'I meant to do that.'], throw: ['WAAAHOOO!'], edge: ['The world just stops here!', 'What a view!'], roof: ['Oh! Hello up there!', 'That roof leaked anyway.'], look: ['It is waving at us!', 'Hello up there!', 'Look at the size of that thumb!'], chimney: ['Down I go!'], near: ['You are real!', 'Did you see the giant too?', 'Lovely day, wizard!'], wet: ['Splash!'], rain: ['Puddles!', 'It is raining on ME!'], wind: ['Wheeeee!'],
+    fall: ['Ha! Bouncy!', 'I meant to do that.'], throw: ['WAAAHOOO!'], edge: ['The world just stops here!', 'What a view!'], roof: ['Oh! Hello up there!', 'That roof leaked anyway.'], look: ['It is waving at us!', 'Hello up there!', 'Look at the size of that thumb!'], chimney: ['Down I go!'], near: ['You are real!', 'Did you see the giant too?', 'Lovely day, wizard!'], wet: ['Splash!'], rain: ['Puddles!', 'It is raining on ME!'], wind: ['Wheeeee!'], new: ['So this is the place!', 'I love it already.', 'Is that our house?'],
   },
   shy: {
     up: ['Oh no oh no oh no!', 'Please, I have a cat!', 'Eeek!'], high: ['Is... is it looking at me?', 'Do not look down. Do not look down.', 'Please do not eat me.'], down: ['Thank you. Thank you. Thank you.', 'I need to sit down.', 'Ground! Dear ground!'], palm: ['Please hold still.', 'It is... actually rather nice.', 'You are quite gentle.'],
-    fall: ['Ow.', 'I knew it.'], throw: ['Nooooo!'], edge: ['Help! Somebody!', 'There is NOTHING down there!'], roof: ['I was not dressed for this!', 'A... a knock would be nice.'], look: ['Do not move. It can see us.', 'It is looking this way.', 'Maybe it is friendly?'], chimney: ['Oh, home. Good.'], near: ['Oh! You startled me.', 'Is it gone? The big one?', 'Good day...'], wet: ['Cold! Cold! Cold!'], rain: ['My washing!', 'Oh, my hair!'], wind: ['Not agaaaain!'],
+    fall: ['Ow.', 'I knew it.'], throw: ['Nooooo!'], edge: ['Help! Somebody!', 'There is NOTHING down there!'], roof: ['I was not dressed for this!', 'A... a knock would be nice.'], look: ['Do not move. It can see us.', 'It is looking this way.', 'Maybe it is friendly?'], chimney: ['Oh, home. Good.'], near: ['Oh! You startled me.', 'Is it gone? The big one?', 'Good day...'], wet: ['Cold! Cold! Cold!'], rain: ['My washing!', 'Oh, my hair!'], wind: ['Not agaaaain!'], new: ['Is... is this it?', 'I hope they are kind here.'],
   },
   cross: {
     up: ['Put me DOWN!', 'Oi! Hands off!', 'Unhand me!'], high: ['I have work to do, you know.', 'Your fingernails need a wash.', 'I will be writing to somebody about this.'], down: ['And stay up there!', 'About time.', 'The nerve!'], palm: ['Well? Where are we going?', 'I am not a hat stand.', 'Mind the thumb.'],
-    fall: ['Who raised you?!', 'My back!'], throw: ['You will regret thiiiis!'], edge: ['Who built this place?!', 'A railing would be nice!'], roof: ['Do you MIND?!', 'I just thatched that!'], look: ['Shoo! Shoo!', 'What is it now?', 'Keep your fingers to yourself!'], chimney: ['There is a door, you know!'], near: ['Mind the flowers.', 'You break it, you mend it.', 'Hmph. Wizards.'], wet: ['These are my good boots!'], rain: ['Very funny.', 'I can see you doing that!'], wind: ['I have had ENOUGH!'],
+    fall: ['Who raised you?!', 'My back!'], throw: ['You will regret thiiiis!'], edge: ['Who built this place?!', 'A railing would be nice!'], roof: ['Do you MIND?!', 'I just thatched that!'], look: ['Shoo! Shoo!', 'What is it now?', 'Keep your fingers to yourself!'], chimney: ['There is a door, you know!'], near: ['Mind the flowers.', 'You break it, you mend it.', 'Hmph. Wizards.'], wet: ['These are my good boots!'], rain: ['Very funny.', 'I can see you doing that!'], wind: ['I have had ENOUGH!'], new: ['It will do, I suppose.', 'Where is everything?'],
   },
   brave: {
     up: ['Ha! So it is you!', 'Easy now!', 'I am not afraid of you!'], high: ['The river looks lovely from here.', 'So this is what birds see.', 'Turn me round, would you?'], down: ['Same time tomorrow?', 'Much obliged.', 'You have a steady hand.'], palm: ['Take me to the mill, please.', 'Steady as she goes.', 'I could get used to this.'],
-    fall: ['I am all right!', 'Is that all?'], throw: ['Geronimooo!'], edge: ['I have got it! I have got it!', 'So that is what holds us up.'], roof: ['Fresh air! Thank you!', 'Come in, come in.'], look: ['Good morning, big one!', 'Need a hand? You have two.', 'We see you!'], chimney: ['Quickest way home!'], near: ['Good to see you, wizard.', 'Thank you for the other night.', 'We are holding up.'], wet: ['Refreshing!'], rain: ['The beans needed that!', 'Inside, everyone!'], wind: ['Hold on to your hats!'],
+    fall: ['I am all right!', 'Is that all?'], throw: ['Geronimooo!'], edge: ['I have got it! I have got it!', 'So that is what holds us up.'], roof: ['Fresh air! Thank you!', 'Come in, come in.'], look: ['Good morning, big one!', 'Need a hand? You have two.', 'We see you!'], chimney: ['Quickest way home!'], near: ['Good to see you, wizard.', 'Thank you for the other night.', 'We are holding up.'], wet: ['Refreshing!'], rain: ['The beans needed that!', 'Inside, everyone!'], wind: ['Hold on to your hats!'], new: ['A good place for a town.', 'Right. Where do I start?'],
   },
 };
 /** The part of town the fight is about. */
@@ -112,7 +131,7 @@ const abroad = (p: Person) => p.state === 'stroll' || p.state === 'run' || p.sta
 const UP = THREE.Object3D.DEFAULT_UP;
 
 export class Villagers {
-  readonly people: Person[] = [];
+  people: Person[] = [];
   /** The buildings the fight is about, out of all that could be. */
   wards: Ward[] = [];
   private every: Ward[] = [];
@@ -130,9 +149,11 @@ export class Villagers {
   giant: Giant | null = null;
   readonly bubbles: Bubbles;
   private figures: Figures;
-  /** The set of clothes that is not being worn: one for the country, one for the city. */
-  private other: Figures | null = null;
-  private urban = false;
+  /** Who lives where: the same sixteen in the country and (in other clothes) the city, and others in a town that grows. */
+  private sets = new Map<string, { figures: Figures; people: Person[] }>();
+  private set = 'country';
+  /** How many of them there are yet, in a town that grows. */
+  private present = 1e9;
   private held: (Person | null)[] = [null, null];
   private tips = [new THREE.Vector3(), new THREE.Vector3()];
   private pace = [new THREE.Vector3(), new THREE.Vector3()];
@@ -149,13 +170,22 @@ export class Villagers {
   private look = 0;
   private clock = 0;
   private hail = 3;
+  /** How far from the middle they wander, in a town that grows. */
+  roam = 12;
   /** The buildings that are still in the way. */
   private up: Ward[] = [];
 
   /** Learns which buildings there are. */
   settle(buildings: Building[]) {
     const city = !!land.now.city;
-    if (city !== this.urban) { const on = this.active; this.figures.visible = false; [this.figures, this.other] = [this.other ?? new Figures(this.stage.scene, this.atlas, city ? TOWNIES : PEOPLE), this.figures]; this.urban = city; this.figures.visible = on; }
+    const set = land.now.id === 'stead' ? 'stead' : city ? 'city' : 'country';
+    if (set !== this.set) {
+      const on = this.active, list = set === 'stead' ? STEADERS : set === 'city' ? TOWNIES : PEOPLE;
+      this.figures.visible = false; this.bubbles.hush();
+      if (!this.sets.has(set)) this.sets.set(set, { figures: new Figures(this.stage.scene, this.atlas, list), people: set === 'stead' ? list.map((o) => this.born(o)) : this.sets.get('country')!.people });
+      ({ figures: this.figures, people: this.people } = this.sets.get(set)!);
+      this.set = set; this.present = set === 'stead' ? 0 : 1e9; this.figures.visible = on; this.held = [null, null];
+    }
     const [hx, hz] = land.now.table.heart;
     this.middle.set(hx, 0, hz);
     this.heart.copy(land.now.id === 'emberfall' ? HEART : this.middle);
@@ -206,17 +236,40 @@ export class Villagers {
     this.figures = new Figures(stage.scene, atlas, PEOPLE);
     this.bubbles = new Bubbles(stage.scene, stage.camera);
     this.settle(buildings);
-    for (const o of PEOPLE) {
-      const child = (o.size ?? 1) < 0.8;
-      this.people.push({
-        name: o.name, temper: o.temper, child, pos: new THREE.Vector3(), yaw: 0, state: 'stroll', goal: new THREE.Vector3(), shelter: null, t: 0, since: 0, phase: Math.random() * 6, speed: child ? 3.6 : 3.9 + Math.random() * 0.6,
-        size: (o.size ?? 0.96 + Math.random() * 0.08) * 1.03, shout: 0, quiet: 0, fall: 0, grow: 1, hand: -1, swing: new THREE.Vector2(), sway: new THREE.Vector2(), vel: new THREE.Vector3(), turn: new THREE.Quaternion(), spin: new THREE.Vector3(), dizzy: 0, bearing: { ...AT_EASE }, blink: Math.random() * 4,
-      });
-    }
+    for (const o of PEOPLE) this.people.push(this.born(o));
+    this.sets.set('country', { figures: this.figures, people: this.people });
+  }
+  private born(o: (typeof PEOPLE)[number]): Person {
+    const child = (o.size ?? 1) < 0.8;
+    return {
+      name: o.name, temper: o.temper, child, pos: new THREE.Vector3(), yaw: 0, state: 'stroll', goal: new THREE.Vector3(), shelter: null, t: 0, since: 0, phase: Math.random() * 6, speed: child ? 3.6 : 3.9 + Math.random() * 0.6,
+      size: (o.size ?? 0.96 + Math.random() * 0.08) * 1.03, shout: 0, quiet: 0, fall: 0, grow: 1, hand: -1, swing: new THREE.Vector2(), sway: new THREE.Vector2(), vel: new THREE.Vector3(), turn: new THREE.Quaternion(), spin: new THREE.Vector3(), dizzy: 0, bearing: { ...AT_EASE }, blink: Math.random() * 4,
+      house: null, work: null, heed: 0,
+    };
   }
 
-  get left() { return this.people.reduce((n, p) => n + (p.state === 'lost' ? 0 : 1), 0); }
-  get count() { return this.people.length; }
+  get left() { return this.people.reduce((n, p) => n + (p.state === 'lost' || p.state === 'away' ? 0 : 1), 0); }
+  get count() { return Math.min(this.present, this.people.length); }
+
+  /** In a town that grows: so many live here now. Whoever is new walks in from `gate`. */
+  muster(n: number, gate?: { x: number; z: number }) {
+    n = Math.min(n, this.people.length);
+    for (let i = this.present; i < n; i++) {
+      const p = this.people[i];
+      if (!this.active) continue;
+      this.be(p, 'stroll', 0); p.shelter = null; p.fall = 0; p.grow = 1; p.turn.identity();
+      if (gate) { p.pos.set(gate.x + (Math.random() - 0.5) * 2, 0, gate.z + (Math.random() - 0.5) * 2); p.pos.y = this.stage.ground(p.pos.x, p.pos.z); this.freeSpot(p.goal, 6); p.quiet = 0; this.speak(p, 'new'); } else { this.freeSpot(p.pos, 12); p.goal.copy(p.pos); }
+    }
+    for (let i = n; i < this.people.length; i++) this.people[i].state = 'away';
+    this.present = n;
+  }
+  /** In a town that grows: where one of them sleeps and works. */
+  assign(i: number, house: Building | null, work: Building | null) {
+    const p = this.people[i], ward = (b: Building | null) => (b ? this.every.find((w) => w.b.structure === b.structure) ?? null : null);
+    if (!p) return;
+    p.house = ward(house);
+    p.work = work ? { x: work.x, z: work.z, ward: ward(work) } : null;
+  }
 
   /** Everyone is out in the square, and it is no ordinary day. */
   start(where?: { x: number; z: number }, r = 0) {
@@ -228,7 +281,7 @@ export class Villagers {
     this.open(where, r);
     this.quiet = true;
     // some of them are at home
-    if (this.wards.length) this.people.forEach((p, i) => { if (i % 4 === 1) { p.shelter = this.wards[(i * 7) % this.wards.length]; this.be(p, 'inside', 8 + Math.random() * 30); } });
+    if (this.wards.length) this.people.forEach((p, i) => { if (i % 4 === 1 && p.state !== 'away') { p.shelter = this.wards[(i * 7) % this.wards.length]; this.be(p, 'inside', 8 + Math.random() * 30); } });
   }
   private open(where?: { x: number; z: number }, r = 0) {
     this.wards = where ? this.every.filter((w) => Math.hypot((w.min.x + w.max.x) / 2 - where.x, (w.min.y + w.max.y) / 2 - where.z) < r) : this.every;
@@ -237,13 +290,14 @@ export class Villagers {
     this.held = [null, null];
     this.bubbles.hush();
     for (const w of this.wards) { w.whole = 1; w.fallen = false; }
-    for (const p of this.people) { this.be(p, 'stroll', Math.random() * 4); p.shelter = null; p.fall = 0; p.grow = 1; p.turn.identity(); this.freeSpot(p.pos, 14); p.goal.copy(p.pos); p.yaw = Math.random() * 6.28; Object.assign(p.bearing, AT_EASE); }
+    for (const p of this.people.slice(this.present)) p.state = 'away';
+    for (const p of this.people.slice(0, this.present)) { this.be(p, 'stroll', Math.random() * 4); p.shelter = null; p.fall = 0; p.grow = 1; p.turn.identity(); this.freeSpot(p.pos, 14); p.goal.copy(p.pos); p.yaw = Math.random() * 6.28; Object.assign(p.bearing, AT_EASE); }
   }
 
   stop() { this.active = this.figures.visible = false; this.held = [null, null]; this.bubbles.hush(); }
 
   /** The danger is over for now. */
-  calm() { for (const p of this.people) if (p.state !== 'lost' && p.state !== 'held' && p.state !== 'palm' && p.state !== 'fly') { if (p.state === 'inside') this.out(p); this.be(p, 'cheer', 2.5 + Math.random() * 2); p.shelter = null; } }
+  calm() { for (const p of this.people) if (p.state !== 'lost' && p.state !== 'away' && p.state !== 'held' && p.state !== 'palm' && p.state !== 'fly') { if (p.state === 'inside') this.out(p); this.be(p, 'cheer', 2.5 + Math.random() * 2); p.shelter = null; } }
 
   /** The town was rebuilt. */
   mended() { for (const w of this.wards) { w.whole = 1; w.fallen = false; } this.town = 1; }
@@ -563,6 +617,7 @@ export class Villagers {
   private live1(p: Person, dt: number, foes: { root: THREE.Vector3; alive: boolean }[], you: THREE.Vector3 | null) {
     const g = this.giant, s = this.stage;
     p.t -= dt;
+    if (p.state === 'away') return;
     if (p.state === 'lost') { p.fall = Math.min(1, p.fall + dt * 2.6); return; }
     if (p.state === 'fly') { this.flight(p, dt); return; }
     if (p.state === 'taken') { if (p.shout <= 0) { p.shout = 1.6; this.stage.fx.sfx.at(p.pos).cry(p.size); } return; }
@@ -616,7 +671,12 @@ export class Villagers {
         p.t = 1 + Math.random() * 5;
         // home for a while, if this is their door
         if (this.quiet && p.shelter) { this.be(p, 'inside', 10 + Math.random() * 25); break; }
-        if (this.quiet && Math.random() < 0.2 && this.up.length) { p.shelter = this.up[Math.floor(Math.random() * this.up.length)]; p.goal.copy(p.shelter.door); } else { p.shelter = null; this.freeSpot(p.goal, 16); }
+        // in a town that grows they have a house of their own to go to, and work to do
+        const r = Math.random();
+        if (this.set === 'stead' && r < 0.5 && (p.work || p.house)) {
+          const w = p.work && r < 0.34 ? p.work : null, at = w?.ward ?? (w ? null : p.house);
+          if (at && !at.fallen) { p.shelter = at; p.goal.copy(at.door); } else if (w) { p.shelter = null; const a = Math.random() * 6.283; p.goal.set(w.x + Math.cos(a) * 2.2, 0, w.z + Math.sin(a) * 2.2); p.goal.y = s.ground(p.goal.x, p.goal.z); p.t = 5 + Math.random() * 8; } else { p.shelter = null; this.freeSpot(p.goal, 16); }
+        } else if (this.quiet && Math.random() < 0.2 && this.up.length && this.set !== 'stead') { p.shelter = this.up[Math.floor(Math.random() * this.up.length)]; p.goal.copy(p.shelter.door); } else { p.shelter = null; this.freeSpot(p.goal, this.set === 'stead' ? Math.max(8, this.roam) : 16); }
         break;
       }
       case 'run':
@@ -629,7 +689,7 @@ export class Villagers {
         break;
       case 'inside':
         // (not everybody at once: there is always somebody at home)
-        if (this.quiet && p.t <= 0) { if (this.people.filter((o) => o.state === 'inside').length < 4) { p.t = 6; break; } this.out(p); p.shelter = null; this.be(p, 'stroll'); this.freeSpot(p.goal, 16); }
+        if (this.quiet && p.t <= 0) { if (this.people.filter((o) => o.state === 'inside').length < Math.min(4, this.count / 4)) { p.t = 6; break; } this.out(p); p.shelter = null; this.be(p, 'stroll'); this.freeSpot(p.goal, 16); }
         break;
     }
   }
@@ -679,7 +739,7 @@ export class Villagers {
   private pose(dt: number) {
     const cam = this.stage.head, ease = 1 - Math.exp(-dt * 13);
     this.people.forEach((p, i) => {
-      if (p.state === 'inside' || (p.state === 'lost' && p.fall >= 1 && p.t < -4)) { this.figures.hide(i); return; }
+      if (p.state === 'inside' || p.state === 'away' || (p.state === 'lost' && p.fall >= 1 && p.t < -4)) { this.figures.hide(i); return; }
       const w = Object.assign(this.want, AT_EASE), T = this.clock * 2 + p.phase, st = p.state, sw = Math.sin(p.phase), swim = st !== 'climb' && this.stage.terrain.waterDepth(p.pos.x, p.pos.z) > 0.35 && p.pos.y < WATER_Y - 0.3;
       let lift = 0, tip = 0;
       const walk = (k: number) => { w.legL = -sw * 0.62 * k; w.legR = sw * 0.62 * k; w.kneeL = Math.max(0, Math.cos(p.phase)) * 0.9 * k; w.kneeR = Math.max(0, -Math.cos(p.phase)) * 0.9 * k; w.armL = sw * 0.6 * k; w.armR = -sw * 0.6 * k; lift = Math.abs(Math.cos(p.phase)) * 0.05 * k; };

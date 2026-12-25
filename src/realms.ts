@@ -465,15 +465,23 @@ function ownShape(x: number, z: number) {
   return lerp(h, -2.2, c * c * (3 - 2 * c));
 }
 const OWN: Realm = {
-  ...EMBERFALL, id: 'own', name: 'Your Own Village', note: 'Whatever you have built on the table, at its full size', color: '#ffc8e0', arrive: 'You built this',
+  ...EMBERFALL, id: 'own', made: true, name: 'Your Own Village', note: 'Whatever you have built on the table, at its full size', color: '#ffc8e0', arrive: 'You built this',
   spawn: [0, 30, 0], stand: [0, 12, 0], shape: ownShape, shore: brook,
   roads: [{ ax: 0, az: 98, bx: 0, bz: 6, w: 3.2 }, { ax: 0, az: -6, bx: 0, bz: -30, w: 2.6 }, { ax: -30, az: 3, bx: 62, bz: 3, w: 2.6 }], plazas: [{ x: 0, z: 0, r: 8 }],
   build: (ph) => buildOwn(ph, ownShape),
   growth: { ...EMBERFALL.growth, count: 330, mid: 0 }, table: { x: 0, z: 0, r: 33, heart: [0, 0] },
 };
 
+/** The valley of a town that grows: the same ground, empty but for one cottage. How much of it is on the table depends on how much land the town has (see `Stead`). */
+const STEAD: Realm = {
+  ...OWN, id: 'stead', name: 'Hearthvale', note: 'A town that grows, one cottage at a time', color: '#ffd98a', arrive: 'They call it home',
+  roads: [{ ax: 0, az: 98, bx: 0, bz: 6, w: 2.8 }], plazas: [{ x: 0, z: 0, r: 6 }],
+  build: (ph) => buildOwn(ph, ownShape, 'stead'), table: { x: 0, z: 0, r: 18, heart: [0, 0] },
+};
+
 export const REALMS: Realm[] = [EMBERFALL, CINDER, FROST, SKYWARD, CITY, OWN];
-export const realm = (id: string | null): Realm => REALMS.find((r) => r.id === id) ?? EMBERFALL;
+/** `REALMS` are the maps that can be picked. This one is only reached by playing it. */
+export const realm = (id: string | null): Realm => (id === 'stead' ? STEAD : REALMS.find((r) => r.id === id) ?? EMBERFALL);
 /** Makes this the map that everything reads from. What stands on it has to be built again afterwards. */
 export function settle(id: RealmId) { land.now = realm(id); }
 settle('emberfall');

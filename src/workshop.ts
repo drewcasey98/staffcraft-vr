@@ -15,8 +15,37 @@ import { clash, corners, dice, FIXED, ground, kitOf, KITS, own, sketch, type Ite
  * stands can be picked up again the same way, put somewhere else, or thrown
  * back in the box. The bell at the end calls the golems.
  */
-const PAGES: { name: string; list: number[] }[] = [{ name: 'Homes', list: [0, 1, 2, 3, 4, 5] }, { name: 'Town', list: [6, 7, 8, 9, 10, 11] }, { name: 'Garden', list: [12, 13, 14, 15, 16, 17] }];
-const SMALL = 0.066, WIDE = 0.034, MOST = 80, PIECES = 6200;
+interface Page { name: string; list: number[] }
+const FREE: Page[] = [{ name: 'Homes', list: [0, 1, 2, 3, 4, 5] }, { name: 'Town', list: [6, 7, 8, 9, 10, 11] }, { name: 'Garden', list: [12, 13, 14, 15, 16, 17] }];
+const SMALL = 0.066, WIDE = 0.034, MOST = 80, PIECES = 6200, TABS = 4;
+/** The sheet every sign is cut from: eight across and eight down. Buildings first, then the shelves of the box, the bell, and the sign for more land. */
+const ACROSS = 8, SHELF = 32, BELL = 40, LAND = 41;
+const kit = (...ids: string[]) => ids.map((id) => KITS.findIndex((k) => k.id === id));
+
+/**
+ * The rules of a town that has to be paid for (see `stead.ts`). Without any,
+ * everything in the box is free, as it is in a village that is only for building.
+ */
+export interface Rules {
+  pages: Page[];
+  most: number; pieces: number;
+  /** What is written under its name, and whether it can be had. */
+  price(kit: Kit): { text: string; ok: boolean };
+  /** Takes what it costs, or says why not. */
+  buy(kit: Kit): string | null;
+  /** It went back in the box unbuilt, or was taken down. */
+  refund(kit: Kit, built: boolean): void;
+  /** What the bell and the sign beside it say, and whether the sign can be pressed now. */
+  bell: [string, string] | null;
+  land(): { top: string; text: string; ok: boolean };
+  onLand(): void;
+}
+export const STEAD_PAGES: Page[] = [
+  { name: 'Homes', list: kit('cottage', 'tall', 'inn', 'chapel', 'barn', 'stall') },
+  { name: 'Work', list: kit('field', 'windmill', 'bakery', 'lodge', 'quarry', 'mine') },
+  { name: 'Craft', list: kit('smithy', 'tower', 'wall', 'gate') },
+  { name: 'Garden', list: kit('tree', 'fence', 'lamp', 'bench', 'cart', 'hay') },
+];
 const GOOD = new THREE.Color('#9fffc0'), BAD = new THREE.Color('#ff6a50');
 
 interface Grip {
@@ -26,6 +55,8 @@ interface Grip {
   was: Item | null;
   spot: { x: number; z: number; a: number } | null;
   tick: number;
+  /** It came out of the box, and was paid for there. */
+  paid: boolean;
 }
 interface Fall { model: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; size0: number; size: number; a: number; t: number; dur: number; end: () => void }
 
@@ -53,6 +84,13 @@ export class Workshop {
   private ding = 0;
   private dingT = 0;
   private rest = 0;
+  /** What the town costs, if it costs anything. */
+  private rules: Rules | null = null;
+  private get pages() { return this.rules?.pages ?? FREE; }
+  private written = '';
+  private redraw: () => void = () => {};
+  private land: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private wrote = 0;
   private labels: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
   private tabs: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
   private frames: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[];
@@ -74,34 +112,42 @@ export class Workshop {
       f.visible = false; stage.scene.add(f); return f;
     });
     // --- every name is on one sheet
-    const pen = document.createElement('canvas'); pen.width = 1024; pen.height = 768;
+    const pen = document.createElement('canvas'); pen.width = 2048; pen.height = 1024;
     const g = pen.getContext('2d')!, tex = new THREE.CanvasTexture(pen); tex.colorSpace = THREE.SRGBColorSpace;
     const draw = () => {
-      g.clearRect(0, 0, 1024, 768); g.textAlign = 'center'; g.lineJoin = 'round'; g.lineWidth = 7; g.strokeStyle = 'rgba(8,10,20,0.85)';
-      const line = (t: string, i: number, size: number, color: string, y = 78) => { const x = (i % 4) * 256 + 128, o = Math.floor(i / 4) * 128 + y; g.font = `600 ${size}px Barlow, system-ui, sans-serif`; g.strokeText(t, x, o, 246); g.fillStyle = color; g.fillText(t, x, o, 246); };
-      KITS.forEach((k, i) => line(k.name, i, 42, '#ffffff'));
-      PAGES.forEach((p, i) => line(p.name, 18 + i, 58, '#ffe2a0', 84));
-      line('Ring:', 21, 40, '#ffe07a', 50); line('golems come', 21, 38, '#ffffff', 96);
+      g.clearRect(0, 0, 2048, 1024); g.textAlign = 'center'; g.lineJoin = 'round'; g.lineWidth = 7; g.strokeStyle = 'rgba(8,10,20,0.85)';
+      const line = (t: string, i: number, size: number, color: string, y = 78) => { const x = (i % ACROSS) * 256 + 128, o = Math.floor(i / ACROSS) * 128 + y; g.font = `600 ${size}px Barlow, system-ui, sans-serif`; g.strokeText(t, x, o, 246); g.fillStyle = color; g.fillText(t, x, o, 246); };
+      const R = this.rules;
+      KITS.forEach((k, i) => { if (!R) { line(k.name, i, 42, '#ffffff'); return; } const p = R.price(k); line(k.name, i, 38, '#ffffff', 52); line(p.text, i, 34, p.ok ? '#9fffc0' : '#ff9a80', 100); });
+      this.pages.forEach((p, i) => line(p.name, SHELF + i, 58, '#ffe2a0', 84));
+      const [top, sub] = R ? R.bell ?? ['', ''] : ['Ring:', 'golems come'];
+      line(top, BELL, 40, '#ffe07a', 50); line(sub, BELL, 38, '#ffffff', 96);
+      if (R) { const l = R.land(); line(l.top, LAND, 38, '#ffe07a', 50); line(l.text, LAND, 34, l.ok ? '#9fffc0' : '#ffffff', 96); }
       tex.needsUpdate = true;
     };
     draw();
+    this.redraw = draw;
     void document.fonts?.ready.then(draw);
     const card = (w: number) => { const l = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 2), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, toneMapped: false })); l.visible = false; player.add(l); return l; };
     this.labels = Array.from({ length: 7 }, () => card(0.086));
-    this.tabs = PAGES.map(() => card(0.1));
-    this.labels.forEach((l, i) => this.cell(l, i < 6 ? i : 21));
-    this.tabs.forEach((l, i) => this.cell(l, 18 + i));
+    this.tabs = Array.from({ length: TABS }, () => card(0.1));
+    this.land = card(0.1);
+    this.labels.forEach((l, i) => this.cell(l, i < 6 ? i : BELL));
+    this.tabs.forEach((l, i) => this.cell(l, SHELF + i));
+    this.cell(this.land, LAND);
   }
   private cell(l: THREE.Mesh<THREE.PlaneGeometry>, i: number) {
-    const u = (i % 4) / 4, v = 1 - (Math.floor(i / 4) + 1) / 6, uv = l.geometry.attributes.uv;
-    [[0, 1], [1, 1], [0, 0], [1, 0]].forEach(([a, b], k) => uv.setXY(k, u + a / 4, v + b / 6)); uv.needsUpdate = true;
+    const u = (i % ACROSS) / ACROSS, v = 1 - (Math.floor(i / ACROSS) + 1) / 8, uv = l.geometry.attributes.uv;
+    [[0, 1], [1, 1], [0, 0], [1, 0]].forEach(([a, b], k) => uv.setXY(k, u + a / ACROSS, v + b / 8)); uv.needsUpdate = true;
   }
 
   // ---------------------------------------------------------------- open and shut
 
-  open() {
-    if (this.on) return;
+  /** `rules`: what everything costs, in a town that grows. */
+  open(rules: Rules | null = null) {
+    if (this.on && rules === this.rules) return;
     this.on = true;
+    this.rules = rules; this.written = ''; this.redraw();
     if (!this.stock.length) KITS.forEach((k, i) => this.fill(i, dice(i + own.plan.length * 5)));
     this.show(0);
     this.rest = 1.5;
@@ -112,10 +158,10 @@ export class Workshop {
     for (const f of this.falls.splice(0)) { this.stage.scene.remove(f.model); f.end(); }
     this.hide();
   }
-  hide() { for (const o of [...this.stock.map((s) => s.model), ...this.labels, ...this.tabs, ...this.frames, this.stand, this.gallows, this.bell]) o.visible = false; }
+  hide() { for (const o of [...this.stock.map((s) => s.model), ...this.labels, ...this.tabs, ...this.frames, this.land, this.stand, this.gallows, this.bell]) o.visible = false; }
   private show(page: number) {
     this.page = page; this.grow = 0;
-    PAGES[page].list.forEach((k, i) => this.cell(this.labels[i], k));
+    this.pages[page].list.forEach((k, i) => this.cell(this.labels[i], k));
   }
   /** A fresh one for its stand. */
   private fill(k: number, v: number) {
@@ -176,9 +222,11 @@ export class Workshop {
     if (!this.on || !tip || !this.bench || this.grips[hand]) return false;
     const n = this.box(tip), yaw = pose ? this.yaw(pose) : null, s = this.stage;
     if (n >= 0) {
-      if (own.plan.length >= MOST || s.physics.pieces.length > PIECES) { this.onNote('The land is full', 'Take something away first'); return true; }
-      const k = PAGES[this.page].list[n], { model, v } = this.stock[k], a = Math.round((this.faces[n] + Math.PI) / (Math.PI / 12)) * (Math.PI / 12);
-      this.grips[hand] = { kit: KITS[k], model, v, a, a0: a, hand0: yaw, at: this.spots[n].clone(), size: this.scaleOf(KITS[k]), was: null, spot: null, tick: 0 };
+      if (own.plan.length >= (this.rules?.most ?? MOST) || s.physics.pieces.length > (this.rules?.pieces ?? PIECES)) { this.onNote('The land is full', 'Take something away first'); return true; }
+      const k = this.pages[this.page].list[n], no = this.rules?.buy(KITS[k]);
+      if (no) { this.onNote(KITS[k].name, no); s.fx.sfx.menuPage(); this.rest = 0.4; return true; }
+      const { model, v } = this.stock[k], a = Math.round((this.faces[n] + Math.PI) / (Math.PI / 12)) * (Math.PI / 12);
+      this.grips[hand] = { kit: KITS[k], model, v, a, a0: a, hand0: yaw, at: this.spots[n].clone(), size: this.scaleOf(KITS[k]), was: null, spot: null, tick: 0, paid: true };
       s.scene.remove(model);
       this.stock[k] = undefined as never;
       s.scene.add(model); model.visible = true;
@@ -189,7 +237,7 @@ export class Workshop {
       if (!i) return false;
       const model = this.modelOf(kitOf(i.k), i.v);
       s.scene.add(model);
-      this.grips[hand] = { kit: kitOf(i.k), model, v: i.v, a: i.a, a0: i.a, hand0: yaw, at: new THREE.Vector3(i.x, s.terrain.height(i.x, i.z), i.z), size: 1, was: { ...i }, spot: null, tick: 0 };
+      this.grips[hand] = { kit: kitOf(i.k), model, v: i.v, a: i.a, a0: i.a, hand0: yaw, at: new THREE.Vector3(i.x, s.terrain.height(i.x, i.z), i.z), size: 1, was: { ...i }, spot: null, tick: 0, paid: false };
       this.remove(i);
       s.fx.dust(new THREE.Vector3(i.x, s.terrain.height(i.x, i.z) + 0.3, i.z), 1);
     }
@@ -251,7 +299,8 @@ export class Workshop {
     }
     // no room for it, or out over the table: back where it was, or back in the box
     if (g.was && over) { const w = g.was, to = new THREE.Vector3(w.x, s.terrain.height(w.x, w.z), w.z); this.falls.push({ model: g.model, from: g.at.clone(), to, size0: g.size, size: 1, a: w.a, t: 0, dur: 0.3, end: () => this.build(w) }); return; }
-    const n = PAGES[this.page].list.indexOf(KITS.indexOf(g.kit)), to = (n >= 0 ? this.spots[n] : g.at).clone(); s.fx.sfx.whoosh();
+    this.rules?.refund(g.kit, !g.paid);
+    const n = this.pages[this.page].list.indexOf(KITS.indexOf(g.kit)), to = (n >= 0 ? this.spots[n] : g.at).clone(); s.fx.sfx.whoosh();
     if (n < 0) to.y -= 0.05 * B.scale;
     this.falls.push({ model: g.model, from: g.at.clone(), to, size0: g.size, size: 0.02, a: g.a, t: 0, dur: 0.3, end: () => {} });
   }
@@ -261,7 +310,7 @@ export class Workshop {
     if (!g) return;
     this.grips[hand] = null; this.frames[hand].visible = false;
     this.stage.scene.remove(g.model);
-    if (g.was) this.build(g.was);
+    if (g.was) this.build(g.was); else this.rules?.refund(g.kit, false);
   }
 
   // ---------------------------------------------------------------- each frame
@@ -273,8 +322,11 @@ export class Workshop {
     this.grow = Math.min(1, this.grow + dt * 3.2);
     this.rest = Math.max(0, this.rest - dt);
     // --- the row along the edge
-    const list = PAGES[this.page].list, turn = (i: number) => this.posts.beside(i, bench);
+    const list = this.pages[this.page].list, turn = (i: number) => this.posts.beside(i, bench), R = this.rules;
     this.stock.forEach((o, k) => { if (o) o.model.visible = list.includes(k); });
+    for (let i = list.length; i < 6; i++) { this.labels[i].visible = false; this.stand.setMatrixAt(i, this.m.makeScale(0, 0, 0)); }
+    // what things cost changes as the storehouse fills
+    if (R && (this.wrote -= dt) <= 0) { this.wrote = 0.5; const now = KITS.map((k) => R.price(k)).map((p) => p.text + p.ok).join() + R.land().text + R.land().ok; if (now !== this.written) { this.written = now; this.redraw(); } }
     list.forEach((k, i) => {
       const b = turn(i), o = this.stock[k], close = points.some((p, h) => p && !this.grips[h] && this.box(p) === i), g = THREE.MathUtils.clamp(this.grow * 2.2 - i * 0.2, 0, 1);
       this.near[i] += ((close ? 1 : 0) - this.near[i]) * Math.min(1, dt * 10);
@@ -287,22 +339,31 @@ export class Workshop {
     });
     this.stand.visible = true; this.stand.instanceMatrix.needsUpdate = true;
     // --- three signs in front of it: other shelves of the box
-    PAGES.forEach((_, i) => {
-      const b = this.posts.beside(1.4 + i * 1.6, bench, 0.112), t = this.tabs[i], on = i === this.page;
+    this.tabs.forEach((t, i) => { if (i >= this.pages.length) t.visible = false; });
+    this.pages.forEach((_, i) => {
+      const b = this.posts.beside(this.pages.length > 3 ? 0.9 + i * 1.4 : 1.4 + i * 1.6, bench, 0.112), t = this.tabs[i], on = i === this.page;
       t.visible = true; t.position.copy(b.label); t.rotation.set(-0.95, b.turn, 0, 'YXZ');
       t.material.opacity = on ? 1 : 0.55; t.scale.setScalar(on ? 1.12 : 0.92);
       const w = bench.player.localToWorld(this.v.copy(t.position));
       if (!on && this.rest <= 0 && !this.busy && points.some((p) => p && Math.hypot(p.x - w.x, p.z - w.z) < 0.03 * K && Math.abs(p.y - w.y) < 0.035 * K)) { this.show(i); this.rest = 0.5; s.fx.sfx.menuPage(); s.onHaptic(0.4, 40); }
     });
     // --- the bell
-    const e = turn(6), big = (0.082 * K) / 1.1;
+    const e = turn(6), big = (0.082 * K) / 1.1, rung = !R || !!R.bell;
     this.bellAt.copy(e.at); this.dingT += dt; this.ding *= Math.exp(-dt * 1.1);
-    this.labels[6].visible = true; this.labels[6].position.copy(e.label); this.labels[6].rotation.set(-0.95, e.turn, 0, 'YXZ');
-    this.gallows.visible = this.bell.visible = true;
+    this.labels[6].visible = rung; this.labels[6].position.copy(e.label); this.labels[6].rotation.set(-0.95, e.turn, 0, 'YXZ');
+    this.gallows.visible = this.bell.visible = rung;
     this.gallows.setMatrixAt(0, this.m.compose(e.at, this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, e.face), this.s.setScalar(big)));
     this.bell.setMatrixAt(0, this.m.compose(this.v.copy(e.at).setY(e.at.y + 0.96 * big), this.q.setFromEuler(new THREE.Euler(this.ding * Math.sin(this.dingT * 11), e.face, 0, 'YXZ')), this.s.setScalar(big)));
     this.gallows.instanceMatrix.needsUpdate = this.bell.instanceMatrix.needsUpdate = true;
-    if (this.rest <= 0 && !this.busy && points.some((p) => p && Math.hypot(p.x - e.at.x, p.z - e.at.z) < 0.03 * K && p.y - e.at.y < 0.085 * K && p.y > e.at.y - 0.02 * K)) { this.rest = 3; this.ding = 0.7; this.dingT = 0; s.fx.sfx.bell(); s.onHaptic(0.7, 120); this.onRing(); if (!this.on) return; }
+    if (rung && this.rest <= 0 && !this.busy && points.some((p) => p && Math.hypot(p.x - e.at.x, p.z - e.at.z) < 0.03 * K && p.y - e.at.y < 0.085 * K && p.y > e.at.y - 0.02 * K)) { this.rest = 3; this.ding = 0.7; this.dingT = 0; s.fx.sfx.bell(); s.onHaptic(0.7, 120); this.onRing(); if (!this.on) return; }
+    // --- more land, in a town that grows: a sign beside the bell, pressed with a finger
+    this.land.visible = !!R;
+    if (R) {
+      const b = this.posts.beside(rung ? 7.5 : 6.3, bench), l = this.land, ok = R.land().ok;
+      l.position.copy(b.label); l.rotation.set(-0.95, b.turn, 0, 'YXZ'); l.scale.setScalar(ok ? 1.25 + 0.06 * Math.sin(this.dingT * 5) : 1.1);
+      const w = bench.player.localToWorld(this.v.copy(l.position));
+      if (this.rest <= 0 && !this.busy && points.some((p) => p && Math.hypot(p.x - w.x, p.z - w.z) < 0.034 * K && Math.abs(p.y - w.y) < 0.035 * K)) { this.rest = 1.2; R.onLand(); if (!this.on) return; }
+    }
     // --- in the hand
     for (const h of [0, 1]) {
       const g = this.grips[h], tip = points[h], pose = poses[h], f = this.frames[h];

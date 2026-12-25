@@ -19,7 +19,7 @@ import { RUNES, drawRune } from './runes';
  * is chosen, with the button that starts it. This file decides what is on each
  * page and what each button does; how it looks and moves is in glass.ts.
  */
-export type MenuChoice = Mode | 'elements' | 'build';
+export type MenuChoice = Mode | 'elements' | 'build' | 'stead';
 export type Page = 'play' | 'world' | 'powers' | 'town' | 'wardrobe' | 'progress' | 'guide' | 'settings' | 'results';
 export interface MenuActions {
   start(choice: MenuChoice): void;
@@ -88,11 +88,12 @@ export interface MenuState {
   music: number; sound: number; /** Null when there is nothing to hear. */ voice: number | null; snap: boolean; buzz: boolean;
 }
 
-const COLORS: Record<string, string> = { story: '#ffd98a', free: '#9fe39a', siege: '#ffb040', defend: '#7ae0c0', duel: '#d08aff', colossus: '#ff7a5a', trial: '#8fe0ff', elements: '#6fd0ff', haunt: '#7affd0', table: '#ffd98a', build: '#ffc8e0', crypt: '#ffa060' };
+const COLORS: Record<string, string> = { story: '#ffd98a', free: '#9fe39a', siege: '#ffb040', defend: '#7ae0c0', duel: '#d08aff', colossus: '#ff7a5a', trial: '#8fe0ff', elements: '#6fd0ff', haunt: '#7affd0', table: '#ffd98a', build: '#ffc8e0', stead: '#ffd98a', crypt: '#ffa060' };
 const EXTRA: Record<string, { name: string; blurb: string }> = {
   elements: { name: 'The Elements', blurb: 'Bend fire, water, earth and air. The village is yours, and nothing fights back.' },
   haunt: { name: 'Golems in the House', blurb: 'They dig up through your floor and hide behind your furniture.' },
   table: { name: 'Tabletop', blurb: 'A whole map, alive and tiny, on your real table. Lift towers into place, take off roofs, then step down into its streets.' },
+  stead: { name: 'Grow a Town', blurb: 'One cottage in an empty valley. Farm, mill and bake, and people move in. Shrink down to walk its streets. The town keeps working while you are away.' },
   build: { name: 'Build a Village', blurb: 'A box of houses, towers, walls and trees. Set them out on your table, walk the streets, then ring the bell and defend it.' },
 };
 const LONG: Partial<Record<string, string>> = {
@@ -103,7 +104,7 @@ const LONG: Partial<Record<string, string>> = {
 };
 const nameOf = (id: string) => EXTRA[id]?.name ?? MODES.find((m) => m.id === id)?.name ?? id;
 /** The tiles of the front page, in the order they are read. The first is twice as wide. */
-const HOME: MenuChoice[] = ['haunt', 'table', 'build'];
+const HOME: MenuChoice[] = ['stead', 'build', 'table', 'haunt'];
 const TILES: MenuChoice[] = ['story', 'colossus', 'duel', 'siege', 'defend', 'trial', 'crypt', 'elements', 'free'];
 /** Battles, in which the powers and the difficulty can be chosen. */
 const HARD: MenuChoice[] = ['story', 'colossus', 'duel', 'siege', 'defend', 'crypt', 'haunt', 'table'];
@@ -333,7 +334,7 @@ export class Menu {
     const p = PAGES.find((o) => o.id === this.page)!, total = s.stars.reduce((n, k) => n + (k ?? 0), 0);
     this.text('title', CL, TOP - 0.03, 1.44, 0.135, `${this.page}${s.works.coins}${total}`, (g, w) => {
       word(g, p.name, 0, 50, { size: 52, font: TITLE, weight: 400, space: 5, color: '#fff4dc', caps: true });
-      word(g, this.home && p.id === 'play' ? 'Three games for your own room' : p.note, 2, 82, { size: 22, color: PALE });
+      word(g, this.home && p.id === 'play' ? 'Four games for your own room' : p.note, 2, 82, { size: 22, color: PALE });
       if (!s.room) {
         const coins = num(s.works.coins);
         const x = w - word(g, coins, w, 46, { size: 30, weight: 600, color: AMBER, align: 'right' }) - 20;
@@ -437,7 +438,7 @@ export class Menu {
     const tile = (c: MenuChoice, u: number, v: number, w: number, h: number, big = false) => {
       const color = COLORS[c], best = this.scoreOf(c), chosen = c === this.mode;
       const sub = c === 'story' ? `${AREAS[Math.floor(s.mission / 3)]}: ${MISSIONS[s.mission].name}` : c === 'colossus' ? s.foes[s.foe]?.name ?? '' : c === 'duel' ? s.rivals[s.rival]?.name ?? '' : c === 'trial' ? TRIALS[s.trial].name
-        : c === 'elements' ? 'Fire, water, earth, air' : c === 'free' ? 'Every spell, no enemies' : c === 'siege' ? 'How long can you last?' : c === 'crypt' ? 'Bring your own fire' : c === 'defend' ? 'Eight waves' : EXTRA[c].blurb;
+        : c === 'elements' ? 'Fire, water, earth, air' : c === 'free' ? 'Every spell, no enemies' : c === 'siege' ? 'How long can you last?' : c === 'crypt' ? 'Bring your own fire' : c === 'defend' ? 'Eight waves' : c === 'stead' ? 'One cottage, then a whole town' : c === 'build' ? 'A box of houses for your table' : c === 'table' ? 'A whole map on your table' : c === 'haunt' ? 'They dig up through your floor' : EXTRA[c].blurb;
       const k = this.size(big);
       this.add({ id: `mode:${c}`, u, v, w, h, tap: true, on: chosen, art: this.artOf(c), shade: big ? 0.75 : 0.85, fill: TILE, accent: color, lift: chosen ? 0.045 : 0.03, radius: 0.018, key: `${sub}|${best}|${chosen}`,
         paint: (g, pw, ph) => {
@@ -449,8 +450,8 @@ export class Menu {
         } });
     };
     if (this.home) {
-      const h = (room - gap * 2) / 3;
-      HOME.forEach((c, i) => tile(c, CX, top - h / 2 - i * (h + gap), 1.44, h, true));
+      const h = (room - gap) / 2, w = (1.44 - gap) / 2;
+      HOME.forEach((c, i) => tile(c, CL + w / 2 + (i % 2) * (w + gap), top - h / 2 - Math.floor(i / 2) * (h + gap), w, h, true));
     } else {
       const w = (1.44 - gap * 2) / 3, h = (room - gap * 2) / 3;
       // the first is twice as wide; the last row holds four
@@ -464,7 +465,7 @@ export class Menu {
   /** Everything about the chosen way to play, and the button that starts it. */
   private details() {
     const s = this.state, c = this.mode, color = COLORS[c], best = this.scoreOf(c);
-    const place = REALMS.find((r) => r.id === (c === 'build' ? 'own' : c === 'elements' ? s.where('free') : s.where(c, c === 'colossus' ? s.foe : c === 'duel' ? s.rival : undefined)))?.name ?? '';
+    const place = REALMS.find((r) => r.id === (c === 'build' ? 'own' : c === 'stead' ? '' : c === 'elements' ? s.where('free') : s.where(c, c === 'colossus' ? s.foe : c === 'duel' ? s.rival : undefined)))?.name ?? '';
     const m = MISSIONS[s.mission], foe = s.foes[s.foe], rival = s.rivals[s.rival], t = TRIALS[s.trial];
     const name = c === 'story' ? m.name : c === 'colossus' ? foe?.name ?? '' : c === 'duel' ? rival?.name ?? '' : c === 'trial' ? t.name : nameOf(c);
     const over = c === 'story' ? `Chapter ${Math.floor(s.mission / 3) + 1}, part ${(s.mission % 3) + 1}` : this.home ? 'In your own room' : ['colossus', 'duel', 'trial'].includes(c) ? `${nameOf(c)}  ·  ${place}` : place;

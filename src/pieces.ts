@@ -920,8 +920,8 @@ export class Physics {
     if (p.gone || p.kind !== 'kinematic') return;
     p.pos.copy(pos);
     p.quat.copy(quat);
-    p.body.setNextKinematicTranslation(pos);
-    p.body.setNextKinematicRotation(quat);
+    // (one that was taken off a table and put back has no body until it is rebuilt: it is only seen)
+    if (p.body) { p.body.setNextKinematicTranslation(pos); p.body.setNextKinematicRotation(quat); }
     this.write(p);
   }
 

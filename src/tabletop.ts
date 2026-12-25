@@ -128,7 +128,7 @@ export class Tabletop {
     const dx = x - TABLE.x, dz = z - TABLE.z, d = Math.hypot(dx, dz);
     return d < TABLE.r - pad && (!land.now.isles || d < isleEdge(ISLES[0], Math.atan2(dz, dx)) - pad);
   }
-  private get bench(): Bench { const [x, z] = land.now.table.heart; return { player: this.player, at: this.at, real: this.real, scale: this.scale, low: this.low, inside: (a, b, pad) => this.inside(a, b, pad), middle: { x, z } }; }
+  get bench(): Bench { const [x, z] = land.now.table.heart; return { player: this.player, at: this.at, real: this.real, scale: this.scale, low: this.low, inside: (a, b, pad) => this.inside(a, b, pad), middle: { x, z } }; }
 
   /** Sets it up in front of someone whose head is at `head` (in the play space). */
   begin(head: THREE.Vector3, yaw: number) {
@@ -150,6 +150,21 @@ export class Tabletop {
       this.real = this.shelter(this.at, this.real, 0.34);
     }
     this.again = false;
+    this.cut(true);
+    this.build();
+    this.trim();
+    this.apply();
+  }
+
+  /** More of the land goes on the same table, or less: everything on it is that much smaller. */
+  resize(r: number) {
+    land.now.table.r = r;
+    if (!this.on || this.small || r === TABLE.r) return;
+    for (const m of [this.slab, this.shade, this.skirt]) if (m) { this.stage.scene.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
+    this.slab = this.shade = this.skirt = null;
+    this.stage.physics.recall(this.away);
+    this.away = [];
+    TABLE.r = r;
     this.cut(true);
     this.build();
     this.trim();

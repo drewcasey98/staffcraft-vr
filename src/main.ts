@@ -8,6 +8,7 @@ import { Physics } from './pieces';
 import { SPAWN } from './village';
 import { land, type RealmId } from './realm';
 import { realm, REALMS, settle } from './realms';
+import { Township } from './township';
 import { Crowd } from './crowd';
 import { Skyline } from './skyline';
 import { Traffic } from './traffic';
@@ -82,7 +83,7 @@ const spellHud = document.getElementById('spellhud')!;
 const ROOM_FIRST = new URLSearchParams(location.search).has('room');
 
 /** What is played in the real room; everything else is played in the valley. */
-const HOME_GAMES: MenuChoice[] = ['haunt', 'table', 'build'];
+const HOME_GAMES: MenuChoice[] = ['haunt', 'table', 'build', 'stead'];
 
 /** Detail levels. The game starts at one that suits the device and steps down by itself if frames run slow. */
 const QUALITY = [
@@ -195,7 +196,7 @@ async function start() {
   const room = new Room(stage, player, atlas);
   const posts = new Outposts(stage, horde, atlas, player);
   const table = new Tabletop(stage, player, horde, posts, atlas);
-  if (land.now.id === 'own') table.shop.sow();
+  if (land.now.made) table.shop.sow();
   table.shelter = (at, real, least) => boundary.shelter(at, real, least);
   table.onAlone = (on) => { scenery.hidden = on; };
   const rift = new Rift(stage, room);
@@ -266,7 +267,7 @@ async function start() {
     for (const t of world.trees) physics.addTree(t);
     wilds.reset();
     if (touched) folk.resettle();
-    if (land.now.id === 'own') table.shop.mow();
+    if (land.now.made) table.shop.mow();
     if (table.on) { if (!table.small) table.trim(); } else if (roomMode) { clearSite(); rift.trim(); }
     fx.clearMarks();
     porch();
@@ -318,7 +319,7 @@ async function start() {
     terrain.pushToPhysics();
     physics.sink(land.now.isles);
     world.grow(next.keepouts);
-    if (id === 'own') table.shop.sow();
+    if (land.now.made) table.shop.sow();
     for (const t of world.trees) physics.addTree(t);
     dress();
     nature.restore();
@@ -331,8 +332,9 @@ async function start() {
   };
   /** Where a kind of game is played: on the map that was picked, unless it needs Emberfall. */
   /** A village is being built on the table: that is the land, and nobody comes. */
-  let crafting = false;
-  const mapFor = (mode: Mode): RealmId => (crafting && mode === 'free' ? 'own' : mode === 'table' ? game.tableMap : roomMode || game.homeOnly(mode, realm(map)) ? 'emberfall' : map);
+  /** Building on the table: a village that is only for building, or a town that grows. */
+  let crafting: '' | 'build' | 'stead' = '';
+  const mapFor = (mode: Mode): RealmId => (crafting && mode === 'free' ? (crafting === 'stead' ? 'stead' : 'own') : mode === 'table' ? game.tableMap : roomMode || game.homeOnly(mode, realm(map)) ? 'emberfall' : map);
   /** Building a map takes a moment, and in a headset a picture that stops is unpleasant: the view goes dark first. */
   const veil = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 8), new THREE.MeshBasicMaterial({ color: '#05060a', side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
   veil.renderOrder = 1000; veil.visible = false; veil.frustumCulled = false;
@@ -543,18 +545,21 @@ async function start() {
     if (HOME_GAMES.includes(choice) !== roomMode) { cross(!roomMode, choice); return; }
     unblank();
     locomotion.haven = false;
-    crafting = choice === 'build';
+    crafting = choice === 'build' || choice === 'stead' ? choice : '';
     if (!crafting) table.shop.close();
-    if (choice === 'build') {
-      const go = () => {
+    if (choice !== 'stead') town.end();
+    if (choice === 'build' || choice === 'stead') {
+      const stead = choice === 'stead', go = () => {
         setLoadout(WIZARD, false);
         horde.den = null;
         game.start('free');
+        if (stead) town.begin();
         if (!table.on) { room.clear(); table.begin(camera.position, camera.rotation.reorder('YXZ').y); }
-        table.shop.open();
-        ui.say('Build your village', 'Pinch a house from the row and set it down where you like', '#ffc8e0', 5);
+        table.shop.open(stead ? town.rules : null);
+        if (stead) ui.say('Hearthvale', town.books.folk.length ? 'Your town has been busy' : 'Pinch a wheat field from the row and set it down. People come where there is bread and a bed', '#ffd98a', 6);
+        else ui.say('Build your village', 'Pinch a house from the row and set it down where you like', '#ffc8e0', 5);
       };
-      if (land.now.id !== 'own') journeyTo(go); else go();
+      if (land.now.id !== mapFor('free')) journeyTo(go); else go();
       return;
     }
     if (choice === 'elements') {
@@ -573,6 +578,7 @@ async function start() {
   table.shop.onChange = () => {
     village.buildings.splice(0, Infinity, ...own.houses);
     folk.settle(village.buildings);
+    town.survey();
     weather.lay(village.lamps);
     renderer.shadowMap.needsUpdate = true;
   };
@@ -635,6 +641,9 @@ async function start() {
   const folk = new Villagers(stage, village.buildings, atlas);
   folk.thicket = world.thicket;
   table.folk = folk; table.sky.bending = bending;
+  const town = new Township(stage, table, folk, player);
+  town.onNote = (title, sub, color = '#ffc8e0') => { if (!ui.open) ui.say(title, sub, color, 4.5); };
+  town.onGrown = () => { renderer.shadowMap.needsUpdate = true; };
   let lived = '';
   /** On a quiet day the people of the town go about their business. */
   const day = () => {
@@ -642,7 +651,7 @@ async function start() {
     if (now === lived && (!now || folk.active)) return;
     if (lived && folk.quiet) folk.stop();
     lived = now;
-    if (now) { if (table.on) folk.live(TABLE, TABLE.r - 4); else folk.live(); }
+    if (now) { if (table.on && land.now.id !== 'stead') folk.live(TABLE, TABLE.r - 4); else folk.live(); if (town.on) town.survey(); }
   };
   const wildlife = new Wildlife(stage, atlas);
   wildlife.onNote = (title, sub) => { if (!ui.open && !game.fighting) ui.say(title, sub, '#e8d8a8', 3); };
@@ -872,7 +881,7 @@ async function start() {
     if (!on) for (const o of put.splice(0)) o.visible = true;
   };
   const enterRoom = (next: MenuChoice | null = null) => {
-    crafting = false;
+    crafting = '';
     game.start('free');
     porch();
     const top = clearSite();
@@ -888,7 +897,7 @@ async function start() {
     boundary.group.visible = false;
     setBlank(seeThrough);
     roomNext = next;
-    if (next !== 'table' && next !== 'build') { ui.say('Looking at your room', 'One moment', '#bfe8ff', 2.5); return; }
+    if (next !== 'table' && next !== 'build' && next !== 'stead') { ui.say('Looking at your room', 'One moment', '#bfe8ff', 2.5); return; }
     // what is played on a table needs no walls, only to know which way you are looking
     stage.after(0.7, () => { if (roomMode && roomNext === next) { roomNext = null; begin(next); } });
   };
@@ -896,6 +905,7 @@ async function start() {
   const leaveRoom = () => {
     setBlank(false);
     table.end();
+    town.end();
     game.start('free');
     horde.den = null;
     rebuild();
@@ -1069,7 +1079,7 @@ async function start() {
   pushMenu();
   // start outside the gate, looking up the road at the village and the mountains behind it
   locomotion.place(...land.now.spawn);
-  if (land.now.id === 'own') clearOfHouses({ x: land.now.spawn[0], z: land.now.spawn[1] }); // there may be a house on that spot
+  if (land.now.made) clearOfHouses({ x: land.now.spawn[0], z: land.now.spawn[1] }); // there may be a house on that spot
 
   // --- moves made with the whole body
   const body = new BodyMoves();
@@ -1337,6 +1347,7 @@ async function start() {
     day();
     bustle();
     { const you = bustled === 'street' ? stage.feet : null; traffic.update(worldDt, horde.list, you); crowd.update(worldDt, horde.list, you); }
+    town.update(ui.open ? 0 : realDt, camera.position);
     folk.update(worldDt, horde.list, inRoom() || crypt.on ? null : stage.feet, ui.open ? 0 : realDt);
     roam();
     { const big = table.on && !table.small, free = !big && !inRoom(); wildlife.update(worldDt, ui.open ? 0 : realDt, { feet: free && !cinema.titles ? stage.feet : null, head: stage.head, tips: big ? xr.pinchPoints() : [], hands: free ? hands : [], poses: free ? gear.poses() : [], foes: horde.list, huge: titan.active || mount.riding }); }
@@ -1473,7 +1484,7 @@ async function start() {
   if (import.meta.env.DEV) {
     Object.assign(window, {
       __game: {
-        music, boons, folk, wildlife, begin, cross, own,
+        music, boons, folk, wildlife, begin, cross, own, town,
         THREE, scene, physics, spells, bending, camera, player, renderer, fx, locomotion, ring, wheel, openWheel, deskWheel, xr, frame, rebuild, SPELLS, MOVES, stage, horde, game, ui, hud, terrain, world, village, boundary, room, Room,
         selectSpell: (i: number) => { setLoadout(WIZARD, false); equip(0, i); },
         equip, equipGroup, cycle, casting,

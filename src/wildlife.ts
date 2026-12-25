@@ -52,12 +52,12 @@ const CELL = 2, N = SIZE / CELL;
 const COUNT: Record<Kind, number> = { deer: 6, wolf: 3, hare: 6, bird: 18 };
 const LIVES: Record<RealmId, Record<Kind, number>> = {
   city: { deer: 0, wolf: 0, hare: 3, bird: 18 },
-  emberfall: { deer: 6, wolf: 3, hare: 6, bird: 18 }, own: { deer: 6, wolf: 3, hare: 6, bird: 18 },
+  emberfall: { deer: 6, wolf: 3, hare: 6, bird: 18 }, own: { deer: 6, wolf: 3, hare: 6, bird: 18 }, stead: { deer: 6, wolf: 3, hare: 6, bird: 18 },
   frost: { deer: 6, wolf: 3, hare: 5, bird: 9 }, isles: { deer: 4, wolf: 0, hare: 6, bird: 18 }, cinder: { deer: 0, wolf: 3, hare: 0, bird: 9 },
 };
 /** Coats for each land, laid over the animal's own colours. */
 const DYE: Record<RealmId, Partial<Record<Kind, string[]>>> = {
-  emberfall: {}, own: {}, city: { bird: ['#c8ccd4', '#a4a8b4'] }, frost: { deer: ['#d8dce0'], wolf: ['#ffffff'], hare: ['#ffffff'] }, isles: { deer: ['#ffe6b0'], hare: ['#f4e0c0', '#e0d0e8'] }, cinder: { wolf: ['#5a4a48', '#4a3c3c'], bird: ['#2c2628'] },
+  emberfall: {}, own: {}, stead: {}, city: { bird: ['#c8ccd4', '#a4a8b4'] }, frost: { deer: ['#d8dce0'], wolf: ['#ffffff'], hare: ['#ffffff'] }, isles: { deer: ['#ffe6b0'], hare: ['#f4e0c0', '#e0d0e8'] }, cinder: { wolf: ['#5a4a48', '#4a3c3c'], bird: ['#2c2628'] },
 };
 /** The same bones, set differently: heights and places are from the ground up, facing +z. */
 const BUILD = {
