@@ -48,6 +48,7 @@ import { Runes, type Rune } from './runes';
 import { Boons } from './boons';
 import { Villagers } from './villagers';
 import { Heavens } from './heavens';
+import { over } from './raising';
 import { Wildlife } from './wildlife';
 import { BOSSES, Game, RIVALS, TOWN_HP, type Mode } from './game';
 import { Music } from './music';
@@ -641,7 +642,8 @@ async function start() {
   const folk = new Villagers(stage, village.buildings, atlas);
   folk.thicket = world.thicket;
   table.folk = folk; table.sky.bending = bending;
-  const town = new Township(stage, table, folk, player, horde);
+  const town = new Township(stage, table, folk, player, horde, atlas);
+  spells.onTend = (at) => town.tend(at);
   nature.onMagic = (kind, at, r) => town.magic(kind, at, r);
   stage.onBlast = (c, r) => town.magic('earth', c, r);
   spells.mendable = (x, z) => !table.on || table.small || table.inside(x, z, 0);
@@ -658,6 +660,7 @@ async function start() {
     if (now) { if (table.on && land.now.id !== 'stead') folk.live(TABLE, TABLE.r - 4); else folk.live(); if (town.on) town.survey(); }
   };
   const wildlife = new Wildlife(stage, atlas);
+  wildlife.shut = (x, z) => own.town !== null && (land.now.id === 'own' || land.now.id === 'stead') && own.plan.some((i) => over(i, x, z, 0.5));
   wildlife.onNote = (title, sub) => { if (!ui.open && !game.fighting) ui.say(title, sub, '#e8d8a8', 3); };
   const traffic = new Traffic(stage, standalone ? 18 : 26), crowd = new Crowd(stage, standalone ? 72 : 120);
   traffic.lay(village.signals, village.beacons);

@@ -1,5 +1,5 @@
 /**
- * Sculpts every enemy, the wizard's tower, the halls under the chapel, what the wizard wears, the townspeople, the wild animals, the street lanterns and the city's traffic and crowds, and packs the result into `src/shapes.bin` and `src/shapes.json`.
+ * Sculpts every enemy, the wizard's tower, the halls under the chapel, what the wizard wears, the townspeople, the wild animals, the street lanterns, the city's traffic and crowds, and the animals and crops of a farm, and packs the result into `src/shapes.bin` and `src/shapes.json`.
  *
  *   node tools/sculpt.ts            everything
  *   node tools/sculpt.ts golem      only shapes whose name starts with "golem" (the rest are kept as they are)
@@ -20,8 +20,9 @@ import { TOWNSFOLK } from './people.ts';
 import { CRYPT } from './crypt.ts';
 import { ANIMALS } from './animals.ts';
 import { CITY } from './city.ts';
+import { FARM } from './farm.ts';
 
-export interface Shape { f: F; /** A room: only the inside of it is wanted, cut off square where the box ends. */ open?: boolean; hot?: F; tris: number; cells?: number; crease?: number; lo?: V; hi?: V; /** A limb that is seen from everywhere is better kept even. */ even?: boolean; /** `hot` says which of two parts it is, not how hot. */ split?: boolean }
+export interface Shape { f: F; /** A room: only the inside of it is wanted, cut off square where the box ends. */ open?: boolean; hot?: F; tris: number; cells?: number; crease?: number; lo?: V; hi?: V; /** Too thin for clay: these triangles as they are, and `f` only for the light on them. */ raw?: { pos: Float32Array; index: Uint32Array }; /** A limb that is seen from everywhere is better kept even. */ even?: boolean; /** `hot` says which of two parts it is, not how hot. */ split?: boolean }
 interface Entry { at: V; size: V; v: number; n: number; i: number; k: number }
 
 const here = new URL('../src/', import.meta.url), BIN = new URL('shapes.bin', here), JSON_ = new URL('shapes.json', here);
@@ -39,6 +40,11 @@ function bounds(f: F, lo: V, hi: V): [V, V] {
 }
 
 function sculpt(name: string, s: Shape): { mesh: Mesh; at: V; size: V } {
+  if (s.raw) {
+    const mesh = finish(s.f, null, s.raw.pos, s.raw.index, 0.6, s.crease), a: V = [Infinity, Infinity, Infinity], b: V = [-Infinity, -Infinity, -Infinity];
+    mesh.pos.forEach((v, i) => { a[i % 3] = Math.min(a[i % 3], v); b[i % 3] = Math.max(b[i % 3], v); });
+    return { mesh, at: [0, 1, 2].map((q) => (a[q] + b[q]) / 2) as V, size: [0, 1, 2].map((q) => b[q] - a[q]) as V };
+  }
   const [lo, hi] = s.open ? [s.lo!, s.hi!] : bounds(s.f, s.lo ?? [-1.2, -1.4, -1.4], s.hi ?? [1.2, 1.4, 1.4]);
   const ext = [0, 1, 2].map((q) => hi[q] - lo[q]), long = Math.max(...ext), cells = s.cells ?? 76, step = long / cells;
   const n = ext.map((e) => Math.max(14, Math.min(cells + 1, Math.ceil(e / step) + 1))) as V;
@@ -62,7 +68,7 @@ const old: Record<string, Entry> = existsSync(JSON_) ? JSON.parse(readFileSync(J
 const oldBin = existsSync(BIN) ? readFileSync(BIN) : Buffer.alloc(0);
 const vs: Buffer[] = [], out: Record<string, Entry> = {};
 let at = 0, tris = 0;
-for (const [name, make] of Object.entries({ ...BODIES, ...TOWER, ...GEAR, ...OUTPOST, ...WEAR, ...PROPS, ...TOWNSFOLK, ...CRYPT, ...ANIMALS, ...CITY })) {
+for (const [name, make] of Object.entries({ ...BODIES, ...TOWER, ...GEAR, ...OUTPOST, ...WEAR, ...PROPS, ...TOWNSFOLK, ...CRYPT, ...ANIMALS, ...CITY, ...FARM })) {
   let vb: Buffer, ib: Buffer, e: Omit<Entry, 'v' | 'i'>;
   const was = old[name];
   if (was && only && !only.split(',').some((o) => name.startsWith(o))) {

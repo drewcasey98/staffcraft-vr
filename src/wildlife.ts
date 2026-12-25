@@ -191,9 +191,11 @@ export class Wildlife {
     for (const k of keepouts) block(k.x, k.z, Math.max(0.2, k.radius - 0.6));
     for (const t of world.trees) if (t.alive) block(t.x, t.z, 0.3);
   }
+  /** Where somebody has built since the day began. */
+  shut: ((x: number, z: number) => boolean) | null = null;
   private ok(x: number, z: number) {
     const i = Math.floor((x + SIZE / 2) / CELL), j = Math.floor((z + SIZE / 2) / CELL);
-    return i >= 0 && j >= 0 && i < N && j < N && this.free[j * N + i] === 1 && (!this.bounds || this.bounds(x, z, 0.8));
+    return i >= 0 && j >= 0 && i < N && j < N && this.free[j * N + i] === 1 && (!this.bounds || this.bounds(x, z, 0.8)) && !this.shut?.(x, z);
   }
   /** How open it is round here, 0 to 1. */
   private room(x: number, z: number, r: number) { let n = 0; for (let k = 0; k < 8; k++) if (this.ok(x + Math.cos(k * 0.785) * r, z + Math.sin(k * 0.785) * r)) n++; return n / 8; }
@@ -661,7 +663,7 @@ export class Wildlife {
       herd.mesh.visible = !!this.bounds || near < (kind === 'bird' ? 120 : kind === 'hare' ? 60 : 150);
       herd.mesh.castShadow = !!this.bounds || near < 45;
       for (const b of all) if (b.on) { if (kind === 'deer' || kind === 'wolf') this.quad(b, dt); else if (kind === 'hare') this.small(b); else this.wings(b); }
-      if (herd.mesh.visible) herd.done(this.o, r + 3);
+      if (herd.mesh.visible) { herd.thin(herd.count, near > (kind === 'bird' || kind === 'hare' ? 9 : 16)); herd.done(this.o, r + 3); }
     }
   }
   private at(b: Beast, lift: number, pitch: number, roll = 0) {

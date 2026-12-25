@@ -5,7 +5,7 @@ import type { Bench, Outposts } from './outposts';
 import type { Tree } from './world';
 import { TILE, sculptMaterial } from './atlas';
 import { Cast } from './cast';
-import { clash, corners, dice, FIXED, ground, kitOf, KITS, own, sketch, type Item, type Kit } from './kit';
+import { berth, clash, corners, dice, FIXED, ground, kitOf, KITS, own, sketch, type Item, type Kit } from './kit';
 
 /**
  * Building a village of your own on the table. The box of buildings stands
@@ -17,7 +17,7 @@ import { clash, corners, dice, FIXED, ground, kitOf, KITS, own, sketch, type Ite
  */
 interface Page { name: string; list: number[] }
 const FREE: Page[] = [{ name: 'Homes', list: [0, 1, 2, 3, 4, 5] }, { name: 'Town', list: [6, 7, 8, 9, 10, 11] }, { name: 'Garden', list: [12, 13, 14, 15, 16, 17] }];
-const SMALL = 0.066, WIDE = 0.034, MOST = 80, PIECES = 6200, TABS = 5;
+const SMALL = 0.066, WIDE = 0.034, MOST = 80, PIECES = 6200, TABS = 6;
 /** The sheet every sign is cut from: eight across and eight down. Buildings first, then the shelves of the box, the bell, and the sign for more land. */
 const ACROSS = 8, SHELF = 32, BELL = 40, LAND = 41, BOOK = 42;
 const kit = (...ids: string[]) => ids.map((id) => KITS.findIndex((k) => k.id === id));
@@ -33,8 +33,10 @@ export interface Rules {
   price(kit: Kit): { text: string; ok: boolean };
   /** Takes what it costs, or says why not. */
   buy(kit: Kit): string | null;
+  /** Work on it starts now: how far along it is, and the seconds it will take. */
+  begin(kit: Kit): { level: number; left: number };
   /** It went back in the box unbuilt, or was taken down. */
-  refund(kit: Kit, built: boolean): void;
+  refund(kit: Kit, was: Item | null): void;
   /** What the bell and the sign beside it say, and whether the sign can be pressed now. */
   bell: [string, string] | null;
   land(): { top: string; text: string; ok: boolean };
@@ -51,10 +53,11 @@ export interface Rules {
   feel(points: (THREE.Vector3 | null)[]): void;
 }
 export const STEAD_PAGES: Page[] = [
-  { name: 'Homes', list: kit('cottage', 'tall', 'chapel', 'barn') },
-  { name: 'Work', list: kit('field', 'lodge', 'quarry', 'windmill', 'bakery', 'mine') },
+  { name: 'Homes', list: kit('cottage', 'tall', 'barn', 'chapel') },
+  { name: 'Food', list: kit('field', 'hens', 'windmill', 'bakery', 'dairy', 'dock') },
+  { name: 'Work', list: kit('lodge', 'quarry', 'sawmill', 'mine', 'smithy', 'fold') },
   { name: 'Money', list: kit('stall', 'shop', 'tavern', 'post', 'inn') },
-  { name: 'Craft', list: kit('smithy', 'tower', 'wall', 'gate') },
+  { name: 'Walls', list: kit('tower', 'wall', 'gate') },
   { name: 'Garden', list: kit('tree', 'fence', 'lamp', 'bench', 'cart', 'hay') },
 ];
 const GOOD = new THREE.Color('#9fffc0'), BAD = new THREE.Color('#ff6a50');
@@ -184,8 +187,8 @@ export class Workshop {
     this.stage.scene.add(model);
     this.stock[k] = { model, v };
   }
-  private modelOf(kit: Kit, v: number): THREE.Object3D {
-    if (kit.id !== 'tree') return this.stage.physics.model(sketch(kit, v));
+  private modelOf(kit: Kit, v: number, level = 1): THREE.Object3D {
+    if (kit.id !== 'tree') return this.stage.physics.model(sketch(kit, v, level));
     const m = this.stage.world.treeModel(v % 7 < 4 ? 0 : v % 7 < 5 ? 3 : v % 7 < 6 ? 2 : 1), g = new THREE.Group();
     m.scale.setScalar(1 + (v % 10) * 0.05); g.add(m);
     return g;
@@ -258,7 +261,7 @@ export class Workshop {
     } else {
       const i = this.at(tip);
       if (!i) return false;
-      const model = this.modelOf(kitOf(i.k), i.v);
+      const model = this.modelOf(kitOf(i.k), i.v, i.l || 1);
       s.scene.add(model);
       this.grips[hand] = { kit: kitOf(i.k), model, v: i.v, a: i.a, a0: i.a, hand0: yaw, at: new THREE.Vector3(i.x, s.terrain.height(i.x, i.z), i.z), size: 1, was: { ...i }, spot: null, tick: 0, paid: false };
       this.remove(i);
@@ -278,21 +281,23 @@ export class Workshop {
   }
   private build(i: Item) {
     own.plan.push(i);
-    if (i.k === 'tree') this.plant(i);
-    else {
-      const ph = this.stage.physics, from = ph.upcoming;
-      ph.startVillage();
-      own.put(i, ground(i, (x, z) => this.stage.terrain.height(x, z)));
-      ph.finishVillage(new Set(Array.from({ length: ph.upcoming - from }, (_, k) => from + k)));
-      this.clear(i);
-    }
+    if (i.k === 'tree') this.plant(i); else { if (i.l !== 0) this.put(i); this.clear(i); }
     own.save(); this.onChange();
   }
+  private put(i: Item) {
+    const ph = this.stage.physics, from = ph.upcoming;
+    ph.startVillage();
+    own.put(i, ground(i, (x, z) => this.stage.terrain.height(x, z)));
+    ph.finishVillage(new Set(Array.from({ length: ph.upcoming - from }, (_, k) => from + k)));
+  }
+  /** The work on it is done: it stands there now, or stands there bigger than before. */
+  raise(i: Item) { own.take(i); this.put(i); own.save(); this.onChange(); }
 
   /** Can it stand exactly there? */
   private fits(k: Kit, x: number, z: number, a: number) {
     const o = { k: k.id, x, z, a }, { terrain } = this.stage, B = this.bench!;
     if (!B.inside(x, z, 3.3)) return false;
+    if (k.id === 'dock') { const s = Math.sin(a), c = Math.cos(a); return B.inside(x + s * 4.2, z + c * 4.2, 0.4) && terrain.waterDepth(x + s * 4, z + c * 4) > 0 && !terrain.waterDepth(x - s * 3.8, z - c * 3.8) && !FIXED.some((f) => Math.hypot(f.x - x, f.z - z) < f.r + 3) && !own.plan.some((i) => Math.hypot(i.x - x, i.z - z) < 16 && clash(i, o)); }
     let lo = 1e9, hi = -1e9;
     for (const [cx, cz] of corners(o)) { if (!B.inside(cx, cz, 0.4)) return false; const y = terrain.height(cx, cz); lo = Math.min(lo, y); hi = Math.max(hi, y); if (terrain.waterDepth(cx, cz) > 0) return false; }
     if (hi - lo > 0.9) return false;
@@ -303,6 +308,7 @@ export class Workshop {
   }
   /** Where it goes if it is let go here: the nearest place with room for it. */
   private spot(g: Grip, x: number, z: number) {
+    if (g.kit.id === 'dock') { const wet = (px: number, pz: number) => this.stage.terrain.waterDepth(px, pz) > 0; for (const n of [0, 1.5, -1.5, 3, -3, 4.5, -4.5, 6, -6, 8, -8]) { const b = berth(x, z, wet, n); if (b && this.fits(g.kit, b.x, b.z, b.a)) return b; } return null; }
     const a = Math.round(g.a / (Math.PI / 12)) * (Math.PI / 12);
     for (let r = 0; r <= 7; r += 0.7) for (let k = 0; k < (r ? 14 : 1); k++) { const t = (k / 14) * 6.283 + r, px = x + Math.cos(t) * r, pz = z + Math.sin(t) * r; if (this.fits(g.kit, px, pz, a)) return { x: px, z: pz, a }; }
     return null;
@@ -317,12 +323,12 @@ export class Workshop {
     const spot = over ? g.spot : null;
     if (spot) {
       const to = new THREE.Vector3(spot.x, ground({ k: g.kit.id, ...spot }, (x, z) => s.terrain.height(x, z)), spot.z);
-      this.falls.push({ model: g.model, from: g.at.clone(), to, size0: g.size, size: 1, a: spot.a, t: 0, dur: 0.22, end: () => { this.build({ k: g.kit.id, x: spot.x, z: spot.z, a: spot.a, v: g.v }); s.fx.dust(to.clone().setY(to.y + 0.3), 2); s.fx.sfx.at(to).thud(0.5); s.fx.sfx.click(); s.onHaptic(0.7, 70); } });
+      this.falls.push({ model: g.model, from: g.at.clone(), to, size0: g.size, size: 1, a: spot.a, t: 0, dur: 0.22, end: () => { const n = g.was ? { level: g.was.l, left: g.was.w } : this.rules?.begin(g.kit); this.build({ k: g.kit.id, x: spot.x, z: spot.z, a: spot.a, v: g.v, l: n?.level, w: n?.left }); s.fx.dust(to.clone().setY(to.y + 0.3), 2); s.fx.sfx.at(to).thud(0.5); s.fx.sfx.click(); s.onHaptic(0.7, 70); } });
       return;
     }
     // no room for it, or out over the table: back where it was, or back in the box
     if (g.was && over) { const w = g.was, to = new THREE.Vector3(w.x, s.terrain.height(w.x, w.z), w.z); this.falls.push({ model: g.model, from: g.at.clone(), to, size0: g.size, size: 1, a: w.a, t: 0, dur: 0.3, end: () => this.build(w) }); return; }
-    this.rules?.refund(g.kit, !g.paid);
+    this.rules?.refund(g.kit, g.paid ? null : g.was);
     const n = this.pages[this.page].list.indexOf(KITS.indexOf(g.kit)), to = (n >= 0 ? this.spots[n] : g.at).clone(); s.fx.sfx.whoosh();
     if (n < 0) to.y -= 0.05 * B.scale;
     this.falls.push({ model: g.model, from: g.at.clone(), to, size0: g.size, size: 0.02, a: g.a, t: 0, dur: 0.3, end: () => {} });
@@ -333,7 +339,7 @@ export class Workshop {
     if (!g) return;
     this.grips[hand] = null; this.frames[hand].visible = false;
     this.stage.scene.remove(g.model);
-    if (g.was) this.build(g.was); else this.rules?.refund(g.kit, false);
+    if (g.was) this.build(g.was); else this.rules?.refund(g.kit, null);
   }
 
   // ---------------------------------------------------------------- each frame
@@ -364,11 +370,11 @@ export class Workshop {
     // --- three signs in front of it: other shelves of the box
     this.tabs.forEach((t, i) => { if (i >= this.pages.length) t.visible = false; });
     this.pages.forEach((_, i) => {
-      const b = this.posts.beside(this.pages.length > 4 ? 0.95 + i * 1.2 : this.pages.length > 3 ? 0.9 + i * 1.4 : 1.4 + i * 1.6, bench, 0.112), t = this.tabs[i], on = i === this.page;
+      const b = this.posts.beside(this.pages.length > 5 ? 0.7 + i * 1.08 : this.pages.length > 4 ? 0.95 + i * 1.2 : this.pages.length > 3 ? 0.9 + i * 1.4 : 1.4 + i * 1.6, bench, 0.112), t = this.tabs[i], on = i === this.page;
       t.visible = true; t.position.copy(b.label); t.rotation.set(-0.95, b.turn, 0, 'YXZ');
       t.material.opacity = on ? 1 : 0.55; t.scale.setScalar(on ? 1.12 : 0.92);
       const w = bench.player.localToWorld(this.v.copy(t.position));
-      if (!on && this.rest <= 0 && !this.busy && points.some((p) => p && Math.hypot(p.x - w.x, p.z - w.z) < 0.03 * K && Math.abs(p.y - w.y) < 0.035 * K)) { this.show(i); this.rest = 0.5; s.fx.sfx.menuPage(); s.onHaptic(0.4, 40); }
+      if (!on && this.rest <= 0 && !this.busy && points.some((p) => p && Math.hypot(p.x - w.x, p.z - w.z) < 0.028 * K && Math.abs(p.y - w.y) < 0.035 * K)) { this.show(i); this.rest = 0.5; s.fx.sfx.menuPage(); s.onHaptic(0.4, 40); }
     });
     // --- the bell
     const e = turn(6), big = (0.082 * K) / 1.1, rung = !R || !!R.bell;

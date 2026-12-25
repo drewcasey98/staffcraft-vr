@@ -134,12 +134,15 @@ export class Spellbook {
   onMend: (pieces: number) => void = () => {};
   /** Which pieces may be put back (on a table, only what belongs on it). */
   mendable: (x: number, z: number) => boolean = () => true;
+  /** Restore is held here, whether or not anything is broken. */
+  onTend: (at: THREE.Vector3) => void = () => {};
   /** Whatever was broken near where the hand points goes back where it was, from the ground up, a few pieces at a time. */
   private mend(dt: number, aim: Aim) {
     const m = this.mending!, at = this.aimPoint(aim, 90).point, c = COLOR.restore;
     this.fx.glow.emit(new THREE.Vector3(at.x + (Math.random() - 0.5) * 6, at.y + Math.random() * 0.4, at.z + (Math.random() - 0.5) * 6), new THREE.Vector3(0, 2.2, 0), c, 0.9, { size: 0.09, drag: 0.5 });
     if ((m.tick -= dt) > 0) return;
     m.tick = 0.07;
+    this.onTend(at);
     const back = this.physics.mend(at, 7, 9, this.mendable);
     for (const b of back) { this.fx.segs.line(b.from, b.to, 0.05, c); this.fx.glow.emit(b.to, new THREE.Vector3(0, 0.6, 0), c, 0.5, { size: 0.12, drag: 1 }); }
     if (back.length) { m.did += back.length; this.fx.sfx.at(back[0].to).click(); this.haptic(0.25, 25); }

@@ -32,7 +32,7 @@ const MAKE: Record<Ware, (c: Cast) => void> = {
   hammer: (c) => { c.add(shaft(0.019, -0.08, 0.32), at(0, 0, 0), WOOD); c.add(new THREE.BoxGeometry(0.075, 0.18, 0.085), at(0, -0.01, 0.31), IRON); },
   hoe: (c) => { c.add(shaft(0.018, -0.5, 0.85), at(0, 0, 0), WOOD); c.add(wedge(0.2, 0.17, 0.02, 1.1), at(0, -0.09, 0.84, -0.25), IRON); },
   saw: (c) => { c.add(new THREE.BoxGeometry(0.012, 0.11, 0.62), at(0, -0.03, 0.4), IRON); c.add(new THREE.BoxGeometry(0.045, 0.14, 0.1), at(0, 0, 0.05), WOOD); },
-  rod: (c) => { c.add(new THREE.CylinderGeometry(0.006, 0.018, 2.5, 6).rotateX(Math.PI / 2), at(0, 0.28, 1.02, -0.22), WOOD); c.add(new THREE.CylinderGeometry(0.004, 0.004, 1.9, 4), at(0, -0.4, 2.24), { tile: TILE.linen, tint: '#f4f0e6' }); c.add(lump(0.05, 1, 1, 1), at(0, -1.32, 2.24), { tile: TILE.cloth, tint: '#d8402c', bright: 1.3 }); },
+  rod: (c) => { c.add(new THREE.CylinderGeometry(0.006, 0.018, 1.8, 6).rotateX(Math.PI / 2), at(0, 0.2, 0.73, -0.22), WOOD); c.add(new THREE.CylinderGeometry(0.004, 0.004, 2.5, 4), at(0, -0.85, 1.61), { tile: TILE.linen, tint: '#f4f0e6' }); c.add(lump(0.05, 1, 1, 1), at(0, -2.07, 1.61), { tile: TILE.cloth, tint: '#d8402c', bright: 1.3 }); },
   broom: (c) => { c.add(shaft(0.017, -0.45, 0.75), at(0, 0, 0), WOOD); c.add(new THREE.CylinderGeometry(0.03, 0.13, 0.34, 8).rotateX(-Math.PI / 2), at(0, 0, 0.86), WICKER); },
   // --- lying along z
   log: (c) => { c.add(new THREE.CylinderGeometry(0.115, 0.13, 1.5, 9, 1, true).rotateX(Math.PI / 2), at(0, 0, 0), BARK); for (const s of [-1, 1]) c.add(new THREE.CylinderGeometry(s < 0 ? 0.13 : 0.115, s < 0 ? 0.13 : 0.115, 0.015, 9).rotateX(Math.PI / 2), at(0, 0, s * 0.75), CUT); c.add(new THREE.CylinderGeometry(0.03, 0.045, 0.16, 6), at(0.08, 0.13, 0.3, 0, 0, -0.5), BARK); },

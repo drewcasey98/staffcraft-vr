@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { TILE } from './atlas';
-import { Builder, col, house, rand, reseed, vary, windmill, type Building, type Spinner, type Town } from './build';
+import { Builder, Spinner as Turner, col, house, rand, reseed, setStature, stature, vary, windmill, type Building, type Spinner, type Town } from './build';
 import type { Physics, Piece, PieceSpec } from './pieces';
+import { WATER_Y } from './terrain';
 import { battlements, bridge, dwelling, flag, shaft } from './town';
 import { barn, chapel, inn, raise, smithy, watchtower, waters, type Village } from './village';
 
@@ -11,7 +12,7 @@ import { barn, chapel, inn, raise, smithy, watchtower, waters, type Village } fr
  * made by the same code as those of Emberfall, from the same pieces, so all of
  * it can be knocked down, lifted up and walked through.
  */
-export type KitId = 'cottage' | 'shop' | 'tall' | 'inn' | 'barn' | 'windmill' | 'chapel' | 'tower' | 'smithy' | 'stall' | 'wall' | 'gate' | 'tree' | 'fence' | 'lamp' | 'cart' | 'bench' | 'hay' | 'field' | 'lodge' | 'quarry' | 'mine' | 'bakery' | 'tavern' | 'post';
+export type KitId = 'cottage' | 'shop' | 'tall' | 'inn' | 'barn' | 'windmill' | 'chapel' | 'tower' | 'smithy' | 'stall' | 'wall' | 'gate' | 'tree' | 'fence' | 'lamp' | 'cart' | 'bench' | 'hay' | 'field' | 'lodge' | 'quarry' | 'mine' | 'bakery' | 'tavern' | 'post' | 'sawmill' | 'hens' | 'dairy' | 'fold' | 'dock';
 export interface Kit { id: KitId; name: string; /** Half its length and half its depth, and how tall it is. */ w: number; d: number; tall: number; make(t: Town, x: number, z: number, yaw: number): void }
 const CLOTHS = ['#b0543e', '#4c6e98', '#c09a50', '#62886c', '#86668e'], PALE = col('#fff4e0');
 
@@ -25,7 +26,7 @@ export const KITS: Kit[] = [
   { id: 'chapel', name: 'Chapel', w: 7.2, d: 3.8, tall: 14, make: (t, x, z, a) => { const k = 1.6; chapel(t, x - Math.cos(a) * k, z + Math.sin(a) * k, a); } },
   { id: 'tower', name: 'Watchtower', w: 2.5, d: 2.5, tall: 12, make: watchtower },
   { id: 'smithy', name: 'Smithy', w: 3.3, d: 2.8, tall: 5, make: smithy },
-  { id: 'stall', name: 'Market stall', w: 1.5, d: 1.1, tall: 2.5, make: (t, x, z, a) => t.props.stall(x, z, a, col(CLOTHS[Math.floor(rand() * CLOTHS.length)])) },
+  { id: 'stall', name: 'Market stall', w: 1.5, d: 1.1, tall: 2.5, make: stall },
   { id: 'wall', name: 'Town wall', w: 3.65, d: 0.7, tall: 5, make: rampart },
   { id: 'gate', name: 'Gatehouse', w: 4.4, d: 1.5, tall: 9, make: gatehouse },
   { id: 'tree', name: 'Tree', w: 1, d: 1, tall: 6, make: () => {} },
@@ -42,7 +43,14 @@ export const KITS: Kit[] = [
   { id: 'bakery', name: 'Bakery', w: 4, d: 3.2, tall: 6, make: bakery },
   { id: 'tavern', name: 'Tavern', w: 4.4, d: 4, tall: 8, make: tavern },
   { id: 'post', name: 'Trading post', w: 4.8, d: 3.8, tall: 7, make: post },
+  { id: 'sawmill', name: 'Sawmill', w: 4.4, d: 3.3, tall: 7.5, make: sawmill },
+  { id: 'hens', name: 'Hen yard', w: 3, d: 2.8, tall: 2.4, make: hens },
+  { id: 'dairy', name: 'Cow pasture', w: 4.4, d: 4, tall: 3.4, make: dairy },
+  { id: 'fold', name: 'Sheep pen', w: 4, d: 3.6, tall: 2.6, make: fold },
+  { id: 'dock', name: 'Fishing dock', w: 1.6, d: 4.2, tall: 3, make: dock },
 ];
+/** Fenced in, with animals: the way in is by the gate. How much of the inside they have, from the middle. */
+export const PENS: Partial<Record<KitId, { x: number; z0: number; z1: number }>> = { hens: { x: 2.3, z0: -0.9, z1: 2.1 }, dairy: { x: 3.5, z0: -0.8, z1: 3.2 }, fold: { x: 3.2, z0: -1, z1: 2.8 } };
 const KIT = new Map(KITS.map((k) => [k.id, k]));
 export const kitOf = (id: KitId) => KIT.get(id)!;
 
@@ -66,12 +74,14 @@ function gatehouse(t: Town, x: number, z: number, yaw: number) {
   t.building('gate', b, 6);
 }
 
+const HALF = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+const RIPE = col('#f0c868').multiplyScalar(2.1);
 const SOIL = col('#8a6a4a'), GOLD = col('#e8c468'), ROCK = col('#b8b4ac');
 /** Rows of wheat in turned earth, a fence along the back, and somebody of straw to keep the crows off. */
 function field(t: Town, x: number, z: number, yaw: number) {
   const b = new Builder(t.ph, x, z, yaw, t.keepouts).clear(4.4);
   b.box(0, 0.06, 0, 8, 0.12, 6, TILE.soil, { tint: SOIL, density: 2 });
-  for (let r = 0; r < 8; r++) for (const sx of [-2.85, -0.95, 0.95, 2.85]) { const tall = 0.75 + rand() * 0.35; b.box(sx + (rand() - 0.5) * 0.2, 0.12 + tall / 2, -2.45 + r * 0.7, 1.75, tall, 0.3, TILE.hay, { tint: vary(GOLD, 0.16), density: 0.15 }); }
+  for (let r = 0; r < 7; r++) for (const sx of [-2.9, -1.0, 1.0, 2.9]) { const tall = (0.98 + rand() * 0.16) * (0.94 + 0.06 * stature()); b.model('crop.wheat', sx + (rand() - 0.5) * 0.14, 0.1 + tall / 2, -2.4 + r * 0.72, tall, TILE.hay, { tint: vary(RIPE, 0.14), density: 0.15, grain: 2, deep: 1.7, rot: rand() < 0.5 ? HALF : undefined }); }
   for (const sx of [-4, -2, 0, 2, 4]) b.box(sx, 0.55, -3.1, 0.14, 1.1, 0.14, TILE.beam, { density: 0.7 });
   for (const y of [0.45, 0.85]) b.box(0, y, -3.1, 8, 0.1, 0.06, TILE.planks, { density: 0.6 });
   b.box(3.4, 0.9, 2.4, 0.12, 1.8, 0.12, TILE.beam, { density: 0.7 });
@@ -92,7 +102,8 @@ function lodge(t: Town, x: number, z: number, yaw: number) {
 /** A face of rock cut in steps, the blocks that came out of it, and a hoist to lift them. */
 function quarry(t: Town, x: number, z: number, yaw: number) {
   const b = new Builder(t.ph, x, z, yaw, t.keepouts).clear(4);
-  for (let r = 0; r < 4; r++) for (let i = 0; i < 4 - r; i++) b.box(-2.7 + i * 1.5 + r * 0.4 + (rand() - 0.5) * 0.15, 0.45 + r * 0.9, -2.2 + r * 0.25, 1.5, 0.9, 1.5 - r * 0.2, TILE.crag, { tint: vary(ROCK, 0.1), density: 2.4 });
+  const top = 3 + stature();
+  for (let r = 0; r < top; r++) for (let i = 0; i < Math.min(4, top - r); i++) b.box(-2.7 + i * 1.5 + r * 0.4 + (rand() - 0.5) * 0.15, 0.45 + r * 0.9, -2.2 + r * 0.25, 1.5, 0.9, 1.5 - r * 0.2, TILE.crag, { tint: vary(ROCK, 0.1), density: 2.4 });
   for (const [bx, bz] of [[1.2, 1.6], [2.2, 1.7], [1.7, 1.65]]) b.box(bx, bx === 1.7 ? 1.05 : 0.35, bz, 0.9, 0.7, 0.7, TILE.stone, { tint: vary(col('#e4e0d6'), 0.06), density: 2.2 });
   b.box(-1.6, 0.3, 1.9, 0.7, 0.6, 0.6, TILE.stone, { tint: col('#e4e0d6'), density: 2.2 });
   // the hoist
@@ -114,6 +125,14 @@ function mine(t: Town, x: number, z: number, yaw: number) {
   b.box(0, 0.5, 2.2, 1, 0.6, 1.2, TILE.planks, { density: 0.7, tint: col('#8a6a48') });
   for (const [ox, oz] of [[-0.2, 2], [0.2, 2.4], [0, 2.2]]) b.box(ox, 0.92, oz, 0.42, 0.3, 0.42, TILE.metal, { tint: vary(col('#c88a5a'), 0.2), density: 3 });
   t.props.lamps.push(b.lantern(1.25, 2.1, 0.62, 0.42));
+  const n = stature();
+  if (n > 1) {
+    // a headframe over the shaft, and then a wheel in it
+    const up = 3.4 + n * 0.9;
+    for (const sx of [-1, 1]) b.box(sx * 0.95, up / 2 + 0.6, -0.9, 0.22, up, 0.22, TILE.beam, { density: 0.8, rot: tilt(0, 0, 1, sx * 0.12) });
+    b.box(0, up + 0.5, -0.9, 1.5, 0.22, 0.24, TILE.beam, { density: 0.8 });
+    if (n > 2) { const hub = new THREE.Vector3(0, up - 0.35, -0.7), axle = b.box(0, hub.y, -0.9, 1.6, 0.16, 0.16, TILE.beam, { density: 0.8 }); t.spinners.push(new Turner(t.ph, b, hub, axle, 6, [{ off: new THREE.Vector3(0, 0.42, 0), size: [0.07, 0.84, 0.07], tile: TILE.beam }, { off: new THREE.Vector3(0, 0.82, 0), size: [0.86, 0.12, 0.12], tile: TILE.metal }], 0.9)); }
+  }
   t.building('mine', b, 3.6);
 }
 /** A plastered house with a brick oven built on at the side, and the morning's loaves on a board. */
@@ -157,10 +176,150 @@ function post(t: Town, x: number, z: number, yaw: number) {
   t.building('post', b, 6);
 }
 
+/** Timber that was cut this summer: the boards and beams of the towns are older, and darker. */
+const pale = (c: string, k = 1.7) => col(c).multiplyScalar(k), OAK = pale('#c8a078');
+const tilt = (x: number, y: number, z: number, a: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(x, y, z), a);
+/** A fence round a yard, open at the front for `gate` metres. */
+function paling(b: Builder, w: number, d: number, tall: number, gate: number) {
+  const run = (ax: number, az: number, bx: number, bz: number) => {
+    const L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(L / 1.9)), rot = tilt(0, 1, 0, Math.atan2(-(bz - az), bx - ax));
+    for (let i = 0; i <= n; i++) b.box(ax + ((bx - ax) * i) / n, tall / 2, az + ((bz - az) * i) / n, 0.13, tall, 0.13, TILE.beam, { tint: OAK, density: 0.7 });
+    for (const y of [0.42, 0.82]) b.box((ax + bx) / 2, y * tall, (az + bz) / 2, L, 0.1, 0.06, TILE.planks, { density: 0.6, rot, tint: pale('#d8b488') });
+  };
+  run(-w, -d, w, -d); run(-w, -d, -w, d); run(w, -d, w, d); run(-w, d, -gate / 2, d); run(gate / 2, d, w, d);
+}
+/** Two slopes on posts or walls, for what is too small to have a roof of its own. */
+function lid(b: Builder, x: number, z: number, w: number, d: number, y: number, pitch: number, tile: number, tint: THREE.Color) {
+  const L = d / 2 / Math.cos(pitch) + 0.1;
+  for (const s of [1, -1]) b.box(x, y + Math.tan(pitch) * d * 0.25, z + s * d * 0.25, w, 0.12, L, tile, { tint: vary(tint, 0.07), density: 0.45, rot: tilt(1, 0, 0, s * pitch) });
+  b.box(x, y + Math.tan(pitch) * d * 0.5 + 0.08, z, w + 0.05, 0.12, 0.16, TILE.beam, { tint: OAK, density: 0.6 });
+}
+/** The counter and its striped cloth. Made bigger it gets a second cloth over the first, then a third, and more to sell. */
+function stall(t: Town, x: number, z: number, yaw: number) {
+  const tint = col(CLOTHS[Math.floor(rand() * CLOTHS.length)]), n = stature();
+  t.props.stall(x, z, yaw, tint);
+  if (n < 2) return;
+  const b = new Builder(t.ph, x, z, yaw, t.keepouts);
+  for (let k = 1; k < n; k++) {
+    for (const sx of [-0.9, 0.9]) b.box(sx * (1 - k * 0.15), 2.36 + (k - 0.5) * 0.7, 0, 0.1, 0.7, 0.1, TILE.beam, { tint: OAK, density: 0.6 });
+    b.box(0, 2.4 + k * 0.7, 0, 2.9 - k * 0.55, 0.1, 2 - k * 0.35, TILE.cloth, { tint: k % 2 ? PALE : tint, density: 0.3 });
+  }
+  flag(b, 0, 2.4 + (n - 1) * 0.7, 0, tint, 1.2);
+  for (const sx of [-1, 1]) b.lantern(sx * 1.25, 2.1, 0.95, 0.34);
+}
+const PINE = pale('#c89a68'), STRAW = pale('#d2b878', 1.25);
+/** An open shed with a log on the bench, planks drying at the side, and a wheel in the wind to drive the saw. */
+function sawmill(t: Town, x: number, z: number, yaw: number) {
+  const b = new Builder(t.ph, x, z, yaw, t.keepouts).clear(4.6), n = stature();
+  b.wall(3, -2.4, -3, -2.4, 0, 3, TILE.planks, { tint: PINE, panel: 1.5 });
+  for (const s of [-1, 1]) { b.wall(s * 3, s < 0 ? -2.25 : 0, s * 3, s < 0 ? 0 : -2.25, 0, 3, TILE.planks, { tint: PINE, panel: 1.6 }); for (const pz of [0.1, 2.3]) b.box(s * 3, 1.35, pz, 0.26, 2.7, 0.26, TILE.beam, { tint: OAK, density: 0.8 }); }
+  for (const pz of [2.3]) b.box(0, 2.72, pz, 6.3, 0.24, 0.26, TILE.beam, { tint: OAK, density: 0.8 });
+  b.roof(6.6, 4.8, 2.8, 0.55, TILE.planks, pale('#a87a50'));
+  // the tower the wheel is on
+  const y0 = 3.9, up = 2.4 + (n - 1) * 0.6;
+  for (let k = 0; k < 3; k++) b.box(0, y0 + ((k + 0.5) * up) / 3, 0.2, 1.7 - k * 0.12, up / 3, 1.7 - k * 0.12, TILE.planks, { tint: vary(PINE, 0.08), density: 0.5 });
+  lid(b, 0, 0.2, 1.9, 1.9, y0 + up, 0.7, TILE.planks, pale('#8a5a3c'));
+  const hub = new THREE.Vector3(0, y0 + up - 0.7, 1.55), axle = b.box(0, hub.y, 1.2, 0.24, 0.24, 0.8, TILE.beam, { tint: OAK, density: 0.8 }), R = 0.9 + n * 0.12;
+  t.spinners.push(new Turner(t.ph, b, hub, axle, 8, [{ off: new THREE.Vector3(0, R, 0), size: [0.08, R * 1.9, 0.07], tile: TILE.beam }, { off: new THREE.Vector3(0.2, R * 1.25, 0.03), size: [0.36, R * 1.05, 0.04], tile: TILE.cloth, tint: col(n > 2 ? '#d88a2a' : '#efe6d2') }], 1.1));
+  // the bench, with a log half way through the saw
+  b.box(-0.3, 0.72, 0.7, 4.2, 0.12, 0.8, TILE.planks, { density: 0.7 });
+  for (const sx of [-2.1, -0.3, 1.5]) b.box(sx, 0.34, 0.7, 0.16, 0.68, 0.7, TILE.beam, { tint: OAK, density: 0.7 });
+  b.box(-1.1, 0.98, 0.7, 2.2, 0.4, 0.4, TILE.beam, { density: 0.7, tint: pale('#b08860') });
+  b.box(0.95, 0.88, 0.62, 1.7, 0.2, 0.34, TILE.planks, { density: 0.5, tint: pale('#f0d4a0') });
+  b.box(0.05, 1.05, 0.7, 0.05, 0.9, 0.7, TILE.metal, { density: 1.5, tint: col('#d8dce4') });
+  // what is waiting, and what is done
+  const pile = (px: number, pz: number, rows: number) => { for (let r = 0; r < rows; r++) for (let i = 0; i < 3; i++) b.box(px + (i - 1) * 0.42, 0.08 + r * 0.16, pz, 0.38, 0.12, 2.6, TILE.planks, { density: 0.5, tint: vary(pale('#ecca94'), 0.08) }); };
+  pile(3.75, 1.2, 2 + n); if (n > 1) pile(2.3, 2.0, 1 + n);
+  for (let r = 0; r < 2; r++) for (let i = 0; i < 3 - r; i++) b.box(-3.8, 0.17 + r * 0.3, 0.4 + i * 0.36 + r * 0.18 + 0.6, 0.9, 0.32, 0.34, TILE.beam, { density: 0.6, tint: vary(pale('#a8845c'), 0.12) });
+  b.box(-0.9, 0.12, 1.9, 1.1, 0.24, 0.8, TILE.hay, { density: 0.15, tint: col('#f4dca8') });
+  t.props.lamps.push(b.lantern(2.55, 2.1, 2.36, 0.4));
+  t.building('sawmill', b, 5);
+}
+/** A yard of scratched earth and a coop on legs, with a plank for them to walk up. */
+function hens(t: Town, x: number, z: number, yaw: number) {
+  const b = new Builder(t.ph, x, z, yaw, t.keepouts).clear(3.2), n = stature();
+  b.box(0, 0.03, 0, 5.4, 0.06, 5.0, TILE.soil, { tint: col('#a88a64'), density: 2 });
+  paling(b, 2.8, 2.6, 0.85, 1.3);
+  const coop = (cx: number, tall: number) => {
+    for (const sx of [-0.7, 0.7]) for (const sz of [-0.45, 0.45]) b.box(cx + sx, 0.25, -1.8 + sz, 0.12, 0.5, 0.12, TILE.beam, { tint: OAK, density: 0.7 });
+    b.box(cx, 0.5 + tall / 2, -1.8, 1.6, tall, 1.1, TILE.planks, { density: 0.5, tint: vary(pale('#d89a6a'), 0.1) });
+    b.box(cx - 0.35, 0.82, -1.23, 0.42, 0.5, 0.05, TILE.beam, { density: 0.4, tint: col('#3a2a20') });
+    b.box(cx + 0.4, 0.95, -1.23, 0.36, 0.3, 0.05, TILE.window, { fit: true, glow: 0.5, density: 0.4 });
+    lid(b, cx, -1.8, 1.9, 1.5, 0.5 + tall, 0.62, TILE.thatch, STRAW);
+    b.box(cx - 0.35, 0.3, -0.72, 0.4, 0.05, 1.15, TILE.planks, { density: 0.4, rot: tilt(1, 0, 0, 0.5) });
+  };
+  coop(n > 1 ? -1.35 : -0.6, 0.95 + (n > 2 ? 0.7 : 0)); if (n > 1) coop(1.0, 0.95 + (n > 2 ? 0.7 : 0));
+  b.box(1.9, 0.12, 0.4, 0.4, 0.2, 1.3, TILE.beam, { tint: OAK, density: 0.6 }); b.box(1.9, 0.2, 0.4, 0.28, 0.08, 1.15, TILE.hay, { density: 0.2, tint: GOLD });
+  for (const [hx, hz] of [[-2.2, 1.8], [2.2, -0.9]]) b.box(hx, 0.2, hz, 0.7, 0.36, 0.5, TILE.hay, { density: 0.2 });
+  t.building('hens', b, 2.2);
+}
+/** Grass with a rail round it, a byre at the back, a trough, and churns by the gate. */
+function dairy(t: Town, x: number, z: number, yaw: number) {
+  const b = new Builder(t.ph, x, z, yaw, t.keepouts).clear(4.4), n = stature(), w = 2.2 + n * 0.5, h = 2 + n * 0.3;
+  paling(b, 4.2, 3.8, 1.15, 1.5);
+  b.wall(w, -3.5, -w, -3.5, 0, 2, TILE.planks, { tint: pale('#c8845c'), panel: 1.6, rowH: h / 2 });
+  for (const s of [-1, 1]) { b.wall(s * w, s < 0 ? -3.4 : -1.7, s * w, s < 0 ? -1.7 : -3.4, 0, 2, TILE.planks, { tint: pale('#c8845c'), panel: 1.7, rowH: h / 2 }); b.box(s * w, h / 2, -1.6, 0.2, h, 0.2, TILE.beam, { tint: OAK, density: 0.8 }); }
+  if (n > 1) b.box(0, h / 2, -1.6, 0.2, h, 0.2, TILE.beam, { tint: OAK, density: 0.8 });
+  b.box(0, h + 0.08, -1.6, w * 2 + 0.2, 0.18, 0.2, TILE.beam, { tint: OAK, density: 0.8 });
+  b.gable(-w, -3.6, -w, -1.5, h, 0.75, TILE.planks, pale('#c8845c'), 0.2); b.gable(w, -1.5, w, -3.6, h, 0.75, TILE.planks, pale('#c8845c'), 0.2);
+  lid(b, 0, -2.55, w * 2 + 0.7, 2.7, h + 0.12, 0.62, TILE.thatch, STRAW);
+  if (n > 2) flag(b, 0, h + 1.05, -2.55, col('#6a94c8'), 1.8);
+  for (const sx of [-1, 0.2, 1.3]) b.box(sx, 0.2, -3, 0.9, 0.4, 0.6, TILE.hay, { density: 0.2, tint: vary(GOLD, 0.1) });
+  b.box(-3.4, 0.28, 1.2, 0.7, 0.5, 2, TILE.beam, { tint: OAK, density: 0.8 }); b.box(-3.4, 0.5, 1.2, 0.54, 0.08, 1.8, TILE.window, { density: 0.5, tint: col('#7ab8d8') });
+  for (let k = 0; k <= n; k++) { b.box(1.3 + k * 0.42, 0.34, 3.4, 0.3, 0.62, 0.3, TILE.metal, { density: 1, tint: col('#e0e4ea') }); b.box(1.3 + k * 0.42, 0.7, 3.4, 0.18, 0.12, 0.18, TILE.metal, { density: 1, tint: col('#c8ccd4') }); }
+  t.building('dairy', b, 2.4);
+}
+/** A hurdle fence, a low shelter, a rack of hay, and fleeces hung over a rail to air. */
+function fold(t: Town, x: number, z: number, yaw: number) {
+  const b = new Builder(t.ph, x, z, yaw, t.keepouts).clear(4), n = stature(), w = 1.5 + n * 0.4;
+  paling(b, 3.8, 3.4, 1, 1.4);
+  b.wall(w, -3.1, -w, -3.1, 0, 2, TILE.stone, { tint: PALE, panel: 1.5, rowH: 0.7 });
+  for (const s of [-1, 1]) { b.wall(s * w, s < 0 ? -3 : -1.8, s * w, s < 0 ? -1.8 : -3, 0, 2, TILE.stone, { tint: PALE, panel: 1.5, rowH: 0.7 }); b.box(s * w, 0.75, -1.7, 0.18, 1.5, 0.18, TILE.beam, { tint: OAK, density: 0.8 }); }
+  lid(b, 0, -2.4, w * 2 + 0.6, 2.1, 1.5, 0.55, TILE.thatch, STRAW);
+  // the rack
+  for (const s of [-1, 1]) b.box(2.6 + s * 0.24, 0.72, 0.2, 0.06, 0.7, 1.7, TILE.planks, { density: 0.4, rot: tilt(0, 0, 1, s * -0.35) });
+  b.box(2.6, 0.72, 0.2, 0.34, 0.5, 1.6, TILE.hay, { density: 0.15, tint: GOLD }); for (const sz of [-0.6, 1]) b.box(2.6, 0.25, sz, 0.5, 0.5, 0.1, TILE.beam, { tint: OAK, density: 0.7 });
+  // the fleeces
+  const m = 1 + n; b.box(-2.7, 1.15, 2.6, 1.9, 0.09, 0.09, TILE.beam, { tint: OAK, density: 0.6 }); for (const sx of [-3.6, -1.8]) b.box(sx, 0.6, 2.6, 0.1, 1.2, 0.1, TILE.beam, { tint: OAK, density: 0.7 });
+  for (let k = 0; k < m; k++) b.box(-3.4 + ((k + 0.5) * 1.4) / m, 0.92, 2.6, 1.2 / m, 0.62, 0.22, TILE.linen, { density: 0.2, tint: vary(pale('#fffaf0', 1.2), 0.06) });
+  if (n > 2) flag(b, 0, 2.05, -2.4, col('#b86a9a'), 1.8);
+  t.building('fold', b, 2.2);
+}
+/** Boards out over the water on posts, with barrels, a rack of nets, and a lantern at the end for the early start. */
+function dock(t: Town, x: number, z: number, yaw: number) {
+  const b = new Builder(t.ph, x, z, yaw, t.keepouts).clear(1.6, 0, -3), n = stature();
+  for (let i = 0; i < 12; i++) b.box(0, DECK - 0.05, -3.9 + i * 0.7, 2.6 + (rand() - 0.5) * 0.12, 0.1, 0.66, TILE.planks, { density: 0.6, tint: vary(pale('#c8a47c'), 0.1) });
+  for (const sx of [-1.12, 1.12]) { b.box(sx, DECK - 0.2, 0, 0.18, 0.2, 8.2, TILE.beam, { tint: OAK, density: 0.8 }); for (const pz of [-3.6, -1.2, 1.3, 3.8]) b.box(sx * 1.08, (DECK + 0.55 - 2.2) / 2, pz, 0.2, 2.75 + DECK, 0.2, TILE.beam, { tint: OAK, density: 0.9 }); }
+  // the nets
+  for (const pz of [-2.6, -0.6]) b.box(1.05, DECK + 0.85, pz, 0.1, 1.7, 0.1, TILE.beam, { tint: OAK, density: 0.7 });
+  b.box(1.05, DECK + 1.65, -1.6, 0.08, 0.08, 2.2, TILE.beam, { tint: OAK, density: 0.6 }); b.box(1.05, DECK + 1.0, -1.6, 0.05, 1.25, 1.8, TILE.linen, { density: 0.15, tint: col('#8aa898') });
+  for (const [bx, bz] of [[-0.95, -3.1], [-0.95, -2.4]]) b.box(bx, DECK + 0.36, bz, 0.52, 0.72, 0.52, TILE.planks, { density: 0.6, tint: pale('#b58a5a') });
+  b.box(-0.9, DECK + 0.2, -1.2, 0.7, 0.4, 0.9, TILE.crate, { fit: true, density: 0.5 });
+  b.box(-0.9, DECK + 0.42, -1.2, 0.55, 0.08, 0.75, TILE.metal, { density: 0.5, tint: col('#a8c8dc') });
+  if (n > 1) { for (const sx of [-1.15, 1.15]) for (const pz of [-3.7, -1.5]) b.box(sx, DECK + 1.2, pz, 0.14, 2.4, 0.14, TILE.beam, { tint: OAK, density: 0.7 }); lid(b, 0, -2.6, 2.9, 2.6, DECK + 2.4, 0.6, TILE.thatch, STRAW); }
+  if (n > 2) { flag(b, -1.15, DECK + 0.1, 3.7, col('#4c8ab8'), 2.6); for (let k = 0; k < 2; k++) b.box(0.9, DECK + 0.2 + k * 0.4, 0.4, 0.7, 0.38, 0.8, TILE.crate, { fit: true, density: 0.5 }); }
+  b.box(1.12, DECK + 1, 3.8, 0.12, 2, 0.12, TILE.beam, { tint: OAK, density: 0.7 });
+  t.props.lamps.push(b.lantern(1.12, DECK + 2.2, 3.8, 0.44));
+  t.building('dock', b, 1.5);
+}
+/** How high the boards of a dock are over the bank. */
+export const DECK = 0.32;
+/** What made some of them bigger, besides their size: posts with lanterns at the front, then flags on them, and more goods standing about. */
+function adorn(b: Builder, k: Kit) {
+  const n = stature(), x = k.w - 0.35, z = k.d - 0.25, tint = col('#d8a03a');
+  for (const s of [-1, 1]) {
+    b.box(s * x, 1.15, z, 0.16, 2.3, 0.16, TILE.beam, { density: 0.8 }); b.lantern(s * (x - 0.02), 2.5, z, 0.4);
+    if (n > 2) flag(b, s * x, 0, z - 0.4, tint, 3.8);
+  }
+  b.box(x - 0.6, 0.35, z, 0.7, 0.7, 0.7, TILE.crate, { fit: true, density: 0.5 });
+  if (n > 2) { b.box(x - 1.35, 0.35, z, 0.7, 0.7, 0.7, TILE.crate, { fit: true, density: 0.5 }); b.box(x - 0.95, 1.0, z, 0.6, 0.6, 0.6, TILE.crate, { fit: true, density: 0.5 }); }
+}
+const PLAIN: KitId[] = ['field', 'quarry', 'mine', 'smithy', 'windmill'];
+
 // ---------------------------------------------------------------- the village
 
-/** Something the player put down. `v` is the throw of the dice it was made with, so it always looks the same. */
-export interface Item { k: KitId; x: number; z: number; a: number; v: number }
+/** Something the player put down. `v` is the throw of the dice it was made with, so it always looks the same. `l`: how far it has been built up (0 while it is not standing yet), and `w` the seconds of work left on it. */
+export interface Item { k: KitId; x: number; z: number; a: number; v: number; l?: number; w?: number }
 /** What became of it in the world. */
 export interface Built { structures: number[]; spinners: Spinner[]; buildings: Building[]; lamps: Piece[] }
 
@@ -193,14 +352,15 @@ export const own = {
     } catch { /* nothing kept, or not to be read */ }
     return (this.items ??= SLOTS[this.slot].starter.map(([k, x, z, a], i) => ({ k, x, z, a, v: 71 + i * 13 })));
   },
-  save() { try { localStorage.setItem(SLOTS[this.slot].key, JSON.stringify(this.plan.map((i) => ({ k: i.k, x: +i.x.toFixed(2), z: +i.z.toFixed(2), a: +i.a.toFixed(3), v: i.v })))); } catch { /* private browsing */ } },
+  save() { try { localStorage.setItem(SLOTS[this.slot].key, JSON.stringify(this.plan.map((i) => ({ k: i.k, x: +i.x.toFixed(2), z: +i.z.toFixed(2), a: +i.a.toFixed(3), v: i.v, ...(i.l === undefined || i.l === 1 ? {} : { l: i.l }), ...(i.w ? { w: Math.ceil(i.w) } : {}) })))); } catch { /* private browsing */ } },
 
   /** Puts one thing up, on ground that is `y` high there. */
   put(i: Item, y: number) {
     const t = this.town!, from = t.ph.upcoming, kept = t.keepouts.length, n = [t.spinners.length, this.houses.length, t.props.lamps.length];
     t.ph.lift = y;
-    reseed(i.v);
-    kitOf(i.k).make(t, i.x, i.z, i.a);
+    reseed(i.v); setStature(i.l ?? 1);
+    make(kitOf(i.k), t, i.x, i.z, i.a);
+    setStature(1);
     t.ph.lift = 0;
     t.keepouts.length = kept; // it may not stay: the grass is cut for it, not kept from growing (see Workshop.mow)
     const structures = Array.from({ length: t.ph.upcoming - from }, (_, k) => from + k);
@@ -229,11 +389,12 @@ export const buildOwn = (ph: Physics, height: (x: number, z: number) => number, 
   own.town = { ...t, building: (name, b, tall) => { t.building(name, b, tall); own.houses.push({ name, x: b.x, z: b.z, height: tall, structure: b.structure }); } };
   waters(t);
   bridge(t, BRIDGE.x - BRIDGE.w, BRIDGE.x + BRIDGE.w, BRIDGE.z, 2.8, false);
-  for (const i of own.plan) own.put(i, ground(i, height));
+  for (const i of own.plan) if (i.l !== 0) own.put(i, ground(i, height));
 });
 
-/** How high it has to stand: on the lowest ground under it. */
+/** How high it has to stand: on the lowest ground under it. (A dock is as high as the bank it starts from.) */
 export function ground(i: { k: KitId; x: number; z: number; a: number }, height: (x: number, z: number) => number) {
+  if (i.k === 'dock') { const s = Math.sin(i.a) * -3.8, c = Math.cos(i.a) * -3.8; return Math.max(height(i.x + s, i.z + c), WATER_Y + 0.1); }
   return Math.min(...corners(i).map(([x, z]) => height(x, z)));
 }
 export function corners(i: { k: KitId; x: number; z: number; a: number }, pad = 0) {
@@ -249,22 +410,41 @@ export function clash(a: { k: KitId; x: number; z: number; a: number }, b: { k: 
   }
   return true;
 }
+/** Where a dock goes that was let go at (x, z): square to the nearest bank, `along` metres up or down the brook, with its end over the water. */
+export function berth(x: number, z: number, wet: (x: number, z: number) => boolean, along = 0): { x: number; z: number; a: number } | null {
+  let bx = 0, bz = 0, tx = 0, tz = 1, bd = 1e9;
+  for (let i = 1; i < BROOK.length; i++) {
+    const [ax, az] = BROOK[i - 1], ux = BROOK[i][0] - ax, uz = BROOK[i][1] - az, L = Math.hypot(ux, uz), t = Math.min(1, Math.max(0, ((x - ax) * ux + (z - az) * uz) / (L * L))), px = ax + ux * t, pz = az + uz * t, d = Math.hypot(x - px, z - pz);
+    if (d < bd) { bd = d; bx = px; bz = pz; tx = ux / L; tz = uz / L; }
+  }
+  if (bd > 13) return null;
+  // (from the side the hand is on; over the middle of the water, from the town's side)
+  const side = (bd < 0.5 ? -bx * tz + bz * tx : (x - bx) * tz - (z - bz) * tx) > 0 ? 1 : -1, nx = tz * side, nz = -tx * side;
+  bx += tx * along; bz += tz * along;
+  for (let u = 0; u < 7; u += 0.15) if (!wet(bx + nx * u, bz + nz * u)) return { x: bx + nx * (u + 1.7), z: bz + nz * (u + 1.7), a: Math.atan2(-nx, -nz) };
+  return null;
+}
 /** What was there before the player: the fountain, the well, and the bridge. */
 export const FIXED: { x: number; z: number; r: number }[] = [{ x: 0, z: 0, r: 2.7 }, { x: 6.2, z: -3.6, r: 1.4 }, { x: BRIDGE.x - 4, z: BRIDGE.z, r: 2 }, { x: BRIDGE.x + 4, z: BRIDGE.z, r: 2 }];
 
 /** The pieces of one building with nothing behind them, for a model of it. */
-export function sketch(k: Kit, v: number): PieceSpec[] {
+export function sketch(k: Kit, v: number, level = 1): PieceSpec[] {
   const list: PieceSpec[] = [];
   const ph = {
     lift: 0, roofs: new Map(), newStructure: () => 0, orphan() {}, moveKinematic() {}, adopt() {},
     add: (s: PieceSpec) => { list.push(s); return { ...s, pos: s.p, quat: s.q, kind: 'fixed', gone: false } as unknown as Piece; },
   } as unknown as Physics;
-  raiseOne(ph, k, v);
+  raiseOne(ph, k, v, level);
   return list;
 }
-function raiseOne(ph: Physics, k: Kit, v: number) {
+/** Whatever is built is built by this, with what its level adds. */
+function make(k: Kit, t: Town, x: number, z: number, a: number) {
+  k.make(stature() > 1 && PLAIN.includes(k.id) ? { ...t, building: (name, b, tall) => { adorn(b, k); t.building(name, b, tall); } } : t, x, z, a);
+}
+function raiseOne(ph: Physics, k: Kit, v: number, level: number) {
   const t = own.town!, props = Object.assign(Object.create(Object.getPrototypeOf(t.props)), { ph, keepouts: [], lamps: [], hearths: [] });
-  reseed(v);
-  k.make({ ph, keepouts: [], props, spinners: [], beacons: [], signals: [], building: () => {} }, 0, 0, 0);
+  reseed(v); setStature(level);
+  make(k, { ph, keepouts: [], props, spinners: [], beacons: [], signals: [], building: () => {} }, 0, 0, 0);
+  setStature(1);
 }
 export const dice = (n: number) => 11 + ((n * 37) % 997);

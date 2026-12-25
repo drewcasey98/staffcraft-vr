@@ -34,6 +34,8 @@ export interface Task {
   x: number; z: number;
   /** The last few steps, straight in among whatever stands there, and what they turn to. */
   in?: { x: number; z: number }; to?: { x: number; z: number };
+  /** A gate they go in and out by. */
+  via?: { x: number; z: number };
   act: Act; secs: number;
   tool?: Tool; load?: Load;
   /** At every stroke, and when it is done. */
@@ -83,6 +85,8 @@ export interface Person {
   stuck: number; gone: THREE.Vector3;
   /** What is left of the work they set out to do, how far they are with the first of it (on the way, going in, at it, coming out), and the strokes so far. */
   tasks: Task[]; leg: number; beat: number;
+  /** Through the gate of a yard. */
+  past: boolean;
 }
 
 /** A building that counts. */
@@ -283,7 +287,7 @@ export class Villagers {
     return {
       name: o.name, temper: o.temper, child, pos: new THREE.Vector3(), yaw: 0, state: 'stroll', goal: new THREE.Vector3(), shelter: null, t: 0, since: 0, phase: Math.random() * 6, speed: child ? 3.6 : 3.9 + Math.random() * 0.6,
       size: (o.size ?? 0.96 + Math.random() * 0.08) * 1.03, shout: 0, quiet: 0, fall: 0, grow: 1, hand: -1, swing: new THREE.Vector2(), sway: new THREE.Vector2(), vel: new THREE.Vector3(), turn: new THREE.Quaternion(), spin: new THREE.Vector3(), dizzy: 0, bearing: { ...AT_EASE }, blink: Math.random() * 4,
-      house: null, work: null, way: null, bound: new THREE.Vector3(1e9, 0, 0), idle: false, stuck: 0, gone: new THREE.Vector3(), tasks: [], leg: 0, beat: 0,
+      house: null, work: null, way: null, bound: new THREE.Vector3(1e9, 0, 0), idle: false, stuck: 0, gone: new THREE.Vector3(), tasks: [], leg: 0, beat: 0, past: false,
     };
   }
 
@@ -366,10 +370,14 @@ export class Villagers {
 
   /** The town was rebuilt. */
   /** Whoever was knocked down gets up again, and goes about their day. */
+  /** Something is needed of one of them at once. False if they have their hands full. */
+  call(i: number, job: Task[]) { const p = this.people[i]; if (!p || (p.state !== 'stroll' && p.state !== 'look' && (p.state !== 'work' || p.leg === 1 || p.leg === 3 || p.tasks[0]?.load || hidden(p)))) return false; this.be(p, 'work'); p.shelter = null; p.tasks = job; return true; }
+  /** Well done, everybody within `r`. */
+  applaud(x: number, z: number, r: number) { for (const p of this.people) if ((p.state === 'stroll' || p.state === 'look' || (p.state === 'work' && !p.tasks[0]?.in && !hidden(p))) && Math.hypot(p.pos.x - x, p.pos.z - z) < r) { this.be(p, 'cheer', 1.6 + Math.random() * 2); p.goal.copy(p.pos); } }
   rally() { for (const p of this.people) if (p.state === 'lost') { p.fall = 0; this.be(p, 'cheer', 2.5 + Math.random() * 2); } }
   mended() { for (const w of this.wards) { w.whole = 1; w.fallen = false; } this.town = 1; }
 
-  private be(p: Person, state: State, t = 0) { p.state = state; p.t = t; p.since = 0; p.way = null; p.idle = false; if (p.tasks.length) { p.tasks[0].off?.(); p.tasks = []; } p.leg = 0; }
+  private be(p: Person, state: State, t = 0) { p.state = state; p.t = t; p.since = 0; p.way = null; p.idle = false; if (p.tasks.length) { p.tasks[0].off?.(); p.tasks = []; } p.leg = 0; p.past = false; }
   /** Out through the door of wherever they are. */
   private out(p: Person) { if (p.shelter) p.pos.copy(p.shelter.door); p.pos.y = this.stage.ground(p.pos.x, p.pos.z); }
 
@@ -508,7 +516,9 @@ export class Villagers {
     this.stage.onHaptic(0.3, 40);
     this.speak(p, 'palm');
   }
-  private floor(x: number, z: number) { return Math.max(this.stage.ground(x, z), land.now.liquid === 'none' ? -Infinity : WATER_Y - 0.9); }
+  /** Boards over the water, where there are any: how high they are. */
+  deck: (x: number, z: number) => number = () => -Infinity;
+  private floor(x: number, z: number) { return Math.max(this.stage.ground(x, z), this.deck(x, z), land.now.liquid === 'none' ? -Infinity : WATER_Y - 0.9); }
 
   /** Lets everybody go: the giant has left. */
   release() {
@@ -826,7 +836,7 @@ export class Villagers {
           if (Math.hypot(t.x - p.pos.x, t.z - p.pos.z) > 3) { this.be(p, 'stroll', 1); p.goal.copy(p.pos); break; }
           p.leg = 1; p.way = null;
         }
-        if (p.leg === 1) { if (t.in && !strait(t.in.x, t.in.z)) break; p.leg = 2; p.t = t.secs; p.beat = 0; p.goal.copy(p.pos); }
+        if (p.leg === 1) { if (t.via && !p.past) { if (!strait(t.via.x, t.via.z)) break; p.past = true; } if (t.in && !strait(t.in.x, t.in.z)) break; p.leg = 2; p.t = t.secs; p.beat = 0; p.goal.copy(p.pos); }
         if (p.leg === 2) {
           if (t.to) this.face(p, Math.atan2(t.to.x - p.pos.x, t.to.z - p.pos.z), 5, dt);
           const each = STROKE[t.act] ?? 0, was = p.beat;
@@ -834,8 +844,9 @@ export class Villagers {
           if (p.t > 0) break;
           t.off = undefined; t.done?.(p); p.leg = 3;
         }
+        if (t.via && p.past) { if (!strait(t.via.x, t.via.z)) break; p.past = false; }
         if (t.in && !strait(t.x, t.z)) break;
-        p.tasks.shift(); p.leg = 0;
+        p.tasks.shift(); p.leg = 0; p.past = false;
         break;
       }
       case 'run':
@@ -927,7 +938,9 @@ export class Villagers {
     const t = p.state === 'work' ? p.tasks[0] : undefined, W = this.wares;
     if (!t || !W) return;
     const f = this.figures, m = this.held3, set = (x: number, y: number, z: number, a = 0, b = 0, c = 0) => m.compose(this.v.set(x, y, z), this.q.setFromEuler(this.e.set(a, b, c, 'YXZ')), this.one.setScalar(1));
-    if (t.tool && p.leg <= 2) W.put(t.tool, p.leg === 2 ? set(0, -0.27, 0.03, 0.12).premultiply(f.hand(i, 1, this.palm)) : set(0, -0.27, 0.03, 0.5).premultiply(f.hand(i, 1, this.palm)));
+    // (a line hangs straight down, whichever way the hand is turned)
+    if (t.tool === 'rod' && p.leg === 2) { this.v.setFromMatrixPosition(set(0, -0.27, 0.03).premultiply(f.hand(i, 1, this.palm))); W.put('rod', set(this.v.x, this.v.y, this.v.z, 0.05 + Math.sin(this.clock * 0.9 + i) * 0.03 - (Math.sin((this.clock * 2 + p.phase) * 0.21) > 0.93 ? 0.35 : 0), p.yaw)); }
+    else if (t.tool && p.leg <= 2) W.put(t.tool, p.leg === 2 ? set(0, -0.27, 0.03, 0.12).premultiply(f.hand(i, 1, this.palm)) : set(0, -0.27, 0.03, 0.5).premultiply(f.hand(i, 1, this.palm)));
     const l = t.load, down = p.leg === 2 && t.act === 'lift';
     if (!l || p.leg > 2 || (p.leg === 2 && (!down || p.beat > t.secs * 0.5))) return;
     f.torso(i, this.palm);
@@ -994,7 +1007,7 @@ export class Villagers {
       const z = p.size * p.grow;
       this.q.setFromEuler(this.e.set(tip, p.yaw, 0, 'YXZ')).premultiply(this.r.copy(p.turn));
       this.m.compose(this.v.set(p.pos.x, p.pos.y + lift * z, p.pos.z), this.q, this.one.setScalar(z));
-      this.figures.pose(i, this.m, b);
+      this.figures.pose(i, this.m, b, cam.distanceTo(p.pos));
       this.carry(i, p);
     });
     this.figures.done(); if (this.set === 'stead') this.wares?.done();

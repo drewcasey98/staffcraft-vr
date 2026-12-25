@@ -25,8 +25,16 @@ const LAMP_IRON = col('#5a4a3a'), LAMP_LIGHT = col('#ffb040');
 /** A slightly varied version of a colour, so no two panels are identical. */
 export const vary = (c: THREE.Color, amount = 0.05) => c.clone().offsetHSL(0, 0, (rand() - 0.5) * amount);
 
+let level = 1;
+/** How grand the next thing to be built is: 1 as it was first put up, 2 and 3 once it has been made bigger. */
+export const stature = () => level;
+export const setStature = (n: number) => { level = Math.min(3, Math.max(1, n)); };
+const SWELL = [1, 1, 1.045, 1.09];
+
 export class Builder {
   readonly structure: number;
+  /** How much larger than drawn. */
+  readonly k = SWELL[level];
   readonly q: THREE.Quaternion;
   private m: THREE.Matrix4;
   /** The roof being built, if it is one. */
@@ -37,7 +45,7 @@ export class Builder {
   constructor(readonly ph: Physics, readonly x: number, readonly z: number, readonly yaw: number, private keepouts: Keepout[]) {
     this.structure = ph.newStructure();
     this.q = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, yaw);
-    this.m = new THREE.Matrix4().compose(new THREE.Vector3(x, ph.lift, z), this.q, new THREE.Vector3(1, 1, 1));
+    this.m = new THREE.Matrix4().compose(new THREE.Vector3(x, ph.lift, z), this.q, new THREE.Vector3(this.k, this.k, this.k));
   }
 
   /** Keeps grass and trees away from this footprint. */
@@ -51,7 +59,7 @@ export class Builder {
 
   box(cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, tile: number, o: BoxOpts = {}): Piece {
     return this.ph.add({
-      p: this.world(cx, cy, cz), q: o.rot ? this.q.clone().multiply(o.rot) : this.q, size: new THREE.Vector3(sx, sy, sz), tile,
+      p: this.world(cx, cy, cz), q: o.rot ? this.q.clone().multiply(o.rot) : this.q, size: new THREE.Vector3(sx, sy, sz).multiplyScalar(this.k), tile,
       fit: o.fit, glow: o.glow, tint: o.tint, density: o.density, structure: this.structure, kind: o.kind, owner: o.owner, roof: this.roofId,
       uvOff: o.uv ?? new THREE.Vector3(cx / TILE_M, cy / TILE_M, cz / TILE_M),
     });
@@ -59,8 +67,14 @@ export class Builder {
 
   /** A street lantern with a flame in it: `size` is how tall it is. */
   lantern(cx: number, cy: number, cz: number, size = 0.5, shape = 'pr.lantern') {
-    const b = shapeBox(shape).size, k = size / b.y;
+    const b = shapeBox(shape).size, k = (size * this.k) / b.y;
     return this.ph.add({ p: this.world(cx, cy, cz), q: this.q, size: b.clone().multiplyScalar(k), tile: TILE.steel, shape, tint: LAMP_IRON, ember: LAMP_LIGHT, emberK: 1, grain: 5, density: 0.5, structure: this.structure });
+  }
+
+  /** Something sculpted, `tall` high, its middle at (cx, cy, cz). */
+  model(shape: string, cx: number, cy: number, cz: number, tall: number, tile: number, o: { tint?: THREE.Color; density?: number; grain?: number; rot?: THREE.Quaternion; /** Stretched this much from front to back. */ deep?: number } = {}) {
+    const b = shapeBox(shape).size;
+    return this.ph.add({ p: this.world(cx, cy, cz), q: o.rot ? this.q.clone().multiply(o.rot) : this.q, size: new THREE.Vector3(b.x, b.y, b.z * (o.deep ?? 1)).multiplyScalar((tall * this.k) / b.y), tile, shape, tint: o.tint, grain: o.grain ?? 1, density: o.density, structure: this.structure });
   }
 
   /** A wall of panels in running bond from (ax, az) to (bx, bz), with door and window openings cut out. */
@@ -169,7 +183,7 @@ export class Builder {
   /** From here on what is built is a roof: it lifts off in one piece. */
   private newRoof(len = 0, span = 0) {
     this.roofId = ++roofs;
-    if (len) this.ph.roofs.set(roofs, { structure: this.structure, at: this.world(0, this.loft, 0), q: this.q, w: len - 0.9 - THICK * 2, d: span - THICK * 2 });
+    if (len) this.ph.roofs.set(roofs, { structure: this.structure, at: this.world(0, this.loft, 0), q: this.q, w: (len - 0.9 - THICK * 2) * this.k, d: (span - THICK * 2) * this.k });
   }
 
   /** A stepped pyramid roof for towers. */
@@ -211,7 +225,7 @@ export function house(ph: Physics, keepouts: Keepout[], x: number, z: number, ya
   const b = new Builder(ph, x, z, yaw, keepouts).clear(Math.hypot(o.w, o.d) / 2 + 0.5);
   const hw = o.w / 2, hd = o.d / 2, c = 0.18;
   const pitch = o.pitch ?? 0.72;
-  const storey = (y0: number, rows: number, tile: number, tint: THREE.Color, door: boolean) => {
+  const storey = (y0: number, rows: number, tile: number, tint: THREE.Color, door: boolean, panel = o.panel) => {
     const winRow = Math.min(1, rows - 1);
     const frontL = o.w - 2 * c, sideL = o.d - 2 * c;
     const front: Opening[] = [];
@@ -222,10 +236,10 @@ export function house(ph: Physics, keepouts: Keepout[], x: number, z: number, ya
     const side: Opening[] = [{ at: sideL / 2, w: 1, r0: winRow, r1: winRow, fill: 'window' }];
     const shutter = o.trim ?? col('#4c6f9c');
     const dress = o.plain ? undefined : { shutter, box: true }, bare = o.plain ? undefined : { shutter };
-    b.wall(-hw + c, hd, hw - c, hd, y0, rows, tile, { tint, panel: o.panel, openings: front, dress });
-    b.wall(hw - c, -hd, -hw + c, -hd, y0, rows, tile, { tint, panel: o.panel, openings: back, dress: bare });
-    b.wall(-hw, -hd + c, -hw, hd - c, y0, rows, tile, { tint, panel: o.panel, openings: side, dress });
-    b.wall(hw, hd - c, hw, -hd + c, y0, rows, tile, { tint, panel: o.panel, openings: side, dress });
+    b.wall(-hw + c, hd, hw - c, hd, y0, rows, tile, { tint, panel, openings: front, dress });
+    b.wall(hw - c, -hd, -hw + c, -hd, y0, rows, tile, { tint, panel, openings: back, dress: bare });
+    b.wall(-hw, -hd + c, -hw, hd - c, y0, rows, tile, { tint, panel, openings: side, dress });
+    b.wall(hw, hd - c, hw, -hd + c, y0, rows, tile, { tint, panel, openings: side, dress });
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * hw, y0 + (rows * ROW) / 2, sz * hd, 0.36, rows * ROW, 0.36, o.post ?? TILE.beam, { density: 0.8 });
   };
   storey(0, o.rows, o.wall, o.wallTint, !o.noDoor);
@@ -236,7 +250,9 @@ export function house(ph: Physics, keepouts: Keepout[], x: number, z: number, ya
     for (const sx of [-1, 1]) b.box(sx * (w / 2 - 0.05), 1.02, hd + 0.94, 0.07, 2.04, 0.07, TILE.beam, { density: 0.5 });
   }
   let top = o.rows * ROW;
-  const floors = o.upper ? [o.upper].flat() : [];
+  const floors = o.upper ? [o.upper].flat() : [], own = floors.length;
+  // made bigger: another floor on top each time, and in the end a flag over the roof and lanterns by the door
+  for (let n = 1; n < level && floors.length < 3; n++) floors.push({ rows: 2, wall: n % 2 ? TILE.timber : TILE.plaster, tint: vary(col(n % 2 ? '#f6ead0' : '#f0dcb8'), 0.06) });
   for (const f of floors) {
     // floor boards across the whole building, then a second storey on top of them
     const n = Math.ceil((o.w + 0.4) / 1.25);
@@ -244,7 +260,7 @@ export function house(ph: Physics, keepouts: Keepout[], x: number, z: number, ya
     for (let i = 0; i < n; i++) b.box(-hw - 0.2 + pw * (i + 0.5), top + 0.075, 0, pw - 0.01, 0.15, o.d + 0.5, TILE.planks, { density: 0.6 });
     top += 0.15;
     b.loft = top;
-    storey(top, f.rows, f.wall, f.tint, false);
+    storey(top, f.rows, f.wall, f.tint, false, floors.indexOf(f) < own ? o.panel : 2.4);
     top += f.rows * ROW;
   }
   const attic = floors.at(-1), gableTile = attic?.wall ?? o.wall, gableTint = attic?.tint ?? o.wallTint;
@@ -252,7 +268,12 @@ export function house(ph: Physics, keepouts: Keepout[], x: number, z: number, ya
   b.gable(-hw, -hd - THICK / 2, -hw, hd + THICK / 2, top, gh, gableTile, gableTint);
   b.gable(hw, hd + THICK / 2, hw, -hd - THICK / 2, top, gh, gableTile, gableTint);
   const ridge = b.roof(o.w + 0.9, o.d, top, pitch, o.roof, o.roofTint);
-  if (o.chimney) {
+  if (level > 2) {
+    const cloth = o.awning ?? o.trim ?? col('#4c6f9c'), x = -o.w * 0.36;
+    b.box(x, ridge + 1.2, 0, 0.1, 2.4, 0.1, TILE.beam, { density: 0.7 }); b.box(x + 0.62, ridge + 2.0, 0, 1.15, 0.7, 0.05, TILE.cloth, { tint: cloth, density: 0.3 }); b.box(x, ridge + 2.46, 0, 0.2, 0.2, 0.2, TILE.metal, { tint: col('#f0c050'), density: 1 });
+    if (!o.noDoor) for (const s of [-1, 1]) b.lantern(s * ((o.doorW ?? 1.2) / 2 + 0.35), 2.0, hd + 0.34, 0.46);
+  }
+  if (o.chimney || level > 1) {
     const cx = o.w * 0.26;
     b.box(cx, ridge + 0.5, 0, 0.7, 1.0, 0.7, TILE.brick);
     b.box(cx, ridge + 1.08, 0, 0.84, 0.16, 0.84, TILE.stone);
@@ -394,7 +415,7 @@ export class Spinner implements PieceOwner {
 /** A cloth-sailed windmill. */
 export function windmill(t: Town, x: number, z: number, yaw: number, roofTint: THREE.Color) {
   const b = new Builder(t.ph, x, z, yaw, t.keepouts).clear(4.6);
-  const w = 4.6, hw = w / 2, rows = 8, th = 0.45, stone = col('#f6efe0');
+  const w = 4.6, hw = w / 2, rows = 6 + level * 2, th = 0.45, stone = col('#f6efe0');
   b.wall(-hw + 0.23, hw, hw - 0.23, hw, 0, rows, TILE.stone, { thick: th, tint: stone, openings: [{ at: (w - 0.46) / 2, w: 1.2, r0: 0, r1: 1, fill: 'door' }, { at: (w - 0.46) / 2, w: 1, r0: 4, r1: 4, fill: 'window' }] });
   b.wall(hw - 0.23, -hw, -hw + 0.23, -hw, 0, rows, TILE.stone, { thick: th, tint: stone });
   b.wall(-hw, -hw + 0.23, -hw, hw - 0.23, 0, rows, TILE.stone, { thick: th, tint: stone, openings: [{ at: (w - 0.46) / 2, w: 1, r0: 2, r1: 2, fill: 'window' }] });
@@ -406,7 +427,7 @@ export function windmill(t: Town, x: number, z: number, yaw: number, roofTint: T
   const axle = b.box(0, hubY, hw + 0.75, 0.34, 0.34, 1.0, TILE.beam);
   t.spinners.push(new Spinner(t.ph, b, new THREE.Vector3(0, hubY, hw + 1.05), axle, 4, [
     { off: new THREE.Vector3(0, 2.5, 0), size: [0.16, 4.6, 0.12], tile: TILE.beam },
-    { off: new THREE.Vector3(0.6, 2.9, 0.02), size: [1.0, 3.4, 0.05], tile: TILE.cloth, tint: col('#efe6d2') },
+    { off: new THREE.Vector3(0.6, 2.9, 0.02), size: [1.0, 3.4, 0.05], tile: TILE.cloth, tint: col(['#efe6d2', '#efe6d2', '#f0d9a0', '#e8a08a'][level]) },
   ], 0.7));
   t.building('windmill', b, 10);
 }

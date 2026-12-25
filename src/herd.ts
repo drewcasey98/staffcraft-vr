@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Cast, type Look } from './cast';
-import { shapeGeometry } from './shapes';
+import { plainer, shapeGeometry } from './shapes';
 import { sculptMaterial } from './atlas';
 
 /** A piece of a body that moves by itself: the shapes it is made of. */
@@ -17,6 +17,7 @@ export class Herd {
   readonly limbs: string[];
   private data: Float32Array;
   private bones: THREE.DataTexture;
+  private fine: THREE.BufferGeometry; private plain: THREE.BufferGeometry | null = null;
   private none = new THREE.Matrix4().makeScale(0, 0, 0);
 
   constructor(scene: THREE.Scene, atlas: THREE.DataArrayTexture, limbs: Limbs, coat: Coat, readonly count: number) {
@@ -46,6 +47,7 @@ export class Herd {
     const g = mesh.geometry, P = g.attributes.position, C = g.attributes.color, c = new THREE.Color();
     g.setAttribute('aLimb', new THREE.BufferAttribute(new Float32Array(owner), 1));
     for (let i = 0; i < P.count; i++) { c.fromBufferAttribute(C, i); coat(names[i], P.getX(i), P.getY(i), P.getZ(i), c); C.setXYZ(i, c.r, c.g, c.b); }
+    this.fine = g;
     const deep = new THREE.MeshDepthMaterial();
     deep.onBeforeCompile = limber;
     deep.customProgramCacheKey = () => 'herd-deep';
@@ -64,6 +66,8 @@ export class Herd {
     for (let r = 0; r < 3; r++) for (let q = 0; q < 4; q++) d[o + r * 4 + q] = e[q * 4 + r];
   }
   hide(i: number) { for (let k = 0; k < this.limbs.length; k++) this.put(i, k, this.none); }
+  /** Draws only the first `n`, and from far off (or as if it were) with a quarter of the corners. */
+  thin(n: number, far: boolean) { this.mesh.count = n; this.mesh.geometry = far ? (this.plain ??= plainer(this.fine, 0.24)) : this.fine; }
   /** Everything is in place: `at` holds all of them, within `r`. */
   done(at: THREE.Vector3, r: number) { this.bones.needsUpdate = true; this.mesh.boundingSphere!.center.copy(at); this.mesh.boundingSphere!.radius = r; }
 }

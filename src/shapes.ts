@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import INDEX from './shapes.json';
 import file from './shapes.bin?url';
+import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
 
 /**
  * The sculpted pieces enemies are made of (see `tools/sculpt.ts`). Every shape
@@ -20,6 +21,7 @@ export async function loadShapes() {
   const r = await fetch(file);
   if (!r.ok) throw new Error(`Could not load the enemies (${r.status})`);
   data = await r.arrayBuffer();
+  await MeshoptSimplifier.ready;
 }
 
 /** Where a shape sits and how big it is, as it was sculpted. */
@@ -46,4 +48,13 @@ export function shapeGeometry(name: string): THREE.BufferGeometry {
   g.setAttribute('aWear', new THREE.InterleavedBufferAttribute(b, 3, 16, true)); // light in the hollows, wear on the edges, heat in the seams
   made.set(name, g);
   return g;
+}
+
+/** The same thing with fewer corners, for when it is far off: `share` of its triangles, between the corners it already has. */
+export function plainer(g: THREE.BufferGeometry, share: number): THREE.BufferGeometry {
+  const out = new THREE.BufferGeometry(), all = new Uint32Array(g.index!.array);
+  for (const name in g.attributes) out.setAttribute(name, g.attributes[name]);
+  const [index] = MeshoptSimplifier.simplify(all, g.attributes.position.array as Float32Array, 3, Math.floor((all.length * share) / 3) * 3, 0.12);
+  out.setIndex(new THREE.BufferAttribute(index, 1));
+  return out;
 }
