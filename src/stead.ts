@@ -27,6 +27,10 @@ export interface Role {
   uses?: Stock; makes?: Stock;
   /** How much more the storehouse holds. */
   store?: number;
+  /** What the keeper of it sells out of the storehouse, how much of it one pair of hands sells in a minute, and how much more than the usual price they get. */
+  sells?: { goods: Good[]; rate: number; mark: number };
+  /** What it is called here, if not what it is called in the box. */
+  name?: string;
   /** How much nicer the town is for it. */
   charm?: number;
   /** Each one costs this much more than the last. */
@@ -43,12 +47,15 @@ export const ROLES: Record<string, Role> = {
   quarry: { cost: { wood: 45 }, ring: 1, jobs: 3, makes: { stone: 2 }, steep: 1.4, help: 'earth', what: 'Cuts stone' },
   windmill: { cost: { wood: 60, stone: 40 }, ring: 2, jobs: 2, uses: { wheat: 9 }, makes: { flour: 9 }, steep: 1.5, help: 'wind', what: 'Wheat to flour' },
   bakery: { cost: { wood: 50, stone: 45 }, ring: 2, jobs: 2, uses: { flour: 6 }, makes: { bread: 9 }, steep: 1.4, help: 'fire', what: 'Flour to bread' },
-  stall: { cost: { wood: 35 }, ring: 1, jobs: 1, makes: { coins: 2.5 }, steep: 1.45, what: 'Sells for coins' },
+  stall: { cost: { wood: 30 }, ring: 1, jobs: 1, sells: { goods: ['bread', 'wheat'], rate: 4, mark: 1 }, steep: 1.4, what: 'Sells spare food for coins' },
+  shop: { name: 'General store', cost: { wood: 80, stone: 40 }, ring: 2, jobs: 2, sells: { goods: ['tools', 'flour', 'stone', 'wood'], rate: 4, mark: 1.1 }, steep: 1.45, what: 'Sells spare goods for coins' },
+  tavern: { cost: { wood: 110, stone: 70 }, ring: 2, jobs: 2, sells: { goods: ['bread'], rate: 4, mark: 1.8 }, charm: 3, steep: 1.6, what: 'Serves food at a good price' },
+  post: { cost: { wood: 180, stone: 120, coins: 150 }, ring: 3, jobs: 2, steep: 1.8, what: 'Caravans buy in bulk' },
   barn: { cost: { wood: 90, stone: 30 }, ring: 2, store: 250, steep: 1.6, what: 'Stores more' },
   tower: { cost: { stone: 160, wood: 60 }, ring: 2, steep: 1.5, charm: 1, what: 'Guards the town' },
   mine: { cost: { wood: 140, stone: 160 }, ring: 3, jobs: 3, makes: { ore: 1.5 }, steep: 1.5, help: 'earth', what: 'Digs ore' },
   smithy: { cost: { wood: 90, stone: 140 }, ring: 3, jobs: 2, uses: { ore: 2 }, makes: { tools: 1 }, steep: 1.5, help: 'fire', what: 'Ore to tools' },
-  inn: { cost: { wood: 220, stone: 200, coins: 150 }, ring: 3, jobs: 3, beds: 4, uses: { bread: 1 }, makes: { coins: 4 }, charm: 6, steep: 1.8, what: 'Guests bring coins' },
+  inn: { cost: { wood: 220, stone: 200, coins: 150 }, ring: 3, jobs: 3, beds: 4, sells: { goods: ['bread'], rate: 2, mark: 2.6 }, charm: 6, steep: 1.8, what: 'Beds, and guests who pay well' },
   chapel: { cost: { stone: 600, wood: 300, coins: 500, tools: 20 }, ring: 4, charm: 20, steep: 3, what: 'Everyone is glad of it' },
   wall: { cost: { stone: 40 }, ring: 2, steep: 1.02, what: 'Keeps golems out' },
   gate: { cost: { stone: 120, wood: 40 }, ring: 2, steep: 1.1, charm: 1, what: 'A way through a wall' },
@@ -71,9 +78,16 @@ export const RINGS = [
 /** A town this big is a town. */
 export const FULL = 130;
 /** What a market stall gives for ten of something, and asks for ten. */
-export const PRICE: Partial<Record<Good, [sell: number, buy: number]>> = { wheat: [3, 8], flour: [5, 12], bread: [6, 14], wood: [5, 12], stone: [8, 18], ore: [12, 28], tools: [40, 90] };
+export const PRICE: Partial<Record<Good, [sell: number, buy: number]>> = { wheat: [4, 12], flour: [6, 16], bread: [9, 24], wood: [6, 16], stone: [9, 24], ore: [12, 32], tools: [45, 120] };
+/** What one of something fetches in a shop. */
+export const VALUE: Record<Good, number> = { wheat: 0.6, flour: 0.8, bread: 1.2, wood: 0.8, stone: 1.2, ore: 1.6, tools: 6, coins: 0 };
+export const FOOD: Good[] = ['bread', 'wheat'];
+/** Of everything sold, this much more is left on the counter for whoever picks it up, and how much of it can lie there. */
+const TIPS = 0.2, POT = 60;
+/** Seconds between caravans, and how much of each thing they take. */
+export const CARAVAN = 330, LOAD = 45;
 
-const EAT = 0.4, PORRIDGE = 2, TAX = 0.1, WEAR = 0.012, SHARP = 1.5, HUNGRY = 0.55, HELPED = 2, HELP_FOR = 180;
+const EAT = 0.4, PORRIDGE = 2, WEAR = 0.012, SHARP = 1.5, HUNGRY = 0.55, HELPED = 2, HELP_FOR = 180;
 const AWAY_MOST = 2 * 3600, AWAY_SHARE = 0.5;
 const GIVEN = ['Ansel', 'Brida', 'Cael', 'Dessa', 'Edric', 'Fira', 'Garrick', 'Hesper', 'Idony', 'Joss', 'Kerra', 'Lorne', 'Mabyn', 'Nell', 'Osric', 'Perrin', 'Quenna', 'Rafe', 'Senna', 'Tobin', 'Ula', 'Varn', 'Wilda', 'Yarrow', 'Zeb', 'Alys', 'Bram', 'Cora', 'Dunstan', 'Elowen', 'Finch', 'Greta', 'Hob', 'Isolt', 'Jory', 'Kit', 'Linnet', 'Merrick', 'Nan', 'Orla', 'Piers', 'Rosen', 'Silas', 'Tegan', 'Wat', 'Maud', 'Ned', 'Gwen', 'Col', 'Hild'];
 const HOUSES = ['Alder', 'Thorn', 'Marsh', 'Hale', 'Fenwick', 'Dunn', 'Kettle', 'Rowan', 'Sedge', 'Tolley', 'Wick', 'Barrow', 'Combe', 'Larch', 'Mott', 'Pell', 'Quill', 'Reeve', 'Stott', 'Varley', 'Ashdown', 'Brock', 'Cobb', 'Drake', 'Eldon', 'Furze', 'Gorse', 'Hythe', 'Ings', 'Joll', 'Knapp', 'Loam', 'Moss', 'Nettle', 'Oxley', 'Pike', 'Rudd', 'Sorrel', 'Teasel', 'Yew'];
@@ -83,8 +97,12 @@ const hash = (n: number) => { let a = Math.imul(n + 1, 0x9e3779b1); a ^= a >>> 1
 /** Somebody who lives here. Who they are follows from the order they came in, so only how well they like you has to be kept. */
 export interface Soul { index: number; name: string; house: string; family: number; temper: (typeof TEMPERS)[number]; child: boolean; job: Site | null; home: Site | null }
 /** One thing that stands in the town. `key` is whatever the builder knows it by. */
-export interface Site { key: object; kit: string; role: Role; hands: number; help: number; down: boolean }
-interface Kept { v: 1; at: number; goods: Record<Good, number>; folk: number; ring: number; raids: boolean; hearts: number[]; done: number; played: number }
+export interface Site {
+  key: object; kit: string; role: Role; hands: number; help: number; down: boolean;
+  /** Coins lying on the counter, and what it brings in or makes in a minute, lately. */
+  pot: number; pace: number;
+}
+interface Kept { v: 2; at: number; goods: Record<Good, number>; folk: number; ring: number; raids: boolean; hearts: number[]; done: number; played: number; sold: number; lesson: number; goals: string[]; pin: string; tips: string[]; caravan: number }
 
 export const familyOf = (index: number) => { let f = 0, n = 0; for (;;) { const size = 2 + Math.floor(hash(f * 7 + 3) * 3); if (index < n + size) return { family: f, first: n, size }; n += size; f++; } };
 export function soul(index: number): Soul {
@@ -104,6 +122,16 @@ export class Stead {
   hearts: number[] = [];
   /** Small jobs done for them. */
   done = 0;
+  /** Coins ever earned by selling. */
+  sold = 0;
+  /** How far the mayor has got with showing the player round (-1: all of it), the goals that were reached, the one that was picked, and the tips that were given. */
+  lesson = 0;
+  goals: string[] = [];
+  pin = '';
+  tips: string[] = [];
+  /** Seconds until the next caravan. */
+  caravan = CARAVAN * 0.4;
+  onCaravan: (took: Stock, coins: number, at: Site) => void = () => {};
   /** Seconds played in this town. */
   played = 0;
   /** What was made while nobody was looking, to be told once. */
@@ -115,14 +143,14 @@ export class Stead {
   private dirty = 0;
   private fresh = true;
 
-  constructor(key = 'staffcraft.stead') { this.key = key; }
+  constructor(key = 'staffcraft.stead.2') { this.key = key; }
 
   // ---------------------------------------------------------------- what stands
 
   /** Tells the books what stands in the town now. Help that was given stays where it was given. */
   survey(items: { key: object; kit: string }[]) {
     const old = new Map(this.sites.map((s) => [s.key, s]));
-    this.sites = items.filter((i) => ROLES[i.kit]).map((i) => old.get(i.key) ?? { key: i.key, kit: i.kit, role: ROLES[i.kit], hands: 0, help: 0, down: false });
+    this.sites = items.filter((i) => ROLES[i.kit]).map((i) => old.get(i.key) ?? { key: i.key, kit: i.kit, role: ROLES[i.kit], hands: 0, help: 0, down: false, pot: 0, pace: 0 });
     this.shuffle = 0;
     this.lodge();
   }
@@ -177,10 +205,13 @@ export class Stead {
       if (p.home) left[h]--;
     }
   }
+  /** How much of something the shops leave in the storehouse: enough to eat, and enough to build with. */
+  keep(g: Good) { return g === 'coins' ? 0 : FOOD.includes(g) || g === 'flour' ? Math.min(this.room * 0.6, this.folk.length * (g === 'flour' ? 2 : 4)) : g === 'tools' ? 4 + this.folk.length * 0.3 : this.room * 0.6; }
+  /** What a shop sells next: of the things it deals in, the dearest that can be spared. */
+  private ware(s: Site): Good | null { let best: Good | null = null; for (const g of s.role.sells!.goods) if (this.goods[g] > this.keep(g) + 0.5 && (!best || VALUE[g] > VALUE[best])) best = g; return best; }
   /** How badly the town wants more of something: 0 is plenty. */
   private want(g: Good) {
     const n = Math.max(4, this.folk.length);
-    if (g === 'coins') return 0.35;
     const enough = g === 'bread' || g === 'wheat' ? n * 6 : g === 'flour' ? n * 3 : g === 'tools' ? n * 0.5 : this.room * 0.8;
     return Math.max(0, 1 - this.goods[g] / Math.min(this.room, enough)) * (g === 'bread' || g === 'wheat' || g === 'flour' ? 1.6 : 1);
   }
@@ -190,9 +221,10 @@ export class Stead {
     for (const s of this.sites) {
       s.hands = 0;
       if (!s.role.jobs || s.down) continue;
+      if (s.role.sells || s.kit === 'post') { const w = s.kit === 'post' || this.ware(s) ? 0.42 : 0.03; for (let k = 0; k < s.role.jobs; k++) open.push({ s, w: w - k * 0.12 }); continue; }
       const made = GOODS.find((g) => s.role.makes?.[g])!, fed = !s.role.uses || GOODS.every((g) => !s.role.uses![g] || this.goods[g] > 1);
       // (nobody grinds flour that nobody can bake; otherwise spare hands do what there is to do, until the storehouse is full)
-      const spare = made === 'coins' || this.goods[made] < this.room - 1 ? 0.02 : 0;
+      const spare = this.goods[made] < this.room - 1 ? 0.02 : 0;
       const w = (made === 'flour' && !this.sites.some((o) => o.kit === 'bakery' && !o.down) ? 0 : Math.max(spare, this.want(made) * (fed ? 1 : 0.2))) + (made === 'wheat' && this.goods.wheat + this.goods.bread < this.folk.length * 2 ? 2 : 0);
       for (let k = 0; k < s.role.jobs; k++) open.push({ s, w: w - k * 0.04 });
     }
@@ -228,6 +260,10 @@ export class Stead {
     s.help = HELP_FOR;
     return true;
   }
+  /** The next family sets out sooner. */
+  soon(secs: number) { this.due = Math.min(this.due, secs); }
+  /** Somebody picks up what lies on the counter. */
+  grab(s: Site) { const n = Math.round(s.pot); s.pot = 0; this.goods.coins += n; this.dirty = 0; return n; }
   /** `seen`: somebody is playing. (While nobody is, time only goes slower: see `load`.) */
   tick(dt: number, seen = true) {
     if (this.fresh) { this.fresh = false; this.hire(); }
@@ -240,20 +276,45 @@ export class Stead {
     const fed = n === 0 || hunger < n * EAT * m * 0.5 ? 1 : HUNGRY;
     // --- work
     const sharp = g.tools > 0.5 ? SHARP : 1;
+    const ease = Math.min(1, dt / 15);
     let busy = 0;
     for (const s of this.sites) {
       s.help = Math.max(0, s.help - dt);
-      if (!s.hands || !s.role.makes) continue;
-      let q = s.hands * m * fed * sharp * (s.help > 0 ? HELPED : 1);
-      for (const u of GOODS) if (s.role.uses?.[u]) q = Math.min(q, g[u] / s.role.uses[u]!);
-      for (const o of GOODS) if (s.role.makes[o] && o !== 'coins') q = Math.min(q, Math.max(0, this.room - g[o]) / s.role.makes[o]!);
-      if (q <= 0) continue;
-      for (const u of GOODS) if (s.role.uses?.[u]) g[u] -= q * s.role.uses[u]!;
-      for (const o of GOODS) if (s.role.makes[o]) g[o] += q * s.role.makes[o]!;
-      busy += s.hands;
+      if (!s.hands || s.down) { s.pace += (0 - s.pace) * ease; continue; }
+      const pull = s.hands * m * fed * sharp * (s.help > 0 ? HELPED : 1);
+      let came = 0;
+      if (s.role.sells) {
+        // --- over the counter
+        const w = this.ware(s);
+        if (w) {
+          const q = Math.min(pull * s.role.sells.rate, g[w] - this.keep(w));
+          came = q * VALUE[w] * s.role.sells.mark;
+          g[w] -= q; g.coins += came; this.sold += came;
+          if (seen) s.pot = Math.min(POT, s.pot + came * TIPS);
+          busy += s.hands;
+        }
+      } else if (s.role.makes) {
+        let q = pull;
+        for (const u of GOODS) if (s.role.uses?.[u]) q = Math.min(q, g[u] / s.role.uses[u]!);
+        for (const o of GOODS) if (s.role.makes[o]) q = Math.min(q, Math.max(0, this.room - g[o]) / s.role.makes[o]!);
+        if (q > 0) {
+          for (const u of GOODS) if (s.role.uses?.[u]) g[u] -= q * s.role.uses[u]!;
+          for (const o of GOODS) if (s.role.makes[o]) { g[o] += q * s.role.makes[o]!; came = q * s.role.makes[o]!; }
+          busy += s.hands;
+        }
+      }
+      s.pace += (came / Math.max(m, 1e-9) - s.pace) * ease;
     }
     if (sharp > 1) g.tools = Math.max(0, g.tools - busy * WEAR * m);
-    g.coins += busy * TAX * m * (1 + this.charm / 60);
+    // --- a caravan comes to the trading post, and takes what there is most of
+    const post = this.sites.find((s) => s.kit === 'post' && s.hands && !s.down);
+    if (post && (this.caravan -= dt * (post.help > 0 ? HELPED : 1)) <= 0) {
+      this.caravan = CARAVAN;
+      const took: Stock = {}, spare = GOODS.filter((o) => o !== 'coins' && g[o] > this.keep(o) * 0.8 + 5).sort((x, y) => (g[y] - this.keep(y) * 0.8) * VALUE[y] - (g[x] - this.keep(x) * 0.8) * VALUE[x]).slice(0, 3);
+      let pay = 0;
+      for (const o of spare) { const q = Math.floor(Math.min(LOAD * this.count('post'), g[o] - this.keep(o) * 0.8)); if (q > 0) { took[o] = q; g[o] -= q; pay += q * VALUE[o] * 1.4; } }
+      if (pay > 0) { g.coins += pay; this.sold += pay; if (seen) { post.pot = Math.min(POT * 2, post.pot + pay * 0.25); this.onCaravan(took, pay, post); } }
+    }
     // --- the books, and who comes down the road
     const a = Math.min(1, dt / 20);
     for (const o of GOODS) this.flow[o] += ((g[o] - before[o]) / Math.max(m, 1e-9) - this.flow[o]) * a;
@@ -266,19 +327,21 @@ export class Stead {
 
   save(now = Date.now()) {
     this.dirty = 0;
-    const kept: Kept = { v: 1, at: now, goods: this.goods, folk: this.folk.length, ring: this.ring, raids: this.raids, hearts: this.hearts, done: this.done, played: Math.round(this.played) };
+    const kept: Kept = { v: 2, at: now, goods: this.goods, folk: this.folk.length, ring: this.ring, raids: this.raids, hearts: this.hearts, done: this.done, played: Math.round(this.played), sold: Math.round(this.sold), lesson: this.lesson, goals: this.goals, pin: this.pin, tips: this.tips, caravan: Math.round(this.caravan) };
     try { localStorage.setItem(this.key, JSON.stringify(kept)); } catch { /* private browsing */ }
   }
   /** Reads the books. The town has to have been surveyed first, so that what was made while away has somewhere to be made. */
   load(now = Date.now()) {
     let kept: Kept | null = null;
     try { kept = JSON.parse(localStorage.getItem(this.key) ?? 'null') as Kept | null; } catch { /* nothing kept */ }
-    if (!kept || kept.v !== 1 || !kept.goods) return false;
+    if (!kept || kept.v !== 2 || !kept.goods) return false;
     for (const g of GOODS) if (Number.isFinite(kept.goods[g])) this.goods[g] = Math.max(0, kept.goods[g]);
     this.ring = Math.min(RINGS.length, Math.max(1, kept.ring | 0));
     this.raids = kept.raids !== false;
     this.hearts = Array.isArray(kept.hearts) ? kept.hearts.map((h) => +h || 0) : [];
-    this.done = kept.done | 0; this.played = +kept.played || 0;
+    this.done = kept.done | 0; this.played = +kept.played || 0; this.sold = +kept.sold || 0;
+    this.lesson = Number.isFinite(kept.lesson) ? kept.lesson | 0 : -1; this.pin = String(kept.pin ?? ''); this.caravan = Math.max(20, +kept.caravan || CARAVAN);
+    this.goals = Array.isArray(kept.goals) ? kept.goals.map(String) : []; this.tips = Array.isArray(kept.tips) ? kept.tips.map(String) : [];
     this.folk = Array.from({ length: Math.min(400, Math.max(0, kept.folk | 0)) }, (_, i) => soul(i));
     this.lodge(); this.hire(); this.fresh = false;
     // --- what the town did by itself

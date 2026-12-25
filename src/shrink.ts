@@ -75,6 +75,8 @@ export class Shrink {
 
   /** Between the two sizes, or carried: nothing else should be done with the hands. */
   get moving() { return this.state === 'dive' || this.state === 'rise'; }
+  /** Where the figure stands and waits, or null. */
+  get waits() { return !this.small && this.state === 'stand' ? this.at : null; }
   holds(hand: number) { return this.state === 'held' && this.hand === hand; }
   private find(tip: THREE.Vector3 | null, big: number) { return !!tip && this.state === 'stand' && this.rest <= 0 && tip.distanceTo(this.v.copy(this.at).setY(this.at.y + TALL * this.size * 0.6)) < 3.2 * big; }
   /** Would a pinch here take it? */

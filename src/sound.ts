@@ -291,6 +291,8 @@ export class Sfx {
   meteorFall(dur: number) { this.tone(dur, 1500, 180, 0.2, 'sawtooth', 0, true); this.noiseHit(dur, 400, 2500, 0.25, 'bandpass'); }
   crack() { this.noiseHit(0.09, 3500, 900, 0.3, 'bandpass'); }
   jump() { this.noiseHit(0.15, 300, 900, 0.08, 'bandpass'); }
+  /** Coins into a purse. */
+  coins(n = 5) { for (let i = 0; i < Math.min(8, n); i++) { const f = 2300 + ((i * 7) % 5) * 260; this.tone(0.16, f, f * 0.99, 0.07, 'sine', i * 0.045); this.tone(0.07, f * 1.51, f * 1.5, 0.035, 'triangle', i * 0.045); } }
   bump() { this.noiseHit(0.14, 500, 80, 1); }
 
   /** Rubble landing. There is a lot of it, so it is turned down hard before anything else happens. */

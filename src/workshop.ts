@@ -17,9 +17,9 @@ import { clash, corners, dice, FIXED, ground, kitOf, KITS, own, sketch, type Ite
  */
 interface Page { name: string; list: number[] }
 const FREE: Page[] = [{ name: 'Homes', list: [0, 1, 2, 3, 4, 5] }, { name: 'Town', list: [6, 7, 8, 9, 10, 11] }, { name: 'Garden', list: [12, 13, 14, 15, 16, 17] }];
-const SMALL = 0.066, WIDE = 0.034, MOST = 80, PIECES = 6200, TABS = 4;
+const SMALL = 0.066, WIDE = 0.034, MOST = 80, PIECES = 6200, TABS = 5;
 /** The sheet every sign is cut from: eight across and eight down. Buildings first, then the shelves of the box, the bell, and the sign for more land. */
-const ACROSS = 8, SHELF = 32, BELL = 40, LAND = 41;
+const ACROSS = 8, SHELF = 32, BELL = 40, LAND = 41, BOOK = 42;
 const kit = (...ids: string[]) => ids.map((id) => KITS.findIndex((k) => k.id === id));
 
 /**
@@ -39,10 +39,21 @@ export interface Rules {
   bell: [string, string] | null;
   land(): { top: string; text: string; ok: boolean };
   onLand(): void;
+  name(kit: Kit): string;
+  /** What is written on the sign for the book of the town, and what happens when it is touched. */
+  book(): string;
+  onBook(): void;
+  /** A finger is over this one, in the box or on the land (`item`), or it is in a hand. */
+  watch(kit: Kit, item: Item | null, at: THREE.Vector3, tall: number): void;
+  /** Something of the town's own lies under this pinch: it takes nothing else. */
+  catch(tip: THREE.Vector3): boolean;
+  /** Where the fingers are. */
+  feel(points: (THREE.Vector3 | null)[]): void;
 }
 export const STEAD_PAGES: Page[] = [
-  { name: 'Homes', list: kit('cottage', 'tall', 'inn', 'chapel', 'barn', 'stall') },
-  { name: 'Work', list: kit('field', 'windmill', 'bakery', 'lodge', 'quarry', 'mine') },
+  { name: 'Homes', list: kit('cottage', 'tall', 'chapel', 'barn') },
+  { name: 'Work', list: kit('field', 'lodge', 'quarry', 'windmill', 'bakery', 'mine') },
+  { name: 'Money', list: kit('stall', 'shop', 'tavern', 'post', 'inn') },
   { name: 'Craft', list: kit('smithy', 'tower', 'wall', 'gate') },
   { name: 'Garden', list: kit('tree', 'fence', 'lamp', 'bench', 'cart', 'hay') },
 ];
@@ -90,6 +101,7 @@ export class Workshop {
   private written = '';
   private redraw: () => void = () => {};
   private land: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private book: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private wrote = 0;
   private labels: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
   private tabs: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
@@ -118,11 +130,11 @@ export class Workshop {
       g.clearRect(0, 0, 2048, 1024); g.textAlign = 'center'; g.lineJoin = 'round'; g.lineWidth = 7; g.strokeStyle = 'rgba(8,10,20,0.85)';
       const line = (t: string, i: number, size: number, color: string, y = 78) => { const x = (i % ACROSS) * 256 + 128, o = Math.floor(i / ACROSS) * 128 + y; g.font = `600 ${size}px Barlow, system-ui, sans-serif`; g.strokeText(t, x, o, 246); g.fillStyle = color; g.fillText(t, x, o, 246); };
       const R = this.rules;
-      KITS.forEach((k, i) => { if (!R) { line(k.name, i, 42, '#ffffff'); return; } const p = R.price(k); line(k.name, i, 38, '#ffffff', 52); line(p.text, i, 34, p.ok ? '#9fffc0' : '#ff9a80', 100); });
+      KITS.forEach((k, i) => { if (!R) { line(k.name, i, 42, '#ffffff'); return; } const p = R.price(k); line(R.name(k), i, 38, '#ffffff', 52); line(p.text, i, 34, p.ok ? '#9fffc0' : '#ff9a80', 100); });
       this.pages.forEach((p, i) => line(p.name, SHELF + i, 58, '#ffe2a0', 84));
       const [top, sub] = R ? R.bell ?? ['', ''] : ['Ring:', 'golems come'];
       line(top, BELL, 40, '#ffe07a', 50); line(sub, BELL, 38, '#ffffff', 96);
-      if (R) { const l = R.land(); line(l.top, LAND, 38, '#ffe07a', 50); line(l.text, LAND, 34, l.ok ? '#9fffc0' : '#ffffff', 96); }
+      if (R) { const l = R.land(); line(l.top, LAND, 38, '#ffe07a', 50); line(l.text, LAND, 34, l.ok ? '#9fffc0' : '#ffffff', 96); line('Town book', BOOK, 44, '#ffd98a', 50); line(R.book(), BOOK, 32, '#ffffff', 96); }
       tex.needsUpdate = true;
     };
     draw();
@@ -131,10 +143,10 @@ export class Workshop {
     const card = (w: number) => { const l = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 2), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, toneMapped: false })); l.visible = false; player.add(l); return l; };
     this.labels = Array.from({ length: 7 }, () => card(0.086));
     this.tabs = Array.from({ length: TABS }, () => card(0.1));
-    this.land = card(0.1);
+    this.land = card(0.1); this.book = card(0.115);
     this.labels.forEach((l, i) => this.cell(l, i < 6 ? i : BELL));
     this.tabs.forEach((l, i) => this.cell(l, SHELF + i));
-    this.cell(this.land, LAND);
+    this.cell(this.land, LAND); this.cell(this.book, BOOK);
   }
   private cell(l: THREE.Mesh<THREE.PlaneGeometry>, i: number) {
     const u = (i % ACROSS) / ACROSS, v = 1 - (Math.floor(i / ACROSS) + 1) / 8, uv = l.geometry.attributes.uv;
@@ -158,7 +170,7 @@ export class Workshop {
     for (const f of this.falls.splice(0)) { this.stage.scene.remove(f.model); f.end(); }
     this.hide();
   }
-  hide() { for (const o of [...this.stock.map((s) => s.model), ...this.labels, ...this.tabs, ...this.frames, this.land, this.stand, this.gallows, this.bell]) o.visible = false; }
+  hide() { for (const o of [...this.stock.map((s) => s.model), ...this.labels, ...this.tabs, ...this.frames, this.land, this.book, this.stand, this.gallows, this.bell]) o.visible = false; }
   private show(page: number) {
     this.page = page; this.grow = 0;
     this.pages[page].list.forEach((k, i) => this.cell(this.labels[i], k));
@@ -190,6 +202,16 @@ export class Workshop {
   mow() { for (const i of own.plan) if (i.k !== 'tree') this.clear(i); }
   private clear(i: Item) { const k = kitOf(i.k); const r = Math.max(k.w, k.d) + 0.4; this.stage.terrain.clearGrass(i.x, i.z, r); this.stage.world.tidy(this.v.set(i.x, 0, i.z), r + 0.5); }
 
+  /** Where one of these waits to be picked up: its stand, or the sign that turns to its shelf. In the land; null while the box is away. */
+  where(id: string, out: THREE.Vector3) {
+    if (!this.on || !this.bench || !this.book.visible) return null;
+    const p = this.pages.findIndex((o) => o.list.some((k) => KITS[k].id === id));
+    if (p < 0) return null;
+    if (p === this.page) return out.copy(this.spots[this.pages[p].list.findIndex((k) => KITS[k].id === id)]).setY(out.y + 0.075 * this.bench.scale);
+    return this.bench.player.localToWorld(out.copy(this.tabs[p].position));
+  }
+  sign(which: 'tabs' | 'land' | 'book', out: THREE.Vector3) { return this.on && this.bench && this.book.visible ? this.bench.player.localToWorld(out.copy((which === 'tabs' ? this.tabs[1] : which === 'land' ? this.land : this.book).position)) : null; }
+
   holds(hand: number) { return !!this.grips[hand]; }
   get busy() { return !!(this.grips[0] || this.grips[1]); }
 
@@ -220,11 +242,12 @@ export class Workshop {
 
   grab(hand: number, tip: THREE.Vector3 | null, pose: HandPose | null) {
     if (!this.on || !tip || !this.bench || this.grips[hand]) return false;
+    if (this.rules?.catch(tip)) { this.rest = 0.4; return true; }
     const n = this.box(tip), yaw = pose ? this.yaw(pose) : null, s = this.stage;
     if (n >= 0) {
       if (own.plan.length >= (this.rules?.most ?? MOST) || s.physics.pieces.length > (this.rules?.pieces ?? PIECES)) { this.onNote('The land is full', 'Take something away first'); return true; }
       const k = this.pages[this.page].list[n], no = this.rules?.buy(KITS[k]);
-      if (no) { this.onNote(KITS[k].name, no); s.fx.sfx.menuPage(); this.rest = 0.4; return true; }
+      if (no) { this.onNote(this.rules!.name(KITS[k]), no); s.fx.sfx.menuPage(); this.rest = 0.4; return true; }
       const { model, v } = this.stock[k], a = Math.round((this.faces[n] + Math.PI) / (Math.PI / 12)) * (Math.PI / 12);
       this.grips[hand] = { kit: KITS[k], model, v, a, a0: a, hand0: yaw, at: this.spots[n].clone(), size: this.scaleOf(KITS[k]), was: null, spot: null, tick: 0, paid: true };
       s.scene.remove(model);
@@ -326,7 +349,7 @@ export class Workshop {
     this.stock.forEach((o, k) => { if (o) o.model.visible = list.includes(k); });
     for (let i = list.length; i < 6; i++) { this.labels[i].visible = false; this.stand.setMatrixAt(i, this.m.makeScale(0, 0, 0)); }
     // what things cost changes as the storehouse fills
-    if (R && (this.wrote -= dt) <= 0) { this.wrote = 0.5; const now = KITS.map((k) => R.price(k)).map((p) => p.text + p.ok).join() + R.land().text + R.land().ok + (R.bell?.[0] ?? ''); if (now !== this.written) { this.written = now; this.redraw(); } }
+    if (R && (this.wrote -= dt) <= 0) { this.wrote = 0.5; const now = KITS.map((k) => R.price(k)).map((p) => p.text + p.ok).join() + R.land().text + R.land().ok + (R.bell?.[0] ?? '') + R.book(); if (now !== this.written) { this.written = now; this.redraw(); } }
     list.forEach((k, i) => {
       const b = turn(i), o = this.stock[k], close = points.some((p, h) => p && !this.grips[h] && this.box(p) === i), g = THREE.MathUtils.clamp(this.grow * 2.2 - i * 0.2, 0, 1);
       this.near[i] += ((close ? 1 : 0) - this.near[i]) * Math.min(1, dt * 10);
@@ -341,7 +364,7 @@ export class Workshop {
     // --- three signs in front of it: other shelves of the box
     this.tabs.forEach((t, i) => { if (i >= this.pages.length) t.visible = false; });
     this.pages.forEach((_, i) => {
-      const b = this.posts.beside(this.pages.length > 3 ? 0.9 + i * 1.4 : 1.4 + i * 1.6, bench, 0.112), t = this.tabs[i], on = i === this.page;
+      const b = this.posts.beside(this.pages.length > 4 ? 0.95 + i * 1.2 : this.pages.length > 3 ? 0.9 + i * 1.4 : 1.4 + i * 1.6, bench, 0.112), t = this.tabs[i], on = i === this.page;
       t.visible = true; t.position.copy(b.label); t.rotation.set(-0.95, b.turn, 0, 'YXZ');
       t.material.opacity = on ? 1 : 0.55; t.scale.setScalar(on ? 1.12 : 0.92);
       const w = bench.player.localToWorld(this.v.copy(t.position));
@@ -363,6 +386,25 @@ export class Workshop {
       l.position.copy(b.label); l.rotation.set(-0.95, b.turn, 0, 'YXZ'); l.scale.setScalar(ok ? 1.25 + 0.06 * Math.sin(this.dingT * 5) : 1.1);
       const w = bench.player.localToWorld(this.v.copy(l.position));
       if (this.rest <= 0 && !this.busy && points.some((p) => p && Math.hypot(p.x - w.x, p.z - w.z) < 0.034 * K && Math.abs(p.y - w.y) < 0.035 * K)) { this.rest = 1.2; R.onLand(); if (!this.on) return; }
+    }
+    // --- the book of the town, at the other end
+    this.book.visible = !!R;
+    if (R) {
+      const b = this.posts.beside(-0.55, bench, 0.118), l = this.book;
+      l.position.copy(b.label); l.rotation.set(-0.95, b.turn, 0, 'YXZ');
+      const w = bench.player.localToWorld(this.v.copy(l.position));
+      if (this.rest <= 0 && !this.busy && points.some((p) => p && Math.hypot(p.x - w.x, p.z - w.z) < 0.034 * K && Math.abs(p.y - w.y) < 0.035 * K)) { this.rest = 1.2; s.fx.sfx.click(); s.onHaptic(0.4, 40); R.onBook(); }
+      R.feel(points);
+      // --- whatever a finger is over has something to say for itself
+      for (const h of [1, 0]) {
+        const g = this.grips[h], p = points[h];
+        if (g) { R.watch(g.kit, null, g.at, g.kit.tall * g.size); break; }
+        if (!p) continue;
+        const n = this.box(p);
+        if (n >= 0) { const k = KITS[list[n]]; if (k) R.watch(k, null, this.spots[n], 0.07 * K); break; }
+        const i = this.at(p);
+        if (i) { R.watch(kitOf(i.k), i, this.v.set(i.x, s.terrain.height(i.x, i.z), i.z), kitOf(i.k).tall); break; }
+      }
     }
     // --- in the hand
     for (const h of [0, 1]) {

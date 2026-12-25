@@ -2,14 +2,19 @@ import * as THREE from 'three';
 import type { Stage } from './stage';
 import type { Tabletop } from './tabletop';
 import type { Villagers } from './villagers';
-import { WALKERS } from './villagers';
-import { kitOf, own, type Kit, type KitId } from './kit';
+import { MAYOR, WALKERS } from './villagers';
+import { own, type Item, type Kit } from './kit';
 import { realm } from './realms';
 import { STEAD_PAGES, type Rules } from './workshop';
 import { FULL, GOOD_NAME, GOODS, PRICE, ROLES, Stead, type Good, type Help, type Site, type Soul, type Stock } from './stead';
 import { Parley, type Reply } from './parley';
 import type { Aim } from './spells';
 import type { Enemy, Horde } from './enemies';
+import { button, bar, GREEN, Sheet, title, wrap, write, glass, GILT, type Button } from './sheet';
+import { Card, Ledger, nameOf, priceList as list } from './ledger';
+import { GIFT, LESSONS, TIPS, type Mark, type Tour } from './mayor';
+import { picked, reached } from './goals';
+import { Purse } from './purse';
 
 /**
  * A town that grows, on the table and round your feet. The books are kept by
@@ -18,7 +23,6 @@ import type { Enemy, Horde } from './enemies';
  * buys more land, and the people of the books walking about as themselves.
  */
 const EDGE = 3, INK = '#fff4dc', DIM = '#c9bda4', UP = '#9fffc0', DOWN = '#ff9a80';
-const list = (c: Stock) => GOODS.filter((g) => c[g]).map((g) => `${c[g]} ${GOOD_NAME[g].toLowerCase()}`).join(', ');
 
 export class Township {
   readonly books = new Stead();
@@ -44,6 +48,25 @@ export class Township {
   /** The one small job somebody has for the player just now. */
   private ask: Ask | null = null;
   private rested = 40;
+  // --- the mayor, the town book, and the card of whatever is under a finger
+  readonly ledger: Ledger;
+  readonly card: Card;
+  private purse: Purse;
+  private word: Sheet;
+  private seen = new Set<string>();
+  private step = -1;
+  private won = 0;
+  private skip = false;
+  private arrow: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private spot = new THREE.Vector3();
+  private bow = 0;
+  private dwell = 0;
+  private over: unknown = null;
+  private tips: (THREE.Vector3 | null)[] = [];
+  private poke: THREE.Vector3 | null = null;
+  private aim: Aim | null = null;
+  private quietT = 0;
+  private goalT = 6;
 
   constructor(private stage: Stage, private table: Tabletop, private folk: Villagers, player: THREE.Group, private horde: Horde) {
     this.parley = new Parley(stage);
@@ -55,6 +78,12 @@ export class Township {
     this.board = sheet(0.56); this.board.visible = false; this.board.renderOrder = 30; player.add(this.board);
     this.post = sheet(3.2); this.post.visible = false; stage.scene.add(this.post);
     const b = this.books;
+    this.ledger = new Ledger(stage, player, b); this.card = new Card(stage, player, b); this.purse = new Purse(stage);
+    this.word = new Sheet(stage, player, 0.36, 1000, 470, (g, hot) => this.speech(g, hot));
+    const tip = new THREE.ConeGeometry(0.5, 1, 5).rotateX(Math.PI).translate(0, 0.5, 0);
+    this.arrow = new THREE.Mesh(tip, new THREE.MeshBasicMaterial({ color: '#ffd24a', transparent: true, opacity: 0.95, depthTest: false, fog: false, toneMapped: false }));
+    this.arrow.renderOrder = 45; this.arrow.visible = false; this.arrow.frustumCulled = false; stage.scene.add(this.arrow);
+    b.onCaravan = (took, coins, at) => { const o = this.place(at); this.onNote('A caravan has come and gone', `It took ${list(took)} and paid ${Math.round(coins)} coins`, '#ffd98a'); if (o) this.stage.fx.sfx.coins(8); };
     b.onArrive = (who) => {
       const first = who[0], n = b.folk.length;
       this.onNote(who.length > 1 ? `The ${first.house} family has moved in` : `${first.name} ${first.house} has moved in`, n >= FULL && n - who.length < FULL ? 'Hearthvale is a town now. You built all of it' : `${n} ${n === 1 ? 'person lives' : 'people live'} here now`, '#ffd98a');
@@ -64,7 +93,13 @@ export class Township {
       pages: STEAD_PAGES, most: 140, pieces: 9500, get bell(): [string, string] { return b.raids ? ['Golem raids: on', 'Ring to stop them'] : ['Golem raids: off', 'Ring to allow them']; },
       price: (k: Kit) => { const r = ROLES[k.id]; if (!r) return { text: '', ok: false }; if (r.ring > b.ring) return { text: 'Needs more land', ok: false }; const c = b.cost(k.id); return { text: list(c) || 'Free', ok: b.has(c) }; },
       buy: (k: Kit) => { const no = b.bar(k.id); if (no) return no; b.pay(b.cost(k.id)); return null; },
-      refund: (k: Kit, built: boolean) => { const c = built ? b.back(k.id) : this.last(k.id); b.give(c); if (built && list(c)) this.onNote(`${k.name} taken down`, `You get back ${list(c)}`); },
+      name: (k) => nameOf(k.id),
+      book: () => { const p = picked(b); return p ? p.name : 'goals and help'; },
+      onBook: () => { this.seen.add('book'); this.ledger.toggle(this.eye, this.yaw); },
+      watch: (k, i, at, tall) => this.watch(k, i, at, tall),
+      catch: (tip) => this.word.near || this.ledger.sheet.near || this.pluck(tip, 0.03),
+      feel: (points) => { this.tips = points; for (const p of points) if (p) this.pluck(p, 0.022); },
+      refund: (k: Kit, built: boolean) => { const c = built ? b.back(k.id) : this.last(k.id); b.give(c); if (built && list(c)) this.onNote(`${nameOf(k.id)} taken down`, `You get back ${list(c)}`); },
       land: () => { const n = b.next; return !n ? { top: 'All the land', text: 'is yours', ok: false } : b.folk.length < n.folk ? { top: 'More land:', text: `at ${n.folk} people`, ok: false } : { top: 'More land:', text: `${n.coins} coins`, ok: b.goods.coins >= n.coins }; },
       onLand: () => {
         const n = b.next;
@@ -73,7 +108,7 @@ export class Township {
         this.fit();
         this.onGrown();
         stage.fx.sfx.fanfare(true);
-        const open = Object.entries(ROLES).filter(([, r]) => r.ring === b.ring).map(([id]) => kitOf(id as KitId).name);
+        const open = Object.entries(ROLES).filter(([, r]) => r.ring === b.ring).map(([id]) => nameOf(id));
         this.onNote('The town has more land', open.length ? `You can build now: ${open.join(', ')}` : 'Room for more of everything', '#ffd98a');
       },
     };
@@ -81,13 +116,143 @@ export class Township {
   /** What the one that was just paid for cost: the price of one fewer than there would be. */
   private last(kit: string): Stock { return this.books.cost(kit); }
 
+  // ---------------------------------------------------------------- the card, the coins
+
+  private eye = new THREE.Vector3();
+  private yaw = 0;
+  private place(s: Site) { return own.built.get(s.key as never)?.buildings[0] ?? null; }
+  private get giant() { return this.table.on && !this.table.small; }
+  /** A finger held over a building brings up its card. */
+  private watch(k: Kit, i: Item | null, at: THREE.Vector3, tall: number) {
+    const what = i ?? k.id;
+    if (what !== this.over) { this.over = what; this.dwell = 0; }
+    this.bow = 0.25;
+    if (this.dwell < 0.3 || this.ledger.open) return;
+    if (this.dwell > 1) this.seen.add('card');
+    const K = this.table.bench.scale, P = this.table.bench.player;
+    this.card.show(k.id, i ? this.books.sites.find((s) => s.key === i) ?? null : null, P.worldToLocal(this.v.copy(at).setY(at.y + tall + 0.15 * K)));
+  }
+  /** Coins under the fingers. */
+  private pluck(tip: THREE.Vector3, near: number) {
+    const s = this.purse.under(tip, near * this.table.bench.scale);
+    if (!s) return false;
+    this.gather(s);
+    return true;
+  }
+  private gather(s: Site) {
+    const at = this.purse.take(s), n = this.books.grab(s);
+    this.seen.add('pot');
+    this.stage.fx.sfx.coins(n); this.stage.onHaptic(0.5, 50);
+    this.folk.bubbles.say({ name: 'coins' }, `+${n} coins`, at, 0.4);
+  }
+
+  // ---------------------------------------------------------------- the mayor
+
+  private tour: Tour = { books: this.books, seen: this.seen, small: false, hurry: () => this.books.soon(4), tip: () => { const s = this.books.sites.find((o) => o.role.sells); if (s) s.pot = Math.max(s.pot, 12); } };
+  /** What the mayor is saying just now, if the round is not over. */
+  private get lesson() { return LESSONS[this.books.lesson] ?? null; }
+  private next() {
+    const b = this.books;
+    b.lesson++;
+    if (b.lesson >= LESSONS.length) this.finish(true);
+    b.save();
+  }
+  private finish(whole: boolean) {
+    const b = this.books;
+    b.lesson = -1; this.word.hide(); this.arrow.visible = false;
+    if (whole) { b.give(GIFT); this.stage.fx.sfx.fanfare(true); }
+    this.onNote(whole ? 'The town is yours' : 'As you like', whole ? `The mayor gives you ${list(GIFT)}. Pick a goal in the Town book` : 'The Town book at the edge of the table explains everything', '#ffd98a');
+    b.save();
+  }
+  private speech(g: CanvasRenderingContext2D, hot: number): Button[] {
+    const l = this.lesson, out: Button[] = [];
+    if (!l) return out;
+    glass(g, 1000, 470);
+    title(g, 'Mayor Bramwell', 40, 74, 46);
+    write(g, `${this.books.lesson + 1} of ${LESSONS.length}`, 420, 72, 27, DIM);
+    wrap(g, l.say, 40, 132, 920, 35, INK, 500, 1.28);
+    const skip: Button = { x: 760, y: 26, w: 206, h: 62, act: () => { if (this.skip) this.finish(false); else { this.skip = true; this.stage.after(3, () => { this.skip = false; if (this.word.open) this.word.draw(); }); } } };
+    out.push(skip); button(g, skip, this.skip ? 'Really skip?' : 'Skip the tour', hot === 0, this.skip ? '#ff9a80' : 'rgba(201,189,164,0.5)', 27);
+    if (l.task) {
+      const done = this.won > 0;
+      g.fillStyle = 'rgba(255,217,138,0.16)'; g.beginPath(); g.roundRect(40, 368, 920, 74, 20); g.fill();
+      g.strokeStyle = done ? GREEN : GILT; g.lineWidth = 4; g.beginPath(); g.roundRect(62, 386, 38, 38, 8); g.stroke();
+      if (done) { g.beginPath(); g.moveTo(70, 405); g.lineTo(79, 415); g.lineTo(94, 393); g.stroke(); }
+      write(g, l.task, 122, 417, 36, done ? GREEN : GILT);
+    } else { const go: Button = { x: 700, y: 366, w: 260, h: 76, act: () => this.next() }; out.push(go); button(g, go, this.books.lesson === LESSONS.length - 1 ? 'Thank you!' : 'Go on', hot === 1, GREEN, 36); }
+    return out;
+  }
+  private guide(dt: number) {
+    const b = this.books, l = this.lesson, giant = this.giant, st = this.stage;
+    this.tour.small = !giant;
+    // --- where the mayor stands: at the near edge of the table, or by the fountain
+    const B = this.table.bench, a = this.yaw + 0.62, far = b.radius + 0.6;
+    if (giant) {
+      const P = B.player, q = P.rotation.y;
+      this.spot.set(B.middle.x + Math.sin(a + q - 0.36) * far, 0, B.middle.z + Math.cos(a + q - 0.36) * far);
+    } else this.spot.set(2.2, 0, 5.2);
+    this.folk.host(l || !giant ? this.spot : null, !!l && this.won <= 0, giant ? 2.1 * Math.max(1, b.radius / 21) : 1);
+    if (!l) { if (this.word.open) this.word.hide(); this.arrow.visible = false; return; }
+    if (this.step !== b.lesson) {
+      this.step = b.lesson; this.won = 0; this.skip = false;
+      if (l.least) for (const g of GOODS) if (l.least[g]) b.goods[g] = Math.max(b.goods[g], l.least[g]!);
+      l.begin?.(this.tour);
+      this.word.show(); st.fx.sfx.at(st.head).babble(1, 0);
+    }
+    if (l.task && l.done?.(this.tour)) {
+      if (!this.won) { st.fx.sfx.fanfare(true); st.onHaptic(0.5, 80); }
+      if (this.won === 0) { this.won = 0.01; this.word.draw(); }
+      if ((this.won += dt) > 1.4) { this.next(); return; }
+    }
+    // --- the speech hangs over the edge of the table beside them, or goes along with somebody down in the town
+    const m = this.word.mesh, hide = this.ledger.open || this.parley.open;
+    if (hide) this.word.hide(); else if (!this.word.open) this.word.show();
+    if (giant) m.position.set(B.at.x + Math.sin(a) * (B.real + 0.03), B.at.y + 0.22, B.at.z + Math.cos(a) * (B.real + 0.05));
+    else { this.v.set(this.eye.x - Math.sin(this.gaze + 0.42) * 1.0, this.eye.y - 0.2, this.eye.z - Math.cos(this.gaze + 0.42) * 1.0); if (m.position.distanceTo(this.v) > 0.55) this.follow = true; if (this.follow) { m.position.lerp(this.v, Math.min(1, dt * 4)); if (m.position.distanceTo(this.v) < 0.03) this.follow = false; } }
+    m.scale.setScalar(giant ? 1 : 1.6);
+    m.lookAt(m.parent!.localToWorld(this.v.copy(this.eye)));
+    // --- the arrow
+    const to = this.won ? null : this.marked(l.mark), A = this.arrow;
+    A.visible = !!to && !hide;
+    if (to) { const K = giant ? B.scale : 9; this.beat += dt; A.position.copy(to).y += (0.012 + 0.012 * Math.abs(Math.sin(this.beat * 3.4))) * K; A.scale.setScalar(0.022 * K); A.rotation.y = this.beat * 1.6; }
+  }
+  private follow = false;
+  private gaze = 0;
+  private beat = 0;
+  private aid = new THREE.Vector3();
+  /** The place in the land that a lesson is about. */
+  private marked(m: Mark | undefined): THREE.Vector3 | null {
+    if (!m) return null;
+    if (m === 'pot') { const s = this.books.sites.find((o) => o.pot > 2); return s ? this.purse.where(s, this.aid) : null; }
+    if (!this.giant) return null;
+    const S = this.table.shop, B = this.table.bench;
+    if (typeof m === 'object') return S.holds(0) || S.holds(1) ? null : S.where(m.kit, this.aid);
+    if (m === 'figure') { const w = this.table.shrink.waits; return w ? this.aid.copy(w).setY(w.y + 0.1 * B.scale) : null; }
+    if (m === 'board') return B.player.localToWorld(this.aid.copy(this.board.position).setY(this.board.position.y + 0.18));
+    return S.sign(m, this.aid);
+  }
+  /** Goals that were reached, and things worth saying once. */
+  private remind(dt: number) {
+    const b = this.books;
+    if ((this.goalT -= dt) < 0) {
+      this.goalT = 1.5;
+      const g = b.lesson < 0 || b.lesson > 9 ? reached(b) : null;
+      if (g) { this.goalT = 6; this.onNote(`Goal reached: ${g.name}`, `The town gets ${list(g.pay)}`, '#ffd98a'); this.stage.fx.sfx.fanfare(true); this.stage.fx.sfx.coins(8); this.quietT = 0; b.save(); }
+    }
+    if (b.lesson >= 0 || this.raided || this.ledger.open || (this.quietT += dt) < 25) return;
+    const t = TIPS.find((o) => !b.tips.includes(o.id) && o.when(b, this.wrecked));
+    if (!t) { this.quietT = 15; return; }
+    this.quietT = 0; b.tips.push(t.id);
+    this.onNote(t.title, t.text, '#8fdcff');
+  }
+
   /** How much land is on the table. */
   private fit() { this.table.resize(this.books.radius + EDGE); this.folk.roam = this.books.radius - 2; }
 
   /** The valley has been laid out: reads the books, and what the town made while nobody was looking. */
   begin() {
     this.due = 420 + Math.random() * 300;
-    this.on = true;
+    this.on = true; this.step = -1; this.seen.clear();
     this.survey();
     if (!this.read) {
       this.read = true;
@@ -99,7 +264,7 @@ export class Township {
     this.folk.roam = this.books.radius - 2;
   }
   private news: [string, string] | null = null;
-  end() { if (!this.on) return; this.on = false; this.bye(); this.rout(); this.read = false; this.board.visible = this.post.visible = false; this.books.save(); }
+  end() { if (!this.on) return; this.on = false; this.bye(); this.rout(); this.ledger.close(); this.card.hide(); this.word.hide(); this.arrow.visible = false; this.purse.hide(); this.folk.host(null, false, 1); this.read = false; this.board.visible = this.post.visible = false; this.books.save(); }
 
   /** Something was built, moved or taken down. */
   survey() {
@@ -118,8 +283,14 @@ export class Township {
   // ---------------------------------------------------------------- talking
 
   /** A hand points somewhere, or the trigger was pulled. */
-  point(aim: Aim | null, dt: number) { this.parley.update(dt, aim); }
-  click() { return this.on && this.parley.click(); }
+  point(aim: Aim | null, dt: number, poke: THREE.Vector3 | null = null) {
+    this.parley.update(dt, aim);
+    this.poke = poke;
+    // (a hand that is at work over the table points at nothing)
+    const B = this.table.bench, p = this.tips[1], busy = this.giant && !!p && (this.bow > 0 || this.table.shop.busy || B.inside(p.x, p.z, -4));
+    this.aim = busy ? null : aim;
+  }
+  click() { return this.on && (this.parley.click() || this.ledger.sheet.click() || this.word.click()); }
   private bye() { this.parley.close(); this.with = -1; this.hush = 2.5; }
 
   /** Whoever the player has walked up to and is looking at starts talking. */
@@ -134,22 +305,34 @@ export class Township {
     }
     if (this.hush > 0) return;
     const look = this.v.set(0, 0, -1).applyQuaternion(st.look).setY(0).normalize(), i = f.facing(st.feet, look, 2.6);
+    if (i === MAYOR) { if (this.lesson) return; this.with = i; f.crown(i, this.crown); this.audience(); return; }
     if (i < 0 || i >= this.books.folk.length || !f.listen(i)) return;
-    this.with = i;
+    this.with = i; this.seen.add('talk');
     f.crown(i, this.crown);
     this.greet();
   }
   private who() { return this.books.folk[this.with]; }
   private sub(p: Soul) {
-    const job = p.child ? 'Too young to work' : p.job ? ({ field: 'Farmer', lodge: 'Woodcutter', quarry: 'Stonecutter', windmill: 'Miller', bakery: 'Baker', mine: 'Miner', smithy: 'Smith', stall: 'Trader', inn: 'Innkeeper' } as Record<string, string>)[p.job.kit] ?? 'Worker' : 'Looking for work';
+    const job = p.child ? 'Too young to work' : p.job ? ({ field: 'Farmer', lodge: 'Woodcutter', quarry: 'Stonecutter', windmill: 'Miller', bakery: 'Baker', mine: 'Miner', smithy: 'Smith', stall: 'Trader', inn: 'Innkeeper', shop: 'Shopkeeper', tavern: 'Tavern keeper', post: 'Merchant' } as Record<string, string>)[p.job.kit] ?? 'Worker' : 'Looking for work';
     const hearts = Math.min(5, Math.floor(this.books.hearts[p.index] ?? 0));
     return `${job}  ·  ${p.home ? `lives in a ${p.home.kit === 'tall' ? 'tall house' : p.home.kit}` : 'no bed yet'}${hearts ? '  ·  ' + '♥'.repeat(hearts) : ''}`;
   }
   private talk(line: string, replies: Reply[]) { const p = this.who(); this.parley.say(`${p.name} ${p.house}`, this.sub(p), line, [...replies, { text: 'Goodbye', color: '#c9bda4', act: () => this.bye() }], this.crown); }
+  /** The mayor, once there is nothing left to teach. */
+  private audience(line = 'Ah, there you are! What can I do for you?') {
+    const p = picked(this.books), book = (tab: 'Goals' | 'How it works') => () => { this.bye(); this.hush = 6; this.ledger.show(this.eye, this.gaze, tab); };
+    this.parley.say('Mayor Bramwell', 'Mayor of Hearthvale', line, [
+      { text: 'What should we do next?', color: '#9fffc0', act: () => this.audience(p ? `${p.name}. ${p.how}` : 'Nothing at all! Look at it. A whole town.') },
+      { text: 'Show me the goals', color: '#ffe07a', act: book('Goals') },
+      { text: 'How does it all work?', act: book('How it works') },
+      { text: 'Show me round again', act: () => { this.bye(); this.books.lesson = 0; this.seen.clear(); } },
+      { text: 'Goodbye', color: '#c9bda4', act: () => this.bye() },
+    ], this.crown);
+  }
   private greet() {
     const p = this.who(), b = this.books, friend = (b.hearts[p.index] ?? 0) >= 2;
     const hello = { merry: friend ? 'There you are! I was hoping you would come by.' : 'Oh, hello! You are the wizard, are you not?', shy: friend ? 'Oh. Hello again. It is good to see you.' : 'Um. Hello. Sorry. Hello.', cross: friend ? 'You again. Good. I have things to say.' : 'Yes? I am busy, you know.', brave: friend ? 'Well met, friend! What news?' : 'Well met, wizard. What can I do for you?' }[p.temper];
-    const trader = p.job?.kit === 'stall' || p.job?.kit === 'inn', mine = this.ask?.who === p.index;
+    const trader = !!p.job && (!!p.job.role.sells || p.job.kit === 'post'), mine = this.ask?.who === p.index;
     const replies: Reply[] = [{ text: 'How is the town doing?', act: () => this.talk(this.report(), this.menu()) }];
     if (mine && this.ask!.taken) replies.push(this.ask!.good ? { text: `Here you are: ${this.ask!.n} ${GOOD_NAME[this.ask!.good].toLowerCase()}`, color: '#9fffc0', off: b.goods[this.ask!.good] < this.ask!.n, act: () => this.reward(this.ask!) } : { text: 'What was it you wanted again?', act: () => this.talk(this.ask!.line, this.menu()) });
     else replies.push({ text: 'Can I help with anything?', color: '#9fffc0', act: () => this.favour() });
@@ -166,7 +349,7 @@ export class Township {
     if (b.goods.bread < n && !b.count('windmill') && b.ring >= 2) return 'We are living on porridge. A windmill and a bakery would give us bread.';
     if (idle > 1) return `${idle} of us have nothing to do. Give us a field, a quarry, a workshop.`;
     if (b.goods.tools < 1 && b.ring >= 3) return 'Our tools are worn out. A mine and a smithy would have us working half as fast again.';
-    if (next && n >= next.folk && b.goods.coins < next.coins) return `We are ready for more land. It costs ${next.coins} coins: a market stall or two would bring those in.`;
+    if (next && n >= next.folk && b.goods.coins < next.coins) return `We are ready for more land. It costs ${next.coins} coins: more shops would bring those in.`;
     if (next && n < next.folk) return `We are doing well. When there are ${next.folk} of us, the town can take more land.`;
     return b.full ? 'Look at it. A whole town. You built all of this.' : 'We want for nothing just now. It is a good place to live.';
   }
@@ -239,7 +422,7 @@ export class Township {
   private raid(dt: number) {
     const b = this.books, giant = this.table.on && !this.table.small;
     if (!this.raided) {
-      if (!b.raids || b.folk.length < 8 || (this.due -= dt) > 0) return;
+      if (!b.raids || b.lesson >= 0 || b.folk.length < 8 || (this.due -= dt) > 0) return;
       if (this.with >= 0) { this.due = 8; return; }
       const n = Math.min(9, 2 + Math.floor(b.ring / 2) + Math.floor(b.folk.length / 25));
       for (let i = 0; i < n; i++) this.coming.push(3 + i * 4.5);
@@ -295,14 +478,27 @@ export class Township {
     if (!first || this.thanked > 0) return;
     this.thanked = 6;
     const what = { rain: 'Rain on the wheat', fire: first.kit === 'smithy' ? 'The forge is roaring' : 'The oven is hot', wind: first.kit === 'windmill' ? 'The sails are flying round' : 'The wind brings timber down', earth: 'Rock breaks loose' }[kind];
-    this.onNote(what, `${kitOf(first.kit as KitId).name}: twice the work for three minutes`, '#9fffc0');
+    this.onNote(what, `${nameOf(first.kit)}: twice the work for three minutes`, '#9fffc0');
     this.stage.fx.sfx.fanfare(true);
   }
 
-  update(dt: number, head: THREE.Vector3) {
+  /** `head`: the eyes, in the play space. `look`: which way they are turned there. */
+  update(dt: number, head: THREE.Vector3, look = 0) {
     if (!this.on) return;
     const b = this.books, t = this.table;
+    this.eye.copy(head); this.gaze = look;
+    this.yaw = this.giant ? Math.atan2(head.x - t.bench.at.x, head.z - t.bench.at.z) : look;
     b.tick(dt);
+    this.dwell += dt; if ((this.bow -= dt) < 0) { this.over = null; this.dwell = 0; }
+    if (!this.giant) this.tips = [];
+    this.guide(dt);
+    const tips = [this.poke, this.poke ? this.tips[0] ?? null : this.tips[1] ?? null];
+    this.ledger.update(dt, tips, this.aim, head);
+    this.word.update(dt, tips, this.ledger.open ? null : this.aim);
+    this.card.update(dt, head);
+    this.purse.update(dt, b, this.giant, this.giant ? t.bench.scale : 0);
+    if (!this.giant) { const s = this.purse.under(this.stage.feet, 1.5); if (s) this.gather(s); }
+    this.remind(dt);
     this.meet(dt);
     this.raid(dt);
     this.thanked -= dt;
@@ -345,10 +541,13 @@ export class Township {
     });
     g.fillStyle = 'rgba(255,217,138,0.35)'; g.fillRect(48, 500, W - 96, 2);
     const n = b.next, hungry = b.folk.length > 0 && b.goods.bread < 1 && b.goods.wheat < 1;
-    const line = this.raided ? 'Golems in the town. Throw them out' : this.wrecked ? `${this.wrecked} ${this.wrecked === 1 ? 'building is' : 'buildings are'} broken. Hold Restore on ${this.wrecked === 1 ? 'it' : 'them'}` : hungry ? 'No food: nobody new will come. Build a wheat field' : b.beds - b.folk.length < 2 ? 'Every bed is taken. Build homes and more people come' : !n ? (b.full ? 'A full town. All of it is yours' : `A town at ${FULL} people`) : b.folk.length < n.folk ? `More land at ${n.folk} people` : `More land for ${n.coins} coins: press the sign by the bell`;
-    text(line, W / 2, 556, 34, hungry ? DOWN : INK, 'center');
+    const line = this.raided ? 'Golems in the town. Throw them out' : this.wrecked ? `${this.wrecked} ${this.wrecked === 1 ? 'building is' : 'buildings are'} broken. Hold Restore on ${this.wrecked === 1 ? 'it' : 'them'}` : hungry ? 'No food: nobody new will come. Build a wheat field' : b.beds - b.folk.length < 2 ? 'Every bed is taken. Build homes and more people come' : !n ? (b.full ? 'A full town. All of it is yours' : `A town at ${FULL} people`) : '';
+    const l = this.lesson, aim = l ? null : picked(b);
+    if ((line && !(l?.task && !this.raided)) || !(l?.task || aim)) text(line || 'The mayor has something to say', W / 2, 556, 34, hungry ? DOWN : INK, 'center');
+    else if (l) text(`Now: ${l.task}`, W / 2, 556, 36, '#ffd98a', 'center');
+    else if (aim) { const [k, m] = aim.at(b); text(`Goal: ${aim.name}`, 48, 548, 34, '#ffd98a'); text(`${Math.min(k, m).toLocaleString('en-US')} of ${m.toLocaleString('en-US')}`, W - 48, 548, 32, INK, 'right'); bar(g, 48, 562, W - 96, 12, k / m, '#ffd98a'); }
     const helped = b.sites.reduce((k, s) => k + (s.help > 0 ? 1 : 0), 0);
-    text(helped ? `Your magic is helping ${helped} ${helped === 1 ? 'place' : 'places'} of work` : `Storehouse holds ${b.room} of each  ·  land ${b.ring} of 6`, W / 2, 602, 28, helped ? UP : DIM, 'center', 500);
+    text(helped ? `Your magic is helping ${helped} ${helped === 1 ? 'place' : 'places'} of work` : `Storehouse holds ${b.room} of each  ·  land ${b.ring} of 6${n ? `, more at ${n.folk} people and ${n.coins} coins` : ''}`, W / 2, 606, 28, helped ? UP : DIM, 'center', 500);
     this.tex.needsUpdate = true;
   }
 }

@@ -11,7 +11,7 @@ import { barn, chapel, inn, raise, smithy, watchtower, waters, type Village } fr
  * made by the same code as those of Emberfall, from the same pieces, so all of
  * it can be knocked down, lifted up and walked through.
  */
-export type KitId = 'cottage' | 'shop' | 'tall' | 'inn' | 'barn' | 'windmill' | 'chapel' | 'tower' | 'smithy' | 'stall' | 'wall' | 'gate' | 'tree' | 'fence' | 'lamp' | 'cart' | 'bench' | 'hay' | 'field' | 'lodge' | 'quarry' | 'mine' | 'bakery';
+export type KitId = 'cottage' | 'shop' | 'tall' | 'inn' | 'barn' | 'windmill' | 'chapel' | 'tower' | 'smithy' | 'stall' | 'wall' | 'gate' | 'tree' | 'fence' | 'lamp' | 'cart' | 'bench' | 'hay' | 'field' | 'lodge' | 'quarry' | 'mine' | 'bakery' | 'tavern' | 'post';
 export interface Kit { id: KitId; name: string; /** Half its length and half its depth, and how tall it is. */ w: number; d: number; tall: number; make(t: Town, x: number, z: number, yaw: number): void }
 const CLOTHS = ['#b0543e', '#4c6e98', '#c09a50', '#62886c', '#86668e'], PALE = col('#fff4e0');
 
@@ -40,6 +40,8 @@ export const KITS: Kit[] = [
   { id: 'quarry', name: 'Quarry', w: 3.6, d: 3, tall: 4, make: quarry },
   { id: 'mine', name: 'Mine', w: 3.4, d: 3.2, tall: 4, make: mine },
   { id: 'bakery', name: 'Bakery', w: 4, d: 3.2, tall: 6, make: bakery },
+  { id: 'tavern', name: 'Tavern', w: 4.4, d: 4, tall: 8, make: tavern },
+  { id: 'post', name: 'Trading post', w: 4.8, d: 3.8, tall: 7, make: post },
 ];
 const KIT = new Map(KITS.map((k) => [k.id, k]));
 export const kitOf = (id: KitId) => KIT.get(id)!;
@@ -126,6 +128,35 @@ function bakery(t: Town, x: number, z: number, yaw: number) {
   t.building('bakery', b, 5);
 }
 
+/** Two floors and a green sign with a jug on it, and tables outside for when the weather is kind. */
+function tavern(t: Town, x: number, z: number, yaw: number) {
+  const { b } = house(t.ph, t.keepouts, x + Math.sin(yaw) * -0.9, z + Math.cos(yaw) * -0.9, yaw, { w: 7, d: 5, rows: 5, wall: TILE.plaster, wallTint: col('#ecd9b4'), roof: TILE.roof, roofTint: col('#3f7a5c'), pitch: 0.8, trim: col('#5a3a26'), awning: col('#3f7a5c'), panel: 1.6 });
+  // the tables, with a jug and two mugs on each
+  for (const sx of [-2.6, 2.6]) {
+    b.box(sx, 0.78, 4.1, 1.7, 0.1, 0.9, TILE.planks, { density: 0.6 });
+    for (const lx of [-0.65, 0.65]) b.box(sx + lx, 0.37, 4.1, 0.12, 0.74, 0.7, TILE.beam, { density: 0.6 });
+    for (const bz of [3.35, 4.85]) b.box(sx, 0.42, bz, 1.6, 0.1, 0.32, TILE.planks, { density: 0.6, tint: col('#a87a4c') });
+    b.box(sx - 0.2, 0.97, 4.1, 0.2, 0.28, 0.2, TILE.metal, { density: 1.5, tint: col('#d8a45a') });
+    for (const mx of [0.25, 0.55]) b.box(sx + mx, 0.91, 4.0 + mx * 0.3, 0.13, 0.16, 0.13, TILE.beam, { density: 0.8, tint: col('#e0b070') });
+  }
+  for (const [bx, bz, by] of [[-3.9, 2.2, 0.45], [-3.9, 1.3, 0.45], [-3.9, 1.75, 1.2]]) b.box(bx, by, bz, 0.8, 0.8, 0.8, TILE.beam, { density: 0.7, tint: col('#9a6a40') });
+  t.props.lamps.push(b.lantern(1.3, 2.4, 2.9, 0.42), b.lantern(-1.3, 2.4, 2.9, 0.42));
+  t.building('tavern', b, 7);
+}
+/** A long open shed with a flag on it, stacked with other people's goods, and a wagon waiting outside. */
+function post(t: Town, x: number, z: number, yaw: number) {
+  const { b } = house(t.ph, t.keepouts, x - Math.sin(yaw) * 1.2, z - Math.cos(yaw) * 1.2, yaw, { w: 8, d: 4.6, rows: 3, wall: TILE.planks, wallTint: col('#a8744a'), roof: TILE.thatch, roofTint: col('#c25a3c'), pitch: 0.7, awning: col('#d88a2a'), panel: 1.6 });
+  for (const [bx, by, bz, k] of [[3.6, 0.45, 2.5, 0.9], [2.7, 0.4, 2.7, 0.8], [3.2, 1.2, 2.6, 0.75], [-3.7, 0.4, 2.3, 0.8]]) b.box(bx, by, bz, k, k, k, TILE.planks, { density: 0.5, tint: vary(col('#c89a64'), 0.12) });
+  for (const [bx, bz] of [[1.8, 2.9], [1.5, 2.4]]) b.box(bx, 0.3, bz, 0.6, 0.6, 0.5, TILE.cloth, { density: 0.6, tint: col('#d8c49a') });
+  // the wagon
+  b.box(-1.6, 0.85, 3.6, 2.6, 0.14, 1.3, TILE.planks, { density: 0.6 });
+  for (const s of [-1, 1]) { b.box(-1.6, 1.15, 3.6 + s * 0.62, 2.6, 0.5, 0.1, TILE.planks, { density: 0.5, tint: col('#8a5a34') }); for (const wx of [-2.4, -0.8]) b.box(wx, 0.45, 3.6 + s * 0.78, 0.9, 0.9, 0.12, TILE.beam, { density: 0.7, tint: col('#6a4428') }); }
+  b.box(-1.6, 1.75, 3.6, 2.3, 0.9, 1.15, TILE.cloth, { density: 0.25, tint: col('#efe4c8') });
+  flag(b, 3.6, 4.2, -0.6, col('#d88a2a'), 2.2);
+  t.props.lamps.push(b.lantern(-1.2, 2.4, 1.3, 0.42));
+  t.building('post', b, 6);
+}
+
 // ---------------------------------------------------------------- the village
 
 /** Something the player put down. `v` is the throw of the dice it was made with, so it always looks the same. */
@@ -139,7 +170,7 @@ const STARTER: [KitId, number, number, number][] = [
 ];
 /** A town that grows starts from one cottage by the fountain. */
 const SEED: [KitId, number, number, number][] = [['cottage', -8, 7, 1.57], ['tree', 9, 9, 1], ['tree', -11, -6, 2]];
-const SLOTS = { village: { key: 'staffcraft.village', starter: STARTER, most: 90 }, stead: { key: 'staffcraft.stead.plan', starter: SEED, most: 140 } };
+const SLOTS = { village: { key: 'staffcraft.village', starter: STARTER, most: 90 }, stead: { key: 'staffcraft.stead.2.plan', starter: SEED, most: 140 } };
 export type Slot = keyof typeof SLOTS;
 /** Half the width of the brook, where it runs, and where the one bridge over it stands. */
 export const BROOK = [[52, -70], [36, -46], [27, -28], [23.5, -14], [25, 0], [23, 13], [27, 28], [40, 48], [54, 74]];
@@ -174,6 +205,8 @@ export const own = {
     t.keepouts.length = kept; // it may not stay: the grass is cut for it, not kept from growing (see Workshop.mow)
     const structures = Array.from({ length: t.ph.upcoming - from }, (_, k) => from + k);
     this.built.set(i, { structures, spinners: t.spinners.slice(n[0]), buildings: this.houses.slice(n[1]), lamps: t.props.lamps.slice(n[2]) });
+    // (a stall is nobody's house, and yet somebody works there)
+    if (i.k === 'stall' && structures.length) this.built.get(i)!.buildings.push({ name: 'stall', x: i.x, z: i.z, height: kitOf(i.k).tall, structure: structures[0] });
     return this.built.get(i)!;
   },
   /** Takes it down again. */

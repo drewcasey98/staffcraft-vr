@@ -556,7 +556,7 @@ async function start() {
         if (stead) town.begin();
         if (!table.on) { room.clear(); table.begin(camera.position, camera.rotation.reorder('YXZ').y); }
         table.shop.open(stead ? town.rules : null);
-        if (stead) ui.say('Hearthvale', town.books.folk.length ? 'Your town has been busy' : 'Pinch a wheat field from the row and set it down. People come where there is bread and a bed', '#ffd98a', 6);
+        if (stead) ui.say('Hearthvale', town.books.lesson < 0 ? 'Your town has been busy' : 'The mayor is waiting for you', '#ffd98a', 4);
         else ui.say('Build your village', 'Pinch a house from the row and set it down where you like', '#ffc8e0', 5);
       };
       if (land.now.id !== mapFor('free')) journeyTo(go); else go();
@@ -1296,7 +1296,7 @@ async function start() {
     const aim = aimOverride !== undefined ? aimOverride : inVR ? xr.aim() : desktopActive ? desktopAim() : null;
     const bend = !!power().move;
     boons.point(ui.open ? null : aim);
-    town.point(ui.open ? null : aim, realDt);
+    town.point(ui.open ? null : aim, realDt, inVR && !ui.open ? xr.pokeTip() : null);
     if (tower.on && !ui.open) tower.point(casting.held ? null : aim, casting.held ? [] : testTips ? testTips() : inVR ? [xr.pokeTip()] : []);
     boons.update(realDt, worldDt);
     if (ui.open) {
@@ -1352,7 +1352,7 @@ async function start() {
     day();
     bustle();
     { const you = bustled === 'street' ? stage.feet : null; traffic.update(worldDt, horde.list, you); crowd.update(worldDt, horde.list, you); }
-    town.update(ui.open ? 0 : realDt, camera.position);
+    town.update(ui.open ? 0 : realDt, camera.position, camera.rotation.reorder('YXZ').y);
     folk.update(worldDt, horde.list, inRoom() || crypt.on ? null : stage.feet, ui.open ? 0 : realDt);
     roam();
     { const big = table.on && !table.small, free = !big && !inRoom(); wildlife.update(worldDt, ui.open ? 0 : realDt, { feet: free && !cinema.titles ? stage.feet : null, head: stage.head, tips: big ? xr.pinchPoints() : [], hands: free ? hands : [], poses: free ? gear.poses() : [], foes: horde.list, huge: titan.active || mount.riding }); }
