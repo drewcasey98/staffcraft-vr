@@ -63,9 +63,15 @@ export class Figures {
   private none = new THREE.Matrix4().makeScale(0, 0, 0);
 
   private young: boolean[];
+  /** Where everybody's chest and hands were put last. */
+  private chests: THREE.Matrix4[];
+  private hands: THREE.Matrix4[];
+  hand(i: number, side: number, out: THREE.Matrix4) { return out.copy(this.hands[i * 2 + side]); }
+  torso(i: number, out: THREE.Matrix4) { return out.copy(this.chests[i]); }
 
   constructor(scene: THREE.Scene, atlas: THREE.DataArrayTexture, outfits: (Outfit & { size?: number })[]) {
     this.young = outfits.map((o) => (o.size ?? 1) < 0.8);
+    this.chests = outfits.map(() => new THREE.Matrix4()); this.hands = outfits.flatMap(() => [new THREE.Matrix4(), new THREE.Matrix4()]);
     const mat = sculptMaterial(atlas); mat.vertexColors = true;
     const c = new THREE.Color();
     for (const [key, p] of Object.entries(PARTS)) {
@@ -97,7 +103,7 @@ export class Figures {
   /** `root`: where the feet are, which way they point, and how big this person is. */
   pose(i: number, root: THREE.Matrix4, b: Bearing) {
     const { body, skull, m, n } = this;
-    this.joint(body, root, 0, HIP, 0, b.bend, 0, b.tilt);
+    this.joint(body, root, 0, HIP, 0, b.bend, 0, b.tilt); this.chests[i].copy(body);
     for (const k of ['tunic', 'belt', 'scarf']) this.put(k, i, body);
     this.joint(m, body, 0, 0, 0, (b.legL + b.legR) * 0.38, 0, 0);
     this.put('skirt', i, m); this.put('apron', i, body);
@@ -110,7 +116,7 @@ export class Figures {
       const L = !s, side = L ? 1 : -1; // (they face +z, so their left is +x)
       this.joint(m, body, side * 0.183, SHOULDER, 0, L ? b.armL : b.armR, 0, side * (L ? b.outL : b.outR));
       this.put('arm', i, m, s);
-      this.put('fore', i, this.joint(n, m, 0, -0.255, 0, L ? b.elbowL : b.elbowR, 0, 0), s);
+      this.put('fore', i, this.joint(n, m, 0, -0.255, 0, L ? b.elbowL : b.elbowR, 0, 0), s); this.hands[i * 2 + s].copy(n);
       this.joint(m, root, side * 0.084, HIP - 0.03, 0, L ? b.legL : b.legR, 0, side * b.apart);
       this.put('thigh', i, m, s);
       this.put('boot', i, this.joint(n, m, 0, -0.4, 0, L ? b.kneeL : b.kneeR, 0, 0), s);

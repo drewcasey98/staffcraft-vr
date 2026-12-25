@@ -294,6 +294,14 @@ export class Sfx {
   /** Coins into a purse. */
   coins(n = 5) { for (let i = 0; i < Math.min(8, n); i++) { const f = 2300 + ((i * 7) % 5) * 260; this.tone(0.16, f, f * 0.99, 0.07, 'sine', i * 0.045); this.tone(0.07, f * 1.51, f * 1.5, 0.035, 'triangle', i * 0.045); } }
   bump() { this.noiseHit(0.14, 500, 80, 1); }
+  /** A stroke of somebody's work: on wood (0), stone (1), iron (2), with a saw (3), in earth (4). */
+  toil(on = 0) {
+    if (on === 0) { this.noiseHit(0.07, 1900, 500, 0.3, 'bandpass'); this.tone(0.09, 230, 140, 0.16, 'triangle'); }
+    else if (on === 1) { this.noiseHit(0.05, 5200, 2200, 0.22, 'bandpass'); this.tone(0.1, 1450, 1300, 0.05, 'triangle'); this.noiseHit(0.12, 700, 200, 0.18); }
+    else if (on === 2) { for (const [f, g] of [[980, 0.09], [2370, 0.05]]) this.tone(0.45, f, f * 0.99, g, 'triangle'); this.noiseHit(0.03, 6000, 3000, 0.15, 'highpass'); }
+    else if (on === 3) this.noiseHit(0.38, 1500, 2900, 0.13, 'bandpass');
+    else this.noiseHit(0.16, 520, 140, 0.3);
+  }
 
   /** Rubble landing. There is a lot of it, so it is turned down hard before anything else happens. */
   thud(volume: number) {
@@ -352,7 +360,7 @@ function mix(c: OfflineAudioContext, p: Part, noise: AudioBuffer) {
 }
 
 /** The methods of the kit that are recipes: calling one plays its recording. */
-const SOUNDS = ['cast', 'boom', 'rumble', 'blade', 'ice', 'timeStop', 'timeResume', 'perfect', 'clang', 'sear', 'growl', 'cry', 'howl', 'snort', 'chirp', 'flutter', 'babble', 'tick', 'charge', 'zap', 'hurt', 'enemyDie', 'roar', 'warn', 'fanfare', 'whoosh', 'twang', 'clap', 'grab', 'click', 'bell', 'menuOver', 'menuPress', 'menuPage', 'menuOpen', 'menuClose', 'menuNo', 'menuStart', 'restore', 'slash', 'thunder', 'wellStart', 'meteorFall', 'crack', 'jump', 'bump'] as const;
+const SOUNDS = ['cast', 'boom', 'rumble', 'blade', 'ice', 'timeStop', 'timeResume', 'perfect', 'clang', 'sear', 'growl', 'cry', 'howl', 'snort', 'chirp', 'flutter', 'babble', 'toil', 'tick', 'charge', 'zap', 'hurt', 'enemyDie', 'roar', 'warn', 'fanfare', 'whoosh', 'twang', 'clap', 'grab', 'click', 'bell', 'menuOver', 'menuPress', 'menuPage', 'menuOpen', 'menuClose', 'menuNo', 'menuStart', 'restore', 'slash', 'thunder', 'wellStart', 'meteorFall', 'crack', 'jump', 'bump'] as const;
 type Sound = (typeof SOUNDS)[number];
 const RECIPES = {} as Record<Sound, unknown>;
 for (const n of SOUNDS) {

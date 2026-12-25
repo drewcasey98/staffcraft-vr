@@ -9,6 +9,7 @@ import { within } from './route';
 import { OPEN, SHUT, WALL, Ways } from './ways';
 import { soul } from './stead';
 import { WATER_Y } from './terrain';
+import { Wares, type Load, type Tool } from './wares';
 
 /**
  * The people of the town. On a quiet day they stroll about the square, go in
@@ -22,8 +23,24 @@ import { WATER_Y } from './terrain';
  * it bounces; throw one off the edge and it hangs on by its fingers and climbs
  * back. Nobody is ever hurt by your fingers.
  */
-type State = 'stroll' | 'run' | 'inside' | 'lost' | 'cheer' | 'look' | 'held' | 'fly' | 'sit' | 'palm' | 'climb' | 'home' | 'taken' | 'away' | 'host';
+type State = 'stroll' | 'run' | 'inside' | 'lost' | 'cheer' | 'look' | 'held' | 'fly' | 'sit' | 'palm' | 'climb' | 'home' | 'taken' | 'away' | 'host' | 'work';
 type Temper = 'merry' | 'shy' | 'cross' | 'brave';
+/** What somebody at work does with their hands. */
+export type Act = 'stand' | 'chop' | 'pick' | 'hammer' | 'hoe' | 'saw' | 'sow' | 'milk' | 'fish' | 'tend' | 'sweep' | 'lift' | 'hide';
+/** How long one stroke of it takes. */
+const STROKE: Partial<Record<Act, number>> = { chop: 1.25, pick: 1.4, hammer: 0.8, hoe: 1.7, saw: 0.9, sow: 1.6, sweep: 1.3 };
+/** One thing to do in the course of a day's work: go there (with a load, if there is one to carry) and do this for so many seconds. */
+export interface Task {
+  x: number; z: number;
+  /** The last few steps, straight in among whatever stands there, and what they turn to. */
+  in?: { x: number; z: number }; to?: { x: number; z: number };
+  act: Act; secs: number;
+  tool?: Tool; load?: Load;
+  /** At every stroke, and when it is done. */
+  stroke?: (p: Person) => void; done?: (p: Person) => void;
+  /** It came to nothing: they were called away. */
+  off?: () => void;
+}
 export interface Person {
   name: string;
   temper: Temper;
@@ -64,6 +81,8 @@ export interface Person {
   idle: boolean;
   /** How long they have been walking without getting anywhere. */
   stuck: number; gone: THREE.Vector3;
+  /** What is left of the work they set out to do, how far they are with the first of it (on the way, going in, at it, coming out), and the strokes so far. */
+  tasks: Task[]; leg: number; beat: number;
 }
 
 /** A building that counts. */
@@ -137,8 +156,10 @@ const LINES: Record<Temper, Record<When, string[]>> = {
 export const HEART = new THREE.Vector3(6, 0, -3);
 const REACH = 47, FALL = 60;
 /** Out where they can be reached and chased. */
-const abroad = (p: Person) => p.state === 'stroll' || p.state === 'run' || p.state === 'cheer' || p.state === 'look' || p.state === 'sit' || p.state === 'home';
-const afoot = (p: Person) => p.state === 'stroll' || p.state === 'host' || p.state === 'run' || p.state === 'look' || p.state === 'cheer';
+const abroad = (p: Person) => p.state === 'stroll' || p.state === 'run' || p.state === 'cheer' || p.state === 'look' || p.state === 'sit' || p.state === 'home' || p.state === 'work';
+const afoot = (p: Person) => p.state === 'stroll' || p.state === 'host' || p.state === 'run' || p.state === 'look' || p.state === 'cheer' || (p.state === 'work' && !hidden(p));
+/** Indoors, or down a mine. */
+const hidden = (p: Person) => p.state === 'inside' || (p.state === 'work' && p.leg === 2 && p.tasks[0]?.act === 'hide');
 const UP = THREE.Object3D.DEFAULT_UP;
 
 export class Villagers {
@@ -162,6 +183,9 @@ export class Villagers {
   private figures: Figures;
   /** Who lives where: the same sixteen in the country and (in other clothes) the city, and others in a town that grows. */
   private sets = new Map<string, { figures: Figures; people: Person[] }>();
+  private wares: Wares | null = null;
+  /** A day's work for one of them, in a town that grows: null if there is none. */
+  shift: (i: number) => Task[] | null = () => null;
   private set = 'country';
   /** How many of them there are yet, in a town that grows. */
   private present = 1e9;
@@ -259,7 +283,7 @@ export class Villagers {
     return {
       name: o.name, temper: o.temper, child, pos: new THREE.Vector3(), yaw: 0, state: 'stroll', goal: new THREE.Vector3(), shelter: null, t: 0, since: 0, phase: Math.random() * 6, speed: child ? 3.6 : 3.9 + Math.random() * 0.6,
       size: (o.size ?? 0.96 + Math.random() * 0.08) * 1.03, shout: 0, quiet: 0, fall: 0, grow: 1, hand: -1, swing: new THREE.Vector2(), sway: new THREE.Vector2(), vel: new THREE.Vector3(), turn: new THREE.Quaternion(), spin: new THREE.Vector3(), dizzy: 0, bearing: { ...AT_EASE }, blink: Math.random() * 4,
-      house: null, work: null, way: null, bound: new THREE.Vector3(1e9, 0, 0), idle: false, stuck: 0, gone: new THREE.Vector3(),
+      house: null, work: null, way: null, bound: new THREE.Vector3(1e9, 0, 0), idle: false, stuck: 0, gone: new THREE.Vector3(), tasks: [], leg: 0, beat: 0,
     };
   }
 
@@ -292,18 +316,18 @@ export class Villagers {
   facing(from: THREE.Vector3, look: THREE.Vector3, reach: number) {
     let best = -1, bd = reach;
     this.people.forEach((p, i) => {
-      if (p.state !== 'stroll' && p.state !== 'look' && p.state !== 'host') return;
+      if ((p.state !== 'stroll' && p.state !== 'look' && p.state !== 'host' && p.state !== 'work') || hidden(p)) return;
       const dx = p.pos.x - from.x, dz = p.pos.z - from.z, d = Math.hypot(dx, dz);
       if (d < bd && d > 0.3 && Math.abs(p.pos.y - from.y + 1.5) < 3 && (dx * look.x + dz * look.z) / d > 0.6) { bd = d; best = i; }
     });
     return best;
   }
   /** They stop and listen to whoever is talking to them. */
-  listen(i: number) { const p = this.people[i]; if (p.state === 'host') return true; if (p.state !== 'stroll' && p.state !== 'look') return false; this.be(p, 'look', 1.5); p.quiet = Math.max(p.quiet, 5); return true; }
+  listen(i: number) { const p = this.people[i]; if (p.state === 'host') return true; if (p.state !== 'stroll' && p.state !== 'look' && p.state !== 'work') return false; this.be(p, 'look', 1.5); p.quiet = Math.max(p.quiet, 5); return true; }
   /** The top of somebody's head. */
   crown(i: number, out: THREE.Vector3) { const p = this.people[i]; return out.set(p.pos.x, p.pos.y + 1.75 * p.size, p.pos.z); }
   /** Something said out loud, over their head. */
-  tell(i: number, line: string) { const p = this.people[i]; if (p.state === 'away' || p.state === 'inside') return; p.quiet = 8; this.bubbles.say(p, line, p.pos, 1.75 * p.size * p.grow); this.stage.fx.sfx.at(p.pos).babble(p.child ? 2 : 1, 0); }
+  tell(i: number, line: string) { const p = this.people[i]; if (p.state === 'away' || hidden(p)) return; p.quiet = 8; this.bubbles.say(p, line, p.pos, 1.75 * p.size * p.grow); this.stage.fx.sfx.at(p.pos).babble(p.child ? 2 : 1, 0); }
   /** In a town that grows: where one of them sleeps and works. */
   assign(i: number, house: Building | null, work: Building | null) {
     const p = this.people[i], ward = (b: Building | null) => (b ? this.every.find((w) => w.b.structure === b.structure) ?? null : null);
@@ -335,7 +359,7 @@ export class Villagers {
     for (const p of this.people.slice(0, Math.min(this.present, this.set === 'stead' ? WALKERS : this.people.length))) { this.be(p, 'stroll', Math.random() * 4); p.shelter = null; p.fall = 0; p.grow = 1; p.turn.identity(); this.freeSpot(p.pos, 14); p.goal.copy(p.pos); p.yaw = Math.random() * 6.28; Object.assign(p.bearing, AT_EASE); }
   }
 
-  stop() { this.active = this.figures.visible = false; this.held = [null, null]; this.bubbles.hush(); }
+  stop() { this.active = this.figures.visible = false; this.wares?.begin(); this.wares?.done(); this.held = [null, null]; this.bubbles.hush(); }
 
   /** The danger is over for now. */
   calm() { for (const p of this.people) if (p.state !== 'lost' && p.state !== 'away' && p.state !== 'held' && p.state !== 'palm' && p.state !== 'fly') { if (p.state === 'inside') this.out(p); this.be(p, 'cheer', 2.5 + Math.random() * 2); p.shelter = null; } }
@@ -345,7 +369,7 @@ export class Villagers {
   rally() { for (const p of this.people) if (p.state === 'lost') { p.fall = 0; this.be(p, 'cheer', 2.5 + Math.random() * 2); } }
   mended() { for (const w of this.wards) { w.whole = 1; w.fallen = false; } this.town = 1; }
 
-  private be(p: Person, state: State, t = 0) { p.state = state; p.t = t; p.since = 0; p.way = null; p.idle = false; }
+  private be(p: Person, state: State, t = 0) { p.state = state; p.t = t; p.since = 0; p.way = null; p.idle = false; if (p.tasks.length) { p.tasks[0].off?.(); p.tasks = []; } p.leg = 0; }
   /** Out through the door of wherever they are. */
   private out(p: Person) { if (p.shelter) p.pos.copy(p.shelter.door); p.pos.y = this.stage.ground(p.pos.x, p.pos.z); }
 
@@ -367,7 +391,7 @@ export class Villagers {
   shower(at: THREE.Vector3, r: number) {
     if (!this.active) return;
     for (const p of this.people) {
-      if ((p.state !== 'stroll' && p.state !== 'look') || Math.hypot(p.pos.x - at.x, p.pos.z - at.z) > r) continue;
+      if ((p.state !== 'stroll' && p.state !== 'look' && p.state !== 'work') || hidden(p) || Math.hypot(p.pos.x - at.x, p.pos.z - at.z) > r) continue;
       if (p.child && this.quiet) { this.be(p, 'cheer', 2); this.speak(p, 'rain', false); continue; } // (not the children)
       this.speak(p, 'rain', false);
       this.seek(p, null); this.be(p, 'run');
@@ -409,7 +433,7 @@ export class Villagers {
     if (!this.active || !g || !tip) return null;
     let best: Person | null = null, bd = 1.35 * g.big;
     for (const p of this.people) {
-      if (p.state === 'inside' || p.state === 'lost' || p.state === 'held' || p.state === 'fly') continue;
+      if (hidden(p) || p.state === 'lost' || p.state === 'held' || p.state === 'fly') continue;
       // the nearest point of a person: anywhere from the boots to the hat
       const tall = 1.65 * p.size * p.grow, y = THREE.MathUtils.clamp(tip.y, p.pos.y, p.pos.y + tall), d = Math.hypot(tip.x - p.pos.x, (tip.y - y) * 0.8, tip.z - p.pos.z) - 0.25;
       if (d < bd) { bd = d; best = p; }
@@ -459,7 +483,7 @@ export class Villagers {
   /** Something with claws has one of them. (A pinch can still take them back.) */
   steal(at: THREE.Vector3, r: number): Person | null {
     let best: Person | null = null, bd = r;
-    for (const p of this.people) { if (p.state !== 'stroll' && p.state !== 'run' && p.state !== 'look' && p.state !== 'cheer') continue; const d = Math.hypot(p.pos.x - at.x, p.pos.z - at.z); if (d < bd) { bd = d; best = p; } }
+    for (const p of this.people) { if (p.state !== 'stroll' && p.state !== 'run' && p.state !== 'look' && p.state !== 'cheer' && (p.state !== 'work' || hidden(p))) continue; const d = Math.hypot(p.pos.x - at.x, p.pos.z - at.z); if (d < bd) { bd = d; best = p; } }
     return best;
   }
   /** Held in those claws, here. False once somebody has taken them back. */
@@ -776,11 +800,42 @@ export class Villagers {
         // home for a while, if this is their door
         if (this.quiet && p.shelter) { this.be(p, 'inside', 10 + Math.random() * 25); break; }
         // in a town that grows they have a house of their own to go to, and work to do
-        const r = Math.random();
+        const r = Math.random(), job = this.set === 'stead' && r < 0.8 ? this.shift(this.people.indexOf(p)) : null;
+        if (job?.length) { p.shelter = null; this.be(p, 'work'); p.tasks = job; break; }
         if (this.set === 'stead' && r < 0.5 && (p.work || p.house)) {
           const w = p.work && r < 0.34 ? p.work : null, at = w?.ward ?? (w ? null : p.house);
           if (at && !at.fallen) { p.shelter = at; p.goal.copy(at.door); } else if (w) { p.shelter = null; const a = Math.random() * 6.283; p.goal.set(w.x + Math.cos(a) * 2.2, 0, w.z + Math.sin(a) * 2.2); p.goal.y = s.ground(p.goal.x, p.goal.z); p.t = 5 + Math.random() * 8; } else { p.shelter = null; this.freeSpot(p.goal, 16); }
         } else if (this.quiet && Math.random() < 0.2 && this.up.length && this.set !== 'stead') { p.shelter = this.up[Math.floor(Math.random() * this.up.length)]; p.goal.copy(p.shelter.door); } else { p.shelter = null; this.freeSpot(p.goal, this.set === 'stead' ? Math.max(8, this.roam) : 16); }
+        break;
+      }
+      case 'work': {
+        const t = p.tasks[0];
+        if (near) { this.be(p, 'run'); this.seek(p, near); if (p.shout <= 0) { p.shout = 6; s.fx.sfx.at(p.pos).cry(p.size); } break; }
+        if (!t) { this.be(p, 'stroll', 0.4 + Math.random()); p.goal.copy(p.pos); break; }
+        const strait = (x: number, z: number) => {
+          const dx = x - p.pos.x, dz = z - p.pos.z, d = Math.hypot(dx, dz), yaw = Math.atan2(dx, dz), go = Math.min(d, dt * 1.2 * THREE.MathUtils.clamp(1.35 - Math.abs(wrap(yaw - p.yaw)) * 0.8, 0.1, 1));
+          if (d < 0.08) return true;
+          this.face(p, yaw, 7, dt); p.pos.x += (dx / d) * go; p.pos.z += (dz / d) * go; p.pos.y = this.floor(p.pos.x, p.pos.z); p.phase += go * 3.4 / p.size;
+          return false;
+        };
+        p.idle = p.leg === 2;
+        if (p.leg === 0) {
+          p.goal.set(t.x, p.pos.y, t.z);
+          if (!this.step(p, t.load ? 1.15 : 1.45, dt)) break;
+          // (there was no getting there)
+          if (Math.hypot(t.x - p.pos.x, t.z - p.pos.z) > 3) { this.be(p, 'stroll', 1); p.goal.copy(p.pos); break; }
+          p.leg = 1; p.way = null;
+        }
+        if (p.leg === 1) { if (t.in && !strait(t.in.x, t.in.z)) break; p.leg = 2; p.t = t.secs; p.beat = 0; p.goal.copy(p.pos); }
+        if (p.leg === 2) {
+          if (t.to) this.face(p, Math.atan2(t.to.x - p.pos.x, t.to.z - p.pos.z), 5, dt);
+          const each = STROKE[t.act] ?? 0, was = p.beat;
+          if (each) { p.beat += dt / each; if (Math.floor(p.beat + 0.42) > Math.floor(was + 0.42) && p.beat > 0.5) t.stroke?.(p); } else p.beat += dt;
+          if (p.t > 0) break;
+          t.off = undefined; t.done?.(p); p.leg = 3;
+        }
+        if (t.in && !strait(t.x, t.z)) break;
+        p.tasks.shift(); p.leg = 0;
         break;
       }
       case 'run':
@@ -839,11 +894,55 @@ export class Villagers {
     s.fx.dust(p.pos, 0.8);
   }
 
+  /** Somebody at work, or carrying something there and back. */
+  private labour(p: Person, w: Bearing, T: number, walk: (k: number) => void) {
+    const t = p.tasks[0], both = () => { w.armL = w.armR; w.elbowL = w.elbowR; w.outL = w.outR = -0.3; };
+    if (!t) return;
+    if (p.leg !== 2) {
+      walk(0.72);
+      const l = p.leg < 2 ? t.load : undefined;
+      if (l === 'log' || l === 'planks' || l === 'sack') { w.armR = -1.05; w.elbowR = -2.1; w.outR = 0.15; w.bend = 0.07; w.tilt = 0.05; } else if (l && l !== 'pail') { w.armR = -0.62; w.elbowR = -1.05; both(); w.outL = w.outR = -0.08; w.bend = -0.05; } else if (l) { w.armR = 0.02; w.elbowR = 0; w.outR = 0.2; w.tilt = 0.07; }
+      return;
+    }
+    // each stroke is a slow lift and a quick blow
+    const f = p.beat - Math.floor(p.beat), up = f < 0.45 ? THREE.MathUtils.smoothstep(f, 0, 0.45) : f < 0.58 ? 1 - THREE.MathUtils.smoothstep(f, 0.45, 0.58) : 0, sw = Math.sin(p.beat * 6.283);
+    switch (t.act) {
+      case 'chop': w.armR = -0.75 - 1.35 * up; w.elbowR = -0.35 - 0.5 * up; both(); w.bend = 0.24 - 0.2 * up; w.tilt = -0.14 * up; w.legL = -0.22; w.legR = 0.2; w.nod = 0.1; break;
+      case 'pick': w.armR = -0.7 - 2.0 * up; w.elbowR = -0.2 - 0.7 * up; both(); w.bend = 0.5 - 0.5 * up; w.legL = -0.4; w.kneeL = 0.35; w.legR = 0.25; w.nod = 0.15; break;
+      case 'hammer': w.armR = -0.75 - 0.5 * up; w.elbowR = -0.35 - 1.3 * up; w.armL = -0.7; w.elbowL = -0.55; w.outL = -0.1; w.bend = 0.24; w.nod = 0.3; break;
+      case 'hoe': w.armR = -0.75 - 0.4 * up; w.elbowR = -0.45 - 0.3 * up; both(); w.armL -= 0.25; w.bend = 0.34 - 0.12 * up; w.legL = -0.25; w.legR = 0.2; w.nod = 0.25; break;
+      case 'saw': w.armR = -0.75 + sw * 0.3; w.elbowR = -0.8 - sw * 0.55; w.armL = -0.75; w.elbowL = -0.3; w.outL = 0; w.bend = 0.42; w.legL = -0.35; w.kneeL = 0.4; w.nod = 0.2; break;
+      case 'sow': w.armR = -0.8 - 0.35 * up; w.outR = 0.1 + 0.9 * up; w.elbowR = -0.5; w.armL = -0.5; w.elbowL = -1.3; w.outL = 0.1; w.nod = 0.25; break;
+      case 'sweep': w.armR = -0.6; w.elbowR = -0.7; w.outR = sw * 0.3; both(); w.outL = -0.2 - sw * 0.3; w.bend = 0.16; w.nod = 0.3; break;
+      case 'milk': w.legL = w.legR = -1.35; w.kneeL = w.kneeR = 1.3; w.apart = 0.3; w.bend = 0.35; w.armL = -1.0 + Math.sin(T * 5) * 0.16; w.armR = -1.0 - Math.sin(T * 5) * 0.16; w.elbowL = -0.5; w.elbowR = -0.5; w.nod = 0.1; break;
+      case 'fish': w.legL = w.legR = -1.45; w.kneeL = w.kneeR = 1.35 + Math.sin(T * 0.7) * 0.08; w.apart = 0.1; w.armR = -0.75 + Math.sin(T * 0.8) * 0.05 - (Math.sin(T * 0.21) > 0.93 ? 0.5 : 0); w.elbowR = -0.75; both(); w.outL = w.outR = -0.12; break;
+      case 'lift': { const k = Math.sin(Math.min(1, p.beat / t.secs) * Math.PI); w.bend = 1.0 * k; w.armR = -0.7 - 0.5 * k; w.elbowR = -0.9 + 0.7 * k; both(); w.outL = w.outR = -0.05; w.legL = -0.75 * k; w.legR = -0.55 * k; w.kneeL = 1.0 * k; w.kneeR = 0.9 * k; break; }
+      case 'tend': { const k = Math.sin(T * 0.37); w.armR = -0.6 + Math.sin(T * 0.9) * 0.15; w.elbowR = -0.9; w.armL = -0.5; w.elbowL = -1.0; w.outL = w.outR = -0.1; if (k > 0.45) { w.armR = -1.25 + Math.sin(T * 2.1) * 0.25; w.outR = 0.45; w.elbowR = -0.5; w.mouth = Math.max(0, Math.sin(T * 7) * 0.4); } w.twist = Math.sin(T * 0.23) * 0.7; break; }
+    }
+  }
+  private readonly palm = new THREE.Matrix4();
+  private readonly held3 = new THREE.Matrix4();
+  /** What they have in their hands goes where their hands are. */
+  private carry(i: number, p: Person) {
+    const t = p.state === 'work' ? p.tasks[0] : undefined, W = this.wares;
+    if (!t || !W) return;
+    const f = this.figures, m = this.held3, set = (x: number, y: number, z: number, a = 0, b = 0, c = 0) => m.compose(this.v.set(x, y, z), this.q.setFromEuler(this.e.set(a, b, c, 'YXZ')), this.one.setScalar(1));
+    if (t.tool && p.leg <= 2) W.put(t.tool, p.leg === 2 ? set(0, -0.27, 0.03, 0.12).premultiply(f.hand(i, 1, this.palm)) : set(0, -0.27, 0.03, 0.5).premultiply(f.hand(i, 1, this.palm)));
+    const l = t.load, down = p.leg === 2 && t.act === 'lift';
+    if (!l || p.leg > 2 || (p.leg === 2 && (!down || p.beat > t.secs * 0.5))) return;
+    f.torso(i, this.palm);
+    if (l === 'pail') W.put(l, set(0, -0.27, 0, -0.1).premultiply(f.hand(i, 1, this.palm)));
+    else if (l === 'log' || l === 'planks') W.put(l, set(-0.2, 0.62, 0.12, 0.12, 0.1).premultiply(this.palm));
+    else if (l === 'sack') W.put(l, set(-0.17, 0.6, -0.12, -0.35, 0, 0.35).premultiply(this.palm));
+    else W.put(l, set(0, 0.12, 0.42).premultiply(this.palm));
+  }
+
   /** What everybody's body is doing. */
   private pose(dt: number) {
     const cam = this.stage.head, ease = 1 - Math.exp(-dt * 13);
+    if (this.set === 'stead') (this.wares ??= new Wares(this.stage.scene, this.atlas, WALKERS)).begin();
     this.people.forEach((p, i) => {
-      if (p.state === 'inside' || p.state === 'away' || (p.state === 'lost' && p.fall >= 1 && p.t < -4)) { this.figures.hide(i); return; }
+      if (hidden(p) || p.state === 'away' || (p.state === 'lost' && p.fall >= 1 && p.t < -4)) { this.figures.hide(i); return; }
       const w = Object.assign(this.want, AT_EASE), T = this.clock * 2 + p.phase, st = p.state, sw = Math.sin(p.phase), swim = st !== 'climb' && this.stage.terrain.waterDepth(p.pos.x, p.pos.z) > 0.35 && p.pos.y < WATER_Y - 0.3;
       let lift = 0, tip = 0;
       const walk = (k: number) => { w.legL = -sw * 0.62 * k; w.legR = sw * 0.62 * k; w.kneeL = Math.max(0, Math.cos(p.phase)) * 0.9 * k; w.kneeR = Math.max(0, -Math.cos(p.phase)) * 0.9 * k; w.armL = sw * 0.6 * k; w.armR = -sw * 0.6 * k; lift = Math.abs(Math.cos(p.phase)) * 0.05 * k; };
@@ -851,6 +950,7 @@ export class Villagers {
       const fist = () => { w.armR = -2.3 + Math.sin(T * 8) * 0.25; w.elbowR = -1.25 + Math.sin(T * 8) * 0.35; w.armL = 0.25; w.outL = 0.75; w.elbowL = -1.2; w.bend = 0.06; };
       const glance = (k = 1) => { const dx = cam.x - p.pos.x, dz = cam.z - p.pos.z; w.twist = THREE.MathUtils.clamp(wrap(Math.atan2(dx, dz) - p.yaw), -1.1, 1.1) * k; w.nod = -THREE.MathUtils.clamp(Math.atan2(cam.y - p.pos.y - 1.5 * p.size, Math.hypot(dx, dz)), -0.5, 0.85) * k; };
       if (swim) { w.armL = w.armR = -1.5; w.outL = 0.7 + Math.sin(T * 4) * 0.6; w.outR = 0.7 + Math.sin(T * 4) * 0.6; w.nod = -0.25; walk(0.0); w.legL = Math.sin(T * 6) * 0.5; w.legR = -w.legL; w.mouth = 0.6; }
+      else if (st === 'work') this.labour(p, w, T, walk);
       else if (st === 'stroll') { walk(p.t > 0 ? 0 : 0.62); if (p.t > 0) { w.bend = Math.sin(T * 0.5) * 0.02; w.twist = Math.sin(T * 0.23) * 0.5; } }
       else if (st === 'host') {
         if (!p.idle) walk(0.9);
@@ -887,6 +987,7 @@ export class Villagers {
       } else if (st === 'sit') { w.legL = w.legR = -1.45; w.apart = 0.28; w.armL = w.armR = 0.4; w.outL = w.outR = 0.4; w.bend = 0.1; lift = -0.52; w.lean = Math.sin(T * 3) * 0.3; w.nod = 0.15 + Math.cos(T * 3) * 0.15; w.eyes = 0.45; }
       else if (st === 'climb') { const k = Math.sin(T * 5); w.armL = -2.95 + Math.max(0, k) * 0.3; w.armR = -2.95 + Math.max(0, -k) * 0.3; w.outL = w.outR = 0.08; w.legL = k * 0.5; w.legR = -k * 0.5; w.kneeL = w.kneeR = 0.7; w.mouth = 0.9; w.nod = -0.4; if (p.since > 1.3) { w.legR = -1.5; w.kneeR = 1.7; w.bend = 0.5; } }
       else if (st === 'lost') { tip = -p.fall * 1.5; lift = p.fall * 0.12; w.outL = w.outR = 0.7; w.eyes = 0.1; }
+      if (st === 'work' && p.leg === 2 && !swim) lift = p.tasks[0]?.act === 'milk' ? -0.42 : p.tasks[0]?.act === 'fish' ? -0.5 : lift;
       if ((p.blink -= dt) < 0) { if (p.blink < -0.12) p.blink = 1.5 + Math.random() * 4; w.eyes *= 0.08; }
       const b = p.bearing;
       for (const k of JOINTS) b[k] += (w[k] - b[k]) * (k === 'eyes' ? 1 : ease);
@@ -894,8 +995,9 @@ export class Villagers {
       this.q.setFromEuler(this.e.set(tip, p.yaw, 0, 'YXZ')).premultiply(this.r.copy(p.turn));
       this.m.compose(this.v.set(p.pos.x, p.pos.y + lift * z, p.pos.z), this.q, this.one.setScalar(z));
       this.figures.pose(i, this.m, b);
+      this.carry(i, p);
     });
-    this.figures.done();
+    this.figures.done(); if (this.set === 'stead') this.wares?.done();
   }
 }
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));

@@ -15,6 +15,9 @@ import { Card, Ledger, nameOf, priceList as list } from './ledger';
 import { GIFT, LESSONS, TIPS, type Mark, type Tour } from './mayor';
 import { picked, reached } from './goals';
 import { Purse } from './purse';
+import { Woods } from './woods';
+import { Labour } from './labour';
+import { OPEN, WALL } from './ways';
 
 /**
  * A town that grows, on the table and round your feet. The books are kept by
@@ -30,6 +33,8 @@ export class Township {
   onNote: (title: string, sub: string, color?: string) => void = () => {};
   /** The land on the table is bigger now. */
   onGrown: () => void = () => {};
+  /** A tree fell or grew: its shadow has to be drawn again. */
+  onShade: () => void = () => {};
   private read = false;
   private board: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private post: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
@@ -52,6 +57,8 @@ export class Township {
   readonly ledger: Ledger;
   readonly card: Card;
   private purse: Purse;
+  readonly woods: Woods;
+  private labour: Labour;
   private word: Sheet;
   private seen = new Set<string>();
   private step = -1;
@@ -79,6 +86,14 @@ export class Township {
     this.post = sheet(3.2); this.post.visible = false; stage.scene.add(this.post);
     const b = this.books;
     this.ledger = new Ledger(stage, player, b); this.card = new Card(stage, player, b); this.purse = new Purse(stage);
+    this.woods = new Woods(stage); this.labour = new Labour(stage, b, this.woods);
+    this.woods.onChange = () => this.onShade();
+    folk.hard = (x, z) => (this.on && this.woods.trunk(x, z) ? WALL : OPEN);
+    folk.shift = (i) => {
+      const p = this.on && i < MAYOR ? b.folk[i] : null, s = p?.job;
+      if (!s || s.down || this.raided) return null;
+      return this.labour.shift(s, folk.people[i].pos, i, (x, z) => Math.hypot(x, z) < b.radius - 1.5);
+    };
     this.word = new Sheet(stage, player, 0.36, 1000, 470, (g, hot) => this.speech(g, hot));
     const tip = new THREE.ConeGeometry(0.5, 1, 5).rotateX(Math.PI).translate(0, 0.5, 0);
     this.arrow = new THREE.Mesh(tip, new THREE.MeshBasicMaterial({ color: '#ffd24a', transparent: true, opacity: 0.95, depthTest: false, fog: false, toneMapped: false }));
@@ -253,6 +268,7 @@ export class Township {
   begin() {
     this.due = 420 + Math.random() * 300;
     this.on = true; this.step = -1; this.seen.clear();
+    this.woods.sow();
     this.survey();
     if (!this.read) {
       this.read = true;
@@ -264,12 +280,13 @@ export class Township {
     this.folk.roam = this.books.radius - 2;
   }
   private news: [string, string] | null = null;
-  end() { if (!this.on) return; this.on = false; this.bye(); this.rout(); this.ledger.close(); this.card.hide(); this.word.hide(); this.arrow.visible = false; this.purse.hide(); this.folk.host(null, false, 1); this.read = false; this.board.visible = this.post.visible = false; this.books.save(); }
+  end() { if (!this.on) return; this.on = false; this.woods.clear(); this.bye(); this.rout(); this.ledger.close(); this.card.hide(); this.word.hide(); this.arrow.visible = false; this.purse.hide(); this.folk.host(null, false, 1); this.read = false; this.board.visible = this.post.visible = false; this.books.save(); }
 
   /** Something was built, moved or taken down. */
   survey() {
     if (own.slot !== 'stead') return;
     this.books.survey(own.plan.map((i) => ({ key: i, kit: i.k })));
+    this.woods.survey();
     this.people(false);
   }
   /** Who is out of doors, where each of them sleeps and where they work. */
@@ -498,6 +515,7 @@ export class Township {
     this.card.update(dt, head);
     this.purse.update(dt, b, this.giant, this.giant ? t.bench.scale : 0);
     if (!this.giant) { const s = this.purse.under(this.stage.feet, 1.5); if (s) this.gather(s); }
+    this.woods.update(dt);
     this.remind(dt);
     this.meet(dt);
     this.raid(dt);

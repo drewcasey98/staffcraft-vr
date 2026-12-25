@@ -647,7 +647,7 @@ async function start() {
   spells.mendable = (x, z) => !table.on || table.small || table.inside(x, z, 0);
   spells.onMend = () => { village.restore(); folk.mended(); renderer.shadowMap.needsUpdate = true; };
   town.onNote = (title, sub, color = '#ffc8e0') => { if (!ui.open) ui.say(title, sub, color, 4.5); };
-  town.onGrown = () => { renderer.shadowMap.needsUpdate = true; };
+  town.onGrown = town.onShade = () => { renderer.shadowMap.needsUpdate = true; };
   let lived = '';
   /** On a quiet day the people of the town go about their business. */
   const day = () => {
