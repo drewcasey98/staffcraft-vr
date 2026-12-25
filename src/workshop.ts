@@ -326,7 +326,7 @@ export class Workshop {
     this.stock.forEach((o, k) => { if (o) o.model.visible = list.includes(k); });
     for (let i = list.length; i < 6; i++) { this.labels[i].visible = false; this.stand.setMatrixAt(i, this.m.makeScale(0, 0, 0)); }
     // what things cost changes as the storehouse fills
-    if (R && (this.wrote -= dt) <= 0) { this.wrote = 0.5; const now = KITS.map((k) => R.price(k)).map((p) => p.text + p.ok).join() + R.land().text + R.land().ok; if (now !== this.written) { this.written = now; this.redraw(); } }
+    if (R && (this.wrote -= dt) <= 0) { this.wrote = 0.5; const now = KITS.map((k) => R.price(k)).map((p) => p.text + p.ok).join() + R.land().text + R.land().ok + (R.bell?.[0] ?? ''); if (now !== this.written) { this.written = now; this.redraw(); } }
     list.forEach((k, i) => {
       const b = turn(i), o = this.stock[k], close = points.some((p, h) => p && !this.grips[h] && this.box(p) === i), g = THREE.MathUtils.clamp(this.grow * 2.2 - i * 0.2, 0, 1);
       this.near[i] += ((close ? 1 : 0) - this.near[i]) * Math.min(1, dt * 10);

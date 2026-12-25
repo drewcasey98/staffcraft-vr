@@ -13,7 +13,7 @@ import type { Glyph } from './abilities';
  * is nothing to track, so the fingers are laid round the grip and close with it.
  */
 export type GearKind = 'fire' | 'water' | 'earth' | 'air' | 'arcane';
-export const KIND_OF: Record<Glyph, GearKind> = { fire: 'fire', meteor: 'fire', water: 'water', ice: 'water', earth: 'earth', air: 'air', force: 'air', grasp: 'arcane', cut: 'arcane', storm: 'arcane', beam: 'arcane', void: 'arcane', time: 'arcane' };
+export const KIND_OF: Record<Glyph, GearKind> = { fire: 'fire', meteor: 'fire', water: 'water', ice: 'water', earth: 'earth', air: 'air', force: 'air', grasp: 'arcane', cut: 'arcane', storm: 'arcane', beam: 'arcane', void: 'arcane', time: 'arcane', mend: 'arcane' };
 
 /** Colours of a set: the metal, what its edges are trimmed with, and the leather under it. */
 export interface Finish { tile: number; tint: string; rim: string; leather: string; grain?: number }

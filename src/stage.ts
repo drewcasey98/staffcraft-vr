@@ -147,7 +147,10 @@ export class Stage {
   }
 
   /** An explosion, with everything that goes with it. */
+  /** Something went off here. */
+  onBlast: (c: THREE.Vector3, r: number) => void = () => {};
   blast(c: THREE.Vector3, o: BlastOpts) {
+    this.onBlast(c, o.radius);
     const wide = o.hurtPlayer ? 0 : this.boons.n('wide');
     if (wide) o = { ...o, radius: o.radius * (1 + 0.18 * wide), breakRadius: o.breakRadius === undefined ? undefined : o.breakRadius * (1 + 0.12 * wide) };
     const color = o.color ?? new THREE.Color('#ff7a1a');

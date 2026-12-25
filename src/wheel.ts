@@ -29,8 +29,9 @@ type Hover = { kind: 'item'; i: number } | { kind: 'group'; g: number } | { kind
 
 const CELL = 128, COLS = 8;
 const R_DEAD = 0.024, R_INNER = 0.064, R_ITEMS = 0.112, R_GROUPS = 0.043;
-const STEP = Math.PI / 6;
-const PER_GROUP = 11, GROUP_CELLS = 48, MENU_CELL = 56, FIRE_CELL = 57;
+/** How far apart the powers sit: a twelfth of the circle each, or closer when there are more of them than that leaves room for (the bottom is the menu's). */
+const stepOf = (n: number) => Math.min(Math.PI / 6, (Math.PI * 11) / 6 / n);
+const PER_GROUP = 12, GROUP_CELLS = 48, MENU_CELL = 56, FIRE_CELL = 57;
 
 function shade(hex: string, k: number) {
   const c = new THREE.Color(hex).multiplyScalar(k);
@@ -82,6 +83,7 @@ export function icon(g: CanvasRenderingContext2D, key: string, r: number) {
     case 'meteor': circle(-0.3, 0.35, 0.42); line(0.1, 0.0, 0.85, -0.75); line(0.2, 0.4, 0.95, -0.2); line(-0.25, -0.2, 0.4, -0.9); break;
     case 'ice': for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI, c = Math.cos(a), s = Math.sin(a); line(-c * 0.9, -s * 0.9, c * 0.9, s * 0.9); for (const k of [-1, 1]) { line(k * c * 0.55 - s * 0.22 + k * c * 0.2, k * s * 0.55 + c * 0.22 + k * s * 0.2, k * c * 0.55, k * s * 0.55, k * c * 0.55 + s * 0.22 + k * c * 0.2, k * s * 0.55 - c * 0.22 + k * s * 0.2); } } break;
     case 'time': circle(0, 0, 0.82, false); line(0, -0.5, 0, 0, 0.35, 0.2); break;
+    case 'mend': circle(0, 0, 0.85, false); line(0, -0.5, 0, 0.5); line(-0.5, 0, 0.5, 0); break;
     case 'menu': for (const y of [-0.45, 0, 0.45]) line(-0.6, y, 0.6, y); break;
     default: circle(0, 0, 0.5);
   }
@@ -252,7 +254,7 @@ export class Wheel {
 
   static iconOf(a: Ability) { return a.move ? a.move.kind : a.glyph; }
 
-  private angleOf(i: number, n: number) { return -(n * STEP) / 2 + STEP * (i + 0.5); }
+  private angleOf(i: number, n: number) { const step = stepOf(n); return -(n * step) / 2 + step * (i + 0.5); }
 
   private show(g: number) {
     if (g === this.shown) return;
@@ -308,7 +310,7 @@ export class Wheel {
       return { kind: 'group', g: ((Math.round(ang / (Math.PI / 2)) % 4) + 4) % 4 };
     }
     if (!many && r < R_INNER * 0.6) return null;
-    const n = this.groups[this.shown].items.length, span = n * STEP;
+    const n = this.groups[this.shown].items.length, STEP = stepOf(n), span = n * STEP;
     if (h?.kind === 'item' && sticky(this.angleOf(h.i, n), STEP / 2)) return h;
     if (Math.abs(ang) >= span / 2) return { kind: 'menu' };
     return { kind: 'item', i: Math.min(n - 1, Math.max(0, Math.floor((ang + span / 2) / STEP))) };

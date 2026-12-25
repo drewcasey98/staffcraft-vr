@@ -574,7 +574,7 @@ async function start() {
     }
   };
   table.shop.onNote = (title, sub) => ui.say(title, sub, '#ffc8e0', 3);
-  table.shop.onRing = () => { if (!own.houses.length) { table.shop.onNote('Nobody lives here yet', 'Build a house first'); return; } game.tableMap = 'own'; game.guest = 0; begin('table'); };
+  table.shop.onRing = () => { if (crafting === 'stead') { town.toggle(); return; } if (!own.houses.length) { table.shop.onNote('Nobody lives here yet', 'Build a house first'); return; } game.tableMap = 'own'; game.guest = 0; begin('table'); };
   table.shop.onChange = () => {
     village.buildings.splice(0, Infinity, ...own.houses);
     folk.settle(village.buildings);
@@ -641,7 +641,11 @@ async function start() {
   const folk = new Villagers(stage, village.buildings, atlas);
   folk.thicket = world.thicket;
   table.folk = folk; table.sky.bending = bending;
-  const town = new Township(stage, table, folk, player);
+  const town = new Township(stage, table, folk, player, horde);
+  nature.onMagic = (kind, at, r) => town.magic(kind, at, r);
+  stage.onBlast = (c, r) => town.magic('earth', c, r);
+  spells.mendable = (x, z) => !table.on || table.small || table.inside(x, z, 0);
+  spells.onMend = () => { village.restore(); folk.mended(); renderer.shadowMap.needsUpdate = true; };
   town.onNote = (title, sub, color = '#ffc8e0') => { if (!ui.open) ui.say(title, sub, color, 4.5); };
   town.onGrown = () => { renderer.shadowMap.needsUpdate = true; };
   let lived = '';
@@ -722,7 +726,7 @@ async function start() {
   // --- VR input
   boons.onPick = (b) => { game.picked(b); };
   const xr = new XRInput(renderer, player, scene, camera, atlas, {
-    castBegin: (aim) => { if (cinema.skip()) return; if (ui.open) { ui.click(); } else if (!boons.click() && !tower.click() && !settling()) casting.begin(aim); },
+    castBegin: (aim) => { if (cinema.skip()) return; if (ui.open) { ui.click(); } else if (!boons.click() && !tower.click() && !town.click() && !settling()) casting.begin(aim); },
     castEnd: () => casting.end(),
     palmPush: (aim) => { if (!ui.open && loadout === WIZARD && !bending.canShove(aim.dir)) spells.palmPush(aim); },
     cycleSpell: (step) => { cycle(step); xr.haptic(0.3, 30); },
@@ -1030,7 +1034,7 @@ async function start() {
   document.addEventListener('mousedown', (e) => {
     if (!desktopActive || e.button !== 0) return;
     if (cinema.skip()) return;
-    if (ui.open) { ui.click(); } else if (!boons.click() && !tower.click()) casting.begin(desktopAim());
+    if (ui.open) { ui.click(); } else if (!boons.click() && !tower.click() && !town.click()) casting.begin(desktopAim());
   });
   document.addEventListener('mouseup', (e) => { if (desktopActive && e.button === 0) casting.end(); });
   document.addEventListener('wheel', (e) => { if (desktopActive) equip(gi, ii + Math.sign(e.deltaY), 'power', Math.sign(e.deltaY)); });
@@ -1292,6 +1296,7 @@ async function start() {
     const aim = aimOverride !== undefined ? aimOverride : inVR ? xr.aim() : desktopActive ? desktopAim() : null;
     const bend = !!power().move;
     boons.point(ui.open ? null : aim);
+    town.point(ui.open ? null : aim, realDt);
     if (tower.on && !ui.open) tower.point(casting.held ? null : aim, casting.held ? [] : testTips ? testTips() : inVR ? [xr.pokeTip()] : []);
     boons.update(realDt, worldDt);
     if (ui.open) {

@@ -150,7 +150,10 @@ export class Nature {
   }
 
   /** Rain and thrown water: the ground is wet, and what burned there is out. */
+  /** Water or fire came down somewhere: whoever can use it wants to know. */
+  onMagic: (kind: 'rain' | 'fire', at: THREE.Vector3, r: number) => void = () => {};
   wet(center: THREE.Vector3, radius: number) {
+    this.onMagic('rain', center, radius);
     this.stage.terrain.soak(center, radius, 0.8);
     for (const t of this.stage.targets) if (t.alive && Math.hypot(t.pos.x - center.x, t.pos.z - center.z) < radius + t.radius) t.soak?.(12);
     return this.douse(center, radius);
@@ -192,6 +195,7 @@ export class Nature {
 
   /** Set the grass (and any trees) alight inside a circle. */
   ignite(center: THREE.Vector3, radius: number, chance = 1, own = ownFireNow()) {
+    if (own) this.onMagic('fire', center, radius);
     let n = 0;
     for (let x = center.x - radius; x <= center.x + radius; x += CELL) {
       for (let z = center.z - radius; z <= center.z + radius; z += CELL) {

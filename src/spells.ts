@@ -11,7 +11,7 @@ import { TILE } from './atlas';
 
 import type { RuneId } from './glyphs';
 
-export type SpellId = 'blaze' | 'repulse' | 'grasp' | 'cleave' | 'storm' | 'starbeam' | 'singularity' | 'meteor' | 'glacier' | 'stasis';
+export type SpellId = 'blaze' | 'repulse' | 'grasp' | 'cleave' | 'storm' | 'starbeam' | 'singularity' | 'meteor' | 'glacier' | 'stasis' | 'restore';
 
 export const SPELLS: { id: SpellId; name: string; color: string; hint: string }[] = [
   { id: 'blaze', name: 'Blaze', color: '#ff8a2a', hint: 'Tap: firebolt. Hold: a great fireball' },
@@ -24,6 +24,7 @@ export const SPELLS: { id: SpellId; name: string; color: string; hint: string }[
   { id: 'meteor', name: 'Meteor', color: '#ff3a12', hint: 'Calls down a mountain of fire' },
   { id: 'glacier', name: 'Glacier', color: '#6fe6ff', hint: 'A wall of ice spikes that freezes foes' },
   { id: 'stasis', name: 'Stasis', color: '#ff9ae0', hint: 'Stops time for everything but you' },
+  { id: 'restore', name: 'Restore', color: '#8fffc8', hint: 'Hold on what is broken. It mends' },
 ];
 const COLOR = Object.fromEntries(SPELLS.map((s) => [s.id, new THREE.Color(s.color)])) as Record<SpellId, THREE.Color>;
 
@@ -126,6 +127,24 @@ export class Spellbook {
     return { point: p, piece: null, hit: false, distance: aim.origin.distanceTo(p) };
   }
 
+  // ------------------------------------------------------------------ restore
+
+  private mending: { tick: number; did: number } | null = null;
+  /** Something was put back together: so many pieces of it. */
+  onMend: (pieces: number) => void = () => {};
+  /** Which pieces may be put back (on a table, only what belongs on it). */
+  mendable: (x: number, z: number) => boolean = () => true;
+  /** Whatever was broken near where the hand points goes back where it was, from the ground up, a few pieces at a time. */
+  private mend(dt: number, aim: Aim) {
+    const m = this.mending!, at = this.aimPoint(aim, 90).point, c = COLOR.restore;
+    this.fx.glow.emit(new THREE.Vector3(at.x + (Math.random() - 0.5) * 6, at.y + Math.random() * 0.4, at.z + (Math.random() - 0.5) * 6), new THREE.Vector3(0, 2.2, 0), c, 0.9, { size: 0.09, drag: 0.5 });
+    if ((m.tick -= dt) > 0) return;
+    m.tick = 0.07;
+    const back = this.physics.mend(at, 7, 9, this.mendable);
+    for (const b of back) { this.fx.segs.line(b.from, b.to, 0.05, c); this.fx.glow.emit(b.to, new THREE.Vector3(0, 0.6, 0), c, 0.5, { size: 0.12, drag: 1 }); }
+    if (back.length) { m.did += back.length; this.fx.sfx.at(back[0].to).click(); this.haptic(0.25, 25); }
+  }
+
   // ------------------------------------------------------------------ input
 
   /** Trigger pressed / pinch started. */
@@ -148,6 +167,7 @@ export class Spellbook {
       case 'meteor': return this.meteor(aim);
       case 'glacier': return this.glacier(aim);
       case 'stasis': return this.stasis();
+      case 'restore': this.mending = { tick: 0, did: 0 }; return;
     }
   }
 
@@ -165,6 +185,7 @@ export class Spellbook {
     if (this.held || this.caught) this.hurl();
     if (this.draw) this.slash();
     if (this.storm) { this.storm = null; this.stage.world.setMood('#000', 0); }
+    if (this.mending) { if (this.mending.did) this.onMend(this.mending.did); this.mending = null; }
   }
 
   /** A spell that was drawn in the air. It asks more of the caster, so it does more. */
@@ -972,6 +993,7 @@ export class Spellbook {
   update(dt: number, aim: Aim | null) {
     this.time += dt;
     if (aim) this.lastAim = aim;
+    if (this.mending && aim) this.mend(dt, aim);
     for (const k in this.cooldown) this.cooldown[k as SpellId]! -= dt * (1 + 0.25 * this.stage.boons.n('quick'));
 
     if (this.stasisLeft > 0) {

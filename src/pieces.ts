@@ -1155,6 +1155,26 @@ export class Physics {
     this.flush();
   }
 
+  /**
+   * Puts back what was broken within `r` of a place: the lowest pieces first, at most `most` of them, and the rubble
+   * that lies there goes. Says where each piece was and where it stands again.
+   */
+  mend(at: THREE.Vector3, r: number, most: number, ok: (x: number, z: number) => boolean = () => true) {
+    const near: Piece[] = [], out: { from: THREE.Vector3; to: THREE.Vector3 }[] = [];
+    for (const p of this.disturbed) if (!(p.kind === 'kinematic' && !this.carried.has(p)) && Math.hypot(p.home.p.x - at.x, p.home.p.z - at.z) < r && ok(p.home.p.x, p.home.p.z)) near.push(p);
+    if (!near.length) return out;
+    near.sort((a, b) => a.home.p.y - b.home.p.y);
+    for (const p of near.slice(0, most)) {
+      const from = p.pos.clone();
+      this.disturbed.delete(p); this.back(p); this.moved.delete(p); this.carried.delete(p);
+      out.push({ from, to: p.pos.clone() });
+    }
+    let swept = 0;
+    for (const p of [...this.live]) if (p.temp && !p.owner && swept < most * 2 && Math.hypot(p.pos.x - at.x, p.pos.z - at.z) < r) { this.remove(p); swept++; }
+    this.flush();
+    return out;
+  }
+
   /** Puts the whole village back together and clears all rubble. */
   restore() {
     // rubble goes; living things made of pieces (enemies) stay

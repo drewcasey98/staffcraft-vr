@@ -384,6 +384,8 @@ export class Spinner implements PieceOwner {
   }
 
   restore() {
+    // (not while its hub is still in pieces, which it may be when only part of the town has been mended)
+    if (this.axle.gone || this.axle.kind !== 'fixed') return;
     this.broken = false;
     for (const bl of this.blades) this.ph.adopt(bl.piece, this);
   }

@@ -263,6 +263,22 @@ export class Villagers {
     for (let i = n; i < this.people.length; i++) this.people[i].state = 'away';
     this.present = n;
   }
+  /** Whoever stands nearest in front of somebody at `from` who looks along `look`: their number, or -1. */
+  facing(from: THREE.Vector3, look: THREE.Vector3, reach: number) {
+    let best = -1, bd = reach;
+    this.people.forEach((p, i) => {
+      if (p.state !== 'stroll' && p.state !== 'look') return;
+      const dx = p.pos.x - from.x, dz = p.pos.z - from.z, d = Math.hypot(dx, dz);
+      if (d < bd && d > 0.3 && Math.abs(p.pos.y - from.y + 1.5) < 3 && (dx * look.x + dz * look.z) / d > 0.6) { bd = d; best = i; }
+    });
+    return best;
+  }
+  /** They stop and listen to whoever is talking to them. */
+  listen(i: number) { const p = this.people[i]; if (p.state !== 'stroll' && p.state !== 'look') return false; this.be(p, 'look', 1.5); p.quiet = Math.max(p.quiet, 5); return true; }
+  /** The top of somebody's head. */
+  crown(i: number, out: THREE.Vector3) { const p = this.people[i]; return out.set(p.pos.x, p.pos.y + 1.75 * p.size, p.pos.z); }
+  /** Something said out loud, over their head. */
+  tell(i: number, line: string) { const p = this.people[i]; if (p.state === 'away' || p.state === 'inside') return; p.quiet = 8; this.bubbles.say(p, line, p.pos, 1.75 * p.size * p.grow); this.stage.fx.sfx.at(p.pos).babble(p.child ? 2 : 1, 0); }
   /** In a town that grows: where one of them sleeps and works. */
   assign(i: number, house: Building | null, work: Building | null) {
     const p = this.people[i], ward = (b: Building | null) => (b ? this.every.find((w) => w.b.structure === b.structure) ?? null : null);
@@ -300,6 +316,8 @@ export class Villagers {
   calm() { for (const p of this.people) if (p.state !== 'lost' && p.state !== 'away' && p.state !== 'held' && p.state !== 'palm' && p.state !== 'fly') { if (p.state === 'inside') this.out(p); this.be(p, 'cheer', 2.5 + Math.random() * 2); p.shelter = null; } }
 
   /** The town was rebuilt. */
+  /** Whoever was knocked down gets up again, and goes about their day. */
+  rally() { for (const p of this.people) if (p.state === 'lost') { p.fall = 0; this.be(p, 'cheer', 2.5 + Math.random() * 2); } }
   mended() { for (const w of this.wards) { w.whole = 1; w.fallen = false; } this.town = 1; }
 
   private be(p: Person, state: State, t = 0) { p.state = state; p.t = t; p.since = 0; }

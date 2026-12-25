@@ -93,7 +93,7 @@ const EXTRA: Record<string, { name: string; blurb: string }> = {
   elements: { name: 'The Elements', blurb: 'Bend fire, water, earth and air. The village is yours, and nothing fights back.' },
   haunt: { name: 'Golems in the House', blurb: 'They dig up through your floor and hide behind your furniture.' },
   table: { name: 'Tabletop', blurb: 'A whole map, alive and tiny, on your real table. Lift towers into place, take off roofs, then step down into its streets.' },
-  stead: { name: 'Grow a Town', blurb: 'One cottage in an empty valley. Farm, mill and bake, and people move in. Shrink down to walk its streets. The town keeps working while you are away.' },
+  stead: { name: 'Grow a Town', blurb: 'One cottage in an empty valley. Farm, mill and bake, and people move in. Shrink down to walk its streets and talk to them. The town keeps working while you are away.' },
   build: { name: 'Build a Village', blurb: 'A box of houses, towers, walls and trees. Set them out on your table, walk the streets, then ring the bell and defend it.' },
 };
 const LONG: Partial<Record<string, string>> = {

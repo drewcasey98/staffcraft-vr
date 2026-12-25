@@ -2,7 +2,7 @@ import { SPELLS } from './spells';
 import { MOVES, ELEMENT_INFO, type Element, type Move } from './elements';
 
 /** The picture style used when a power is announced in the middle of your view. */
-export type Glyph = 'fire' | 'force' | 'grasp' | 'cut' | 'storm' | 'beam' | 'void' | 'meteor' | 'ice' | 'time' | 'water' | 'earth' | 'air';
+export type Glyph = 'fire' | 'force' | 'grasp' | 'cut' | 'storm' | 'beam' | 'void' | 'meteor' | 'ice' | 'time' | 'water' | 'earth' | 'air' | 'mend';
 
 /** One thing the player can have equipped: either a wizard spell or an element move. */
 export interface Ability { name: string; color: string; hint: string; glyph: Glyph; spell?: number; move?: Move }
@@ -10,7 +10,7 @@ export interface Ability { name: string; color: string; hint: string; glyph: Gly
 export interface Group { name: string; color: string; hint: string; glyph: Glyph; items: Ability[] }
 export interface Loadout { id: 'spells' | 'elements'; name: string; groups: Group[] }
 
-const SPELL_GLYPHS: Glyph[] = ['fire', 'force', 'grasp', 'cut', 'storm', 'beam', 'void', 'meteor', 'ice', 'time'];
+const SPELL_GLYPHS: Glyph[] = ['fire', 'force', 'grasp', 'cut', 'storm', 'beam', 'void', 'meteor', 'ice', 'time', 'mend'];
 const jet = MOVES.find((m) => m.id === 'jet')!;
 
 /** The wizard's spells, plus the flamethrower that lets you fly. */
